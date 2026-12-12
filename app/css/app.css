@@ -325,3 +325,8 @@ body.dragging { cursor: grabbing; user-select: none; }
 .tick input { width: 20px; height: 20px; accent-color: var(--brass); cursor: pointer; }
 th.tick-cell, td.tick-cell { width: 44px; padding-right: 0; }
 tr.picked td, div.picked { background: var(--brass-soft); }
+
+/* Type groups on Inventory */
+tr.group-row th { text-align: left; font-family: var(--font-data); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); background: var(--paper); padding: 14px 12px 6px; font-weight: 500; }
+div.group-row { font-family: var(--font-data); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); background: var(--paper); padding: 12px 14px 6px; border-top: 1px solid var(--line); }
+div.group-row:first-child { border-top: 0; }
