@@ -146,7 +146,11 @@ function showSignIn() {
 function showMessage(title, text) {
   clear(appRoot);
   appRoot.append(h('div.center-screen', h('div.card.signin', icon('warn', { size: 40 }), h('h1', title), h('p', text),
-    h('button.btn.primary', { type: 'button', onclick: () => location.reload() }, 'Reload'))));
+    h('button.btn.primary', { type: 'button', onclick: () => {
+            // Activate the waiting worker, then reload once it controls the page.
+            navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+            nw.postMessage('skipWaiting');
+          } }, 'Reload'))));
 }
 
 // Firestore says no: this Google account isn't the owner.
@@ -160,7 +164,11 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
       const nw = reg.installing;
       nw?.addEventListener('statechange', () => {
         if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-          toast('A new version is ready.', { duration: 15000, action: h('button.btn', { type: 'button', onclick: () => location.reload() }, 'Reload') });
+          toast('A new version is ready.', { duration: 15000, action: h('button.btn', { type: 'button', onclick: () => {
+            // Activate the waiting worker, then reload once it controls the page.
+            navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+            nw.postMessage('skipWaiting');
+          } }, 'Reload') });
         }
       });
     });
