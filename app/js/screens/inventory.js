@@ -12,7 +12,8 @@ import { confirmSheet } from '../ui/sheet.js';
 import { draggable } from '../ui/drag.js';
 import { toast } from '../ui/toast.js';
 
-const view = { cat: 'wood', q: '', flagged: false, archived: false, select: false };
+const view = { cat: 'wood', q: '', flagged: false, archived: false, select: false, type: {} };
+const typeOf = (i) => i.kind || 'Other';
 /** Items ticked in Select mode, kept across re-renders. */
 const picked = new Set();
 
@@ -47,7 +48,15 @@ export function renderInventory(root, { id } = {}) {
   let rows = (view.archived ? all : live).filter((i) => q ? true : i.category === view.cat);
   if (q) rows = rows.filter((i) => [i.name, i.code, i.supplierCode, i.supplier, i.kind].some((v) => String(v || '').toLowerCase().includes(q)));
   if (view.flagged) rows = rows.filter((i) => isLow(i) || (isStale(i, s.stalePriceDays) && (i.onHand || 0) > 0));
-  rows.sort((a, b) => (isLow(b) - isLow(a)) || ((b.onHand > 0) - (a.onHand > 0)) || (a.kind || '').localeCompare(b.kind || '') || a.name.localeCompare(b.name));
+  // Types (Airtable's Type / Category) for this tab, with counts before the type filter.
+  const typeCounts = new Map();
+  if (!q) for (const i of rows) typeCounts.set(typeOf(i), (typeCounts.get(typeOf(i)) || 0) + 1);
+  const types = [...typeCounts.keys()].sort((a, b) => (a === 'Other') - (b === 'Other') || a.localeCompare(b));
+  let curType = view.type[view.cat] || '';
+  if (curType && !typeCounts.has(curType)) curType = '';
+  if (!q && curType) rows = rows.filter((i) => typeOf(i) === curType);
+  rows.sort((a, b) => typeOf(a).localeCompare(typeOf(b)) || (isLow(b) - isLow(a)) || ((b.onHand > 0) - (a.onHand > 0)) || a.name.localeCompare(b.name));
+  const grouped = !curType;
 
   function rerender(focusSearch) {
     clear(root); root.className = 'content'; renderInventory(root, { id });
@@ -76,18 +85,21 @@ export function renderInventory(root, { id } = {}) {
     h('button.filter', { type: 'button', 'aria-pressed': String(view.archived), onclick: () => { view.archived = !view.archived; rerender(); } }, 'Show archived'),
     h('button.filter', { type: 'button', 'aria-pressed': String(view.select), onclick: () => { view.select = !view.select; picked.clear(); rerender(); } }, icon('check', { size: 16 }), view.select ? 'Done selecting' : 'Select'));
 
+  const typeChips = !q && types.length > 1 ? h('div.chips.scroll-phone', { role: 'group', 'aria-label': 'Type', style: { marginBottom: '14px' } },
+    [['', 'All types', rows.length], ...types.map((t) => [t, t, typeCounts.get(t)])].map(([t, label, n]) =>
+      h('button.filter', { type: 'button', 'aria-pressed': String(curType === t), onclick: () => { view.type[view.cat] = t; rerender(); } }, label, h('span.num', { style: { opacity: 0.7 } }, ` ${n}`)))) : null;
   // Drop ticks for items that no longer exist.
   for (const pid of [...picked]) if (!store.item(pid)) picked.delete(pid);
   const sel = view.select ? { rows, toggle: (iid) => { picked.has(iid) ? picked.delete(iid) : picked.add(iid); rerender(); }, all: (on) => { for (const r of rows) on ? picked.add(r.id) : picked.delete(r.id); rerender(); } } : null;
-  let list = rows.length ? (phone ? phoneList(rows, s, sel) : itemTable(rows, s, id, sel)) : emptyState(all.length === 0, q);
+  let list = rows.length ? (phone ? phoneList(rows, s, sel, grouped) : itemTable(rows, s, id, sel, grouped)) : emptyState(all.length === 0, q);
   if (view.select) list = h('div', bulkBar(rerender), list);
   const foot = h('p.muted', { style: { fontSize: '13.5px', marginTop: '12px' } },
     `Stale price: no purchase in ${s.stalePriceDays} days (Settings). Average cost updates when a purchase is received, with tax and freight spread in. `,
     phone ? null : 'Drag a row onto Shopping list to add it.');
 
-  if (phone || !selected) { root.append(head, tools, list, foot); return; }
+  if (phone || !selected) { root.append(head, tools, typeChips || '', list, foot); return; }
   root.classList.add('wide');
-  root.append(head, tools, h('div.inv-split', h('div', { style: { minWidth: 0 } }, list, foot), h('aside.card.pad.inv-detail', itemDetail(selected, { compact: true }))));
+  root.append(head, tools, typeChips || '', h('div.inv-split', h('div', { style: { minWidth: 0 } }, list, foot), h('aside.card.pad.inv-detail', itemDetail(selected, { compact: true }))));
 }
 
 function flagChips(item, s) {
@@ -125,9 +137,15 @@ function tick(item, sel) {
     h('input', { type: 'checkbox', checked: picked.has(item.id), 'aria-label': `Select ${item.name}`, onchange: () => sel.toggle(item.id) }));
 }
 
-function itemTable(rows, s, selectedId, sel) {
+function itemTable(rows, s, selectedId, sel, grouped) {
   const body = h('tbody');
+  const cols = sel ? 8 : 7;
+  let lastType = null;
   for (const i of rows) {
+    if (grouped && typeOf(i) !== lastType) {
+      lastType = typeOf(i);
+      body.append(h('tr.group-row', h('th', { colspan: cols, scope: 'colgroup' }, lastType, h('span.num.muted', ` ${rows.filter((r) => typeOf(r) === lastType).length}`))));
+    }
     const low = isLow(i);
     const tr = h(`tr.link${i.id === selectedId ? '.selected' : ''}${sel && picked.has(i.id) ? '.picked' : ''}`, { onclick: () => sel ? sel.toggle(i.id) : navigate(`/inventory/${i.id}`) },
       sel ? h('td.tick-cell', tick(i, sel)) : null,
@@ -152,14 +170,15 @@ function itemTable(rows, s, selectedId, sel) {
     body));
 }
 
-function phoneList(rows, s, sel) {
-  return h('div.card', rows.map((i, n) => h(`div${sel && picked.has(i.id) ? '.picked' : ''}`, { style: { display: 'flex', gap: '12px', alignItems: 'center', padding: '10px 14px', minHeight: '64px', borderTop: n ? '1px solid var(--line)' : '0' } },
+function phoneList(rows, s, sel, grouped) {
+  let lastType = null;
+  return h('div.card', rows.flatMap((i, n) => [grouped && typeOf(i) !== lastType ? h('div.group-row', { role: 'heading', 'aria-level': '3' }, (lastType = typeOf(i))) : null, h(`div${sel && picked.has(i.id) ? '.picked' : ''}`, { style: { display: 'flex', gap: '12px', alignItems: 'center', padding: '10px 14px', minHeight: '64px', borderTop: n ? '1px solid var(--line)' : '0' } },
     sel ? tick(i, sel) : null,
     h('a', { href: `#/inventory/${i.id}`, onclick: sel ? (e) => { e.preventDefault(); sel.toggle(i.id); } : null, style: { flex: 1, minWidth: 0, textDecoration: 'none', color: 'inherit' } },
       h('div', { style: { fontWeight: 600, color: 'var(--heading)' } }, i.name),
       h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', marginTop: '2px' } }, h('span.num.muted', { style: { fontSize: '13px' } }, i.code || i.supplierCode || ''), flagChips(i, s))),
     h(`span.num${isLow(i) ? '.warn-text' : ''}`, { style: { fontWeight: isLow(i) ? 600 : 400, whiteSpace: 'nowrap' } }, `${qtyText(i.onHand || 0)} ${i.unit || ''}`),
-    sel ? null : pullBtn(i))));
+    sel ? null : pullBtn(i))]));
 }
 
 function emptyState(none, q) {
@@ -283,7 +302,7 @@ export function renderItemForm(root, { id } = {}) {
     h('datalist', { id: 'kind-list' }, kinds.map((v) => h('option', { value: v }))),
     h('form.card.pad', { style: { display: 'grid', gap: '16px', maxWidth: '760px' }, onsubmit: (e) => { e.preventDefault(); save(); } },
       h('label.field', 'Name', f.name),
-      h('div.grid.cols-3', h('label.field', 'Category', f.category), h('label.field', 'Kind', f.kind), h('label.field', 'Unit', f.unit)),
+      h('div.grid.cols-3', h('label.field', 'Category', f.category), h('label.field', 'Type', f.kind), h('label.field', 'Unit', f.unit)),
       h('div.grid.cols-3', h('label.field', 'Supplier', f.supplier), h('label.field', 'Supplier code', f.supplierCode), h('label.field', 'Your code', f.code)),
       h('div.grid.cols-3',
         h('label.field', 'Low at', f.lowAt, h('span.hint', 'Flag as low at or under this. Blank for no alert.')),
