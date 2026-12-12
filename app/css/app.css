@@ -318,3 +318,10 @@ body.dragging { cursor: grabbing; user-select: none; }
 .drop-over { outline: 2px dashed var(--brass); outline-offset: 2px; }
 .recv-table th:first-child, .recv-table td:first-child { min-width: 190px; }
 .recv-table td, .recv-table th { padding: 10px 8px; }
+
+/* Bulk select on Inventory */
+.bulk-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; margin-bottom: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--elev-1); }
+.tick { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: -10px -6px; cursor: pointer; }
+.tick input { width: 20px; height: 20px; accent-color: var(--brass); cursor: pointer; }
+th.tick-cell, td.tick-cell { width: 44px; padding-right: 0; }
+tr.picked td, div.picked { background: var(--brass-soft); }
