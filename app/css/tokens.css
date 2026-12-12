@@ -1,0 +1,76 @@
+:root {
+  /* Colour · light theme only */
+  --paper: #F8F5F0;
+  --surface: #FFFDF9;
+  --surface-2: #F0EDE8;
+  --line: #E4DDD2;
+  --border: #9A8B73;
+  --ink: #2C2416;
+  --heading: #1A120A;
+  --muted: #6E5F49;
+  --secondary: #7A6A52;
+  --brass: #8B6914;
+  --on-brass: #FFFFFF;
+  --brass-soft: #F3E9CF;
+  --cherry: #560D0C;
+  --on-cherry: #FFFFFF;
+  --cherry-soft: #F4E4E2;
+  --good: #1F6E35;
+  --good-soft: #E1F0E2;
+  --warn: #8F5200;
+  --warn-soft: #FBEBCF;
+  --bad: #C0262C;
+  --bad-soft: #FBE3E2;
+  --focus: #8B6914;
+
+  /* Time-block categories: fill / edge (editable in Settings) */
+  --cat-job-fill: #EEDDC8; --cat-job-edge: #8B5A2B; /* Job work */
+  --cat-admin-fill: #E6E2DA; --cat-admin-edge: #5E584C; /* Admin and email */
+  --cat-design-fill: #E5DFF0; --cat-design-edge: #5E4F8A; /* Design and estimates */
+  --cat-app-fill: #D7E8E5; --cat-app-edge: #2F6B66; /* App development */
+  --cat-exer-fill: #DDEBD3; --cat-exer-edge: #4C7A34; /* Exercise */
+  --cat-read-fill: #F1E6CC; --cat-read-edge: #86671F; /* Reading and mindfulness */
+  --cat-pers-fill: #F2DCE1; --cat-pers-edge: #8E4B5A; /* Personal */
+  --cat-turn-fill: #E6E4C9; --cat-turn-edge: #626125; /* Woodturning */
+  --cat-cnc-fill: #D6E3EF; --cat-cnc-edge: #2D5D86; /* CNC */
+  --cat-shop-fill: #F4DECB; --cat-shop-edge: #A24F1E; /* Shop improvement */
+
+  /* Type */
+  --font-display: 'Playfair Display', Georgia, serif;   /* 400 · page and section titles */
+  --font-ui: 'DM Sans', system-ui, sans-serif;          /* 300–600 · body and controls */
+  --font-data: 'DM Mono', ui-monospace, monospace;      /* 400–500 · numbers, dates, eyebrows; tabular-nums */
+  --type-display-xl: 400 44px/52px var(--font-display);
+  --type-display-l: 400 32px/40px var(--font-display);
+  --type-display-m: 400 24px/32px var(--font-display);
+  --type-title: 600 18px/26px var(--font-ui);
+  --type-body: 400 15px/22px var(--font-ui);
+  --type-body-dense: 400 14px/20px var(--font-ui);
+  --type-label: 500 13px/18px var(--font-ui);
+  --type-figure: 500 32px/40px var(--font-data);
+  --type-data: 400 13px/18px var(--font-data);
+  --type-eyebrow: 400 11px/14px var(--font-data); /* uppercase, letter-spacing .12em */
+
+  /* Spacing (4 px base) */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+
+  /* Radius */
+  --radius-chip: 4px; --radius-control: 8px; --radius-card: 12px; --radius-sheet: 16px; --radius-pill: 999px;
+
+  /* Elevation */
+  --elev-0: none;
+  --elev-1: 0 1px 2px rgba(44,36,22,.08);
+  --elev-2-lifted: 0 10px 28px rgba(44,36,22,.22); /* item being dragged, plus rotate(-1deg) */
+  --elev-3-overlay: 0 18px 48px rgba(44,36,22,.26); /* menus, sheets, toasts */
+
+  /* Touch */
+  --touch-min: 44px; --touch-clock: 56px; --row-phone: 56px;
+
+  /* Profit thresholds (from Settings) */
+  --shop-rate: 75; --amber-band: 0.10; /* good ≥ 75, warn ≥ 67.50, bad < 67.50 */
+}

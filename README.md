@@ -1,3 +1,72 @@
 # Syzygy Woodworks Hub
 
-Private PWA for running Syzygy Woodworks. See the Phase 1 pull request for the app.
+One private, installable web app (PWA) for running Syzygy Woodworks. It replaces Google Calendar time blocking, Todoist, TSheets, Airtable and the old Gantt app, and shows live whether each job is making money.
+
+- **Live:** https://syzygywoodworks.com/apps/hub/ (after the first upload)
+- **Design:** [`design/`](design/) — the Claude Design handoff. [`design/HANDOFF-ADDENDUM.md`](design/HANDOFF-ADDENDUM.md) wins where it differs from [`design/HANDOFF-SPEC.md`](design/HANDOFF-SPEC.md).
+
+## Status
+
+| Phase | What | State |
+|---|---|---|
+| 1 | Foundation, clients and jobs: app shell, Firebase sign-in and offline data, Clients, Jobs, Job detail, New job from the 13-phase template, Settings, Airtable import | **This release** |
+| 2 | Inventory and materials costing (weighted average, landed cost, pull to job, job costs), Equipment | Next |
+| 3 | Time clock, TSheets history, Profit screens, shop-rate report | |
+| 4 | Tasks, Calendar with drag/resize/push-later, finishing schedules, Google Calendar two-way sync | |
+| 5 | Schedule (Gantt), Today | |
+
+## Stack
+
+- Plain HTML, CSS and JavaScript ES modules. **No build step, no framework.** Edit a file, reload.
+- Firebase Auth (Google sign-in) and Firestore with on-device persistence, so the hub works offline and syncs later. The Firebase SDK is vendored in `app/vendor/firebase/` (v13.5.0) so nothing loads from a CDN.
+- Static hosting on Bluehost, uploaded with FileZilla. Hash routes (`#/jobs/…`) so no server rewrites are needed.
+- Light theme only. Fonts self-hosted.
+
+## Run it locally
+
+```bash
+npm start          # http://localhost:8080/apps/hub/
+npm test           # profit maths and formatting
+```
+
+Node 20 or newer. No `npm install` needed. The hub asks for Google sign-in. Add `?demo` to the address (`http://localhost:8080/apps/hub/?demo`) to run on the sample data from the design, kept in your browser only.
+
+## Layout
+
+```
+app/                  Everything that gets uploaded to /apps/hub
+  index.html, sw.js, manifest.webmanifest, .htaccess
+  css/                tokens.css (from the design), app.css, fonts.css
+  js/main.js          Boot, sign-in, routes
+  js/config.js        Firebase web config
+  js/lib/             h() DOM helper, router, formatting, icons, profit maths
+  js/data/            store (cache, sync state, undo), Firestore and demo backends, job template
+  js/ui/              Shell (sidebar, rail, tab bar), toasts, sheets, chips
+  js/screens/         Jobs, Job detail, Job form, Clients, Settings, placeholders
+design/               Design handoff (spec, addendum, screens, tokens, sample data)
+docs/                 FIREBASE-SETUP.md, DEPLOY.md
+scripts/              Dev server, release, icons, Airtable import converter
+tests/                node --test
+firestore.rules       Security rules (owner only)
+```
+
+## Data model (Phase 1)
+
+Amounts in integer cents, time in minutes, dates as ISO strings.
+
+| Collection | Fields |
+|---|---|
+| `settings/main` | shopRateCents, amberBand, snapMinutes, workingDay, stalePriceDays, jobTypes[], phaseTemplate[] |
+| `clients` | name, contactName, phone, email, address, siteCard {gate, parking, notes}, notes, since, source |
+| `jobs` | clientId, name, number, type, status, quoteCents, materialsEstimateCents, startDate, endDate, address, phases [{n, name, on, optional, billable, estMinutes, steps[]}], notes, legacy {source, materialsCents, hiredLaborCents, ownerMinutes, …} |
+
+Profit maths live in `app/js/lib/profit.js` with tests. Later phases add `timeEntries`, `stockMoves`, `jobCosts`, `items`, `purchaseOrders`, `tasks`, `blocks` as in spec section 9 and the addendum.
+
+## Setup and deploy
+
+- [docs/FIREBASE-SETUP.md](docs/FIREBASE-SETUP.md): one-time Firebase steps.
+- [docs/DEPLOY.md](docs/DEPLOY.md): release and FileZilla upload.
+
+## Importing the Airtable Job Base
+
+The import file holds client names and addresses, so it is never committed. It is made with `scripts/airtable-to-import.mjs` from an Airtable export and loaded in **Settings → Import**. Importing twice refreshes rather than duplicates, and **Remove imported records** undoes it.

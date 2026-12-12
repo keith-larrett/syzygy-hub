@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pull to job · phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=DM+Sans:opsz,wght@9..40,300..600&amp;family=Playfair+Display:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.root{--bg:#F8F5F0;--surf:#FFFDF9;--surf2:#F0EDE8;--line:#E4DDD2;--border:#9A8B73;--ink:#2C2416;--head:#1A120A;--muted:#6E5F49;--sec:#7A6A52;--brass:#8B6914;--onbrass:#FFFFFF;--brassSoft:#F3E9CF;--ox:#560D0C;--onox:#FFFFFF;--oxSoft:#F4E4E2;--good:#1F6E35;--goodSoft:#E1F0E2;--warn:#8F5200;--warnSoft:#FBEBCF;--bad:#C0262C;--badSoft:#FBE3E2;--focus:#8B6914}.c-job{--cf:#EEDDC8;--ce:#8B5A2B}.c-admin{--cf:#E6E2DA;--ce:#5E584C}.c-design{--cf:#E5DFF0;--ce:#5E4F8A}.c-app{--cf:#D7E8E5;--ce:#2F6B66}.c-exer{--cf:#DDEBD3;--ce:#4C7A34}.c-read{--cf:#F1E6CC;--ce:#86671F}.c-pers{--cf:#F2DCE1;--ce:#8E4B5A}.c-turn{--cf:#E6E4C9;--ce:#626125}.c-cnc{--cf:#D6E3EF;--ce:#2D5D86}.c-shop{--cf:#F4DECB;--ce:#A24F1E}
+*{box-sizing:border-box}
+.root{font-family:'DM Sans',system-ui,sans-serif;color:var(--ink);background:var(--bg);font-size:14px;line-height:1.45}
+.mono{font-family:'DM Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.disp{font-family:'Playfair Display',Georgia,serif;font-weight:400;color:var(--head);margin:0}
+.eb{font-family:'DM Mono',ui-monospace,monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.card{background:var(--surf);border:1px solid var(--line);border-radius:12px}
+.btn{font:500 14px/1 'DM Sans',sans-serif;border-radius:8px;border:1px solid var(--line);background:var(--surf2);color:var(--sec);height:40px;padding:0 14px;display:inline-flex;align-items:center;gap:8px;cursor:pointer;white-space:nowrap}
+.dark .btn{color:var(--ink)}
+.btn.pri{background:var(--brass);border-color:var(--brass);color:var(--onbrass)}
+.btn.ox{background:var(--ox);border-color:var(--ox);color:var(--onox)}
+.btn.ghost{background:transparent;border-color:transparent}
+.btn.lg{height:56px;font-size:16px;padding:0 20px;border-radius:12px}
+.btn:focus-visible,.focus{outline:2px solid var(--focus);outline-offset:2px}
+.ib{width:40px;height:40px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--sec);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.dark .ib{color:var(--ink)}
+.blk{background:var(--cf);border:1px solid var(--ce);border-radius:8px;color:var(--head);overflow:hidden}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ce);flex:none}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap}
+.st-good{background:var(--goodSoft);color:var(--good)}.st-warn{background:var(--warnSoft);color:var(--warn)}.st-bad{background:var(--badSoft);color:var(--bad)}
+.cb{width:22px;height:22px;border:1.5px solid var(--border);border-radius:6px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--surf)}
+.cb.on{background:var(--brass);border-color:var(--brass);color:var(--onbrass)}
+.hr{height:1px;background:var(--line)}
+a{color:var(--brass)}a:hover{color:var(--head)}
+button{font-family:inherit}
+
+
+</style>
+</helmet>
+<div class="root" style="width: 390px; height: 844px; overflow: hidden; position: relative; ">
+
+<div style="position:absolute;inset:0;padding:20px 16px;display:flex;flex-direction:column;gap:12px;opacity:.5;filter:saturate(.6)">
+<span class="eb">Araujo · Mudroom</span><h1 class="disp" style="font-size:28px">Mudroom</h1><div class="card" style="height:120px"></div><div class="card" style="height:200px"></div></div>
+<div style="position:absolute;inset:0;background:rgba(28,21,14,.38)"></div>
+<section role="dialog" aria-label="Pull to job" style="position:absolute;left:0;right:0;bottom:0;height:740px;background:var(--bg);border-radius:20px 20px 0 0;padding:10px 16px 20px;display:flex;flex-direction:column;gap:14px;box-shadow:0 -12px 40px rgba(28,21,14,.25)">
+<div style="width:40px;height:5px;border-radius:3px;background:var(--border);align-self:center"></div>
+<div style="display:flex;align-items:center;gap:8px"><h2 class="disp" style="font-size:24px;flex:1">Pull to job</h2><span class="chip st-warn" style="height:28px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M4 4l16 16"/><path d="M8.5 7.6A5.5 5.5 0 0 1 17 11a3.5 3.5 0 0 1 2.7 5.1M15.5 18H7.5a4 4 0 0 1-1.9-7.5"/></svg>Offline · saves here</span><button class="ib" aria-label="Close" style="width:44px;height:44px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div style="display:flex;flex-direction:column;gap:6px"><span class="eb">Job</span><div style="display:flex;gap:8px;overflow:hidden"><button style="flex:none;height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--brass);background:var(--brassSoft);color:var(--head);font:500 13.5px 'DM Sans';display:flex;align-items:center;gap:6px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Araujo · Mudroom</button><button style="flex:none;height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--surf);color:var(--head);font:500 13.5px 'DM Sans';display:flex;align-items:center;gap:6px">Adona · Job 101</button><button style="flex:none;height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--surf);color:var(--head);font:500 13.5px 'DM Sans';display:flex;align-items:center;gap:6px">Vandenbord · Built-In</button></div></div>
+<label style="height:52px;display:flex;align-items:center;gap:10px;padding:0 14px;border:1.5px solid var(--brass);border-radius:12px;background:var(--surf)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:var(--muted)"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input aria-label="Search stock" value="3/4 maple ply" style="flex:1;border:0;outline:0;background:transparent;font:16px 'DM Sans';color:var(--head)"></label>
+<div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:center;gap:12px;min-height:60px;padding:6px 10px;border-radius:10px;background:var(--brassSoft);border:1px solid var(--brass)"><div style="flex:1;min-width:0"><div style="font-size:14.5px;font-weight:600">3/4" maple plywood, A1</div><div class="mono" style="font-size:11.5px;color:var(--muted)">Certainly Wood · MPL-34-A1 · $68.40</div></div><span class="mono" style="font-size:13px">8 sh</span></div><div style="display:flex;align-items:center;gap:12px;min-height:60px;padding:6px 10px;border-radius:10px;border:1px solid transparent"><div style="flex:1;min-width:0"><div style="font-size:14.5px;font-weight:600">3/4" maple plywood, prefinished</div><div class="mono" style="font-size:11.5px;color:var(--muted)">Certainly Wood · MPL-34-PF · $82.15</div></div><span class="mono" style="font-size:13px">4 sh</span></div></div>
+<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:14px;margin-top:auto">
+<div style="display:flex;align-items:center;justify-content:space-between"><span style="font-size:14px;font-weight:600">How many sheets?</span><div style="display:flex;align-items:center;gap:0;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surf)"><button class="ib" aria-label="One fewer" style="width:56px;height:56px;border-radius:0;color:var(--head)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M5 12h14"/></svg></button><div style="min-width:72px;text-align:center;display:flex;flex-direction:column;line-height:1.1"><span class="mono" style="font-size:22px;font-weight:500;color:var(--head)">5</span><span style="font-size:11px;color:var(--muted)">sheets</span></div><button class="ib" aria-label="One more" style="width:56px;height:56px;border-radius:0;color:var(--head)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M12 5v14M5 12h14"/></svg></button></div></div>
+<div class="hr"></div>
+<div style="display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:13.5px"><span style="color:var(--muted)">5 × $68.40 average</span><span class="mono" style="color:var(--head)">$342.00</span>
+<span style="color:var(--muted)">On hand after</span><span class="mono" style="color:var(--warn)">3 sh · below 6</span>
+<span style="color:var(--muted)">Mudroom running profit</span><span class="mono" style="color:var(--head)">$4,561.25 → $4,219.25</span></div>
+</div>
+<button class="btn lg pri" style="height:60px;justify-content:center;font-size:17px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Pull 5 sheets to Mudroom</button>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

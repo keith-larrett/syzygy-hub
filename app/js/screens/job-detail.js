@@ -1,0 +1,183 @@
+// Job detail (screens/11-JobDetailTablet.png, 10-JobDetailPhone.png).
+import { h, clear } from '../lib/h.js';
+import { icon } from '../lib/icons.js';
+import { money, rate, hours, mapsUrl, shortDate } from '../lib/format.js';
+import * as store from '../data/store.js';
+import { JOB_STATUSES } from '../data/template.js';
+import { rateChip, profitText, statusWordChip } from '../ui/bits.js';
+import { navigate } from '../lib/router.js';
+import { confirmSheet } from '../ui/sheet.js';
+import { editSteps } from './job-form.js';
+
+const tabState = { tab: 'overview' };
+
+export function renderJobDetail(root, { id }) {
+  const job = store.job(id);
+  if (!job) {
+    root.append(h('div.card.empty', h('h2', 'Job not found'), h('p', 'It may have been deleted.'), h('a.btn', { href: '#/jobs' }, 'Back to jobs')));
+    return;
+  }
+  if (tabState.jobId !== id) { tabState.jobId = id; tabState.tab = 'overview'; }
+  const client = store.client(job.clientId);
+  const s = store.settings();
+  const p = store.profitFor(job);
+  const address = job.address || client?.address || '';
+
+  const statusSelect = h('select.input', {
+    'aria-label': 'Job status',
+    style: { width: 'auto', minHeight: '36px', background: 'var(--brass-soft)', borderColor: 'transparent', fontSize: '14px' },
+    onchange: (e) => store.update('jobs', id, { status: e.target.value }, `${job.name}: status changed`),
+  }, JOB_STATUSES.map((st) => h('option', { value: st.id, selected: st.id === job.status }, st.label)));
+
+  const menu = h('div.menu.card', { hidden: true },
+    h('a', { href: `#/jobs/${id}/edit` }, icon('edit', { size: 20 }), 'Edit job'),
+    h('button', { type: 'button', onclick: async () => {
+      menu.hidden = true;
+      if (await confirmSheet({ title: 'Delete this job?', message: `${job.name} will be removed. You can undo for a few seconds afterwards.` })) {
+        store.remove('jobs', id, `Deleted ${job.name}`);
+        navigate('/jobs');
+      }
+    } }, icon('trash', { size: 20 }), 'Delete job'));
+  const menuWrap = h('div', { style: { position: 'relative' } },
+    h('button.icon-btn', { type: 'button', 'aria-label': 'More actions', 'aria-haspopup': 'menu', onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } }, icon('more')),
+    menu);
+  document.addEventListener('click', () => { menu.hidden = true; }, { once: true });
+
+  const eyebrow = [client?.name, job.number ? `Job ${job.number}` : null, job.type].filter(Boolean).join(' · ');
+
+  root.append(
+    h('nav.crumbs', { 'aria-label': 'Breadcrumb' },
+      h('a', { href: '#/jobs' }, 'Jobs'), icon('chevronRight'),
+      client ? h('a', { href: `#/clients/${client.id}` }, client.name) : h('span', 'No client')),
+    h('div.page-head',
+      h('div.grow',
+        h('p.eyebrow', eyebrow),
+        h('h1', job.name),
+        h('div', { style: { display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap', marginTop: '8px' } },
+          address ? h('a', { href: mapsUrl(address), target: '_blank', rel: 'noopener', style: { display: 'inline-flex', gap: '6px', alignItems: 'center' } },
+            icon('pin', { size: 18 }), address.split('\n')[0]) : null,
+          statusSelect)),
+      h('a.btn', { href: `#/jobs/${id}/edit` }, icon('edit', { size: 18 }), 'Edit'),
+      menuWrap),
+    statsCard(job, p, s),
+    tabsBar(),
+    h('div', { id: 'job-tab' }));
+
+  function tabsBar() {
+    const tabs = [['overview', 'Overview'], ['phases', 'Phases'], ['time', 'Time'], ['materials', 'Materials'], ['notes', 'Notes']];
+    return h('div.tabs', { role: 'tablist' }, tabs.map(([tid, label]) =>
+      h('button', { type: 'button', role: 'tab', 'aria-selected': String(tabState.tab === tid), onclick: () => { tabState.tab = tid; clear(root); renderJobDetail(root, { id }); } }, label)));
+  }
+
+  const host = root.querySelector('#job-tab');
+  ({ overview: overviewTab, phases: phasesTab, time: timeTab, materials: materialsTab, notes: notesTab })[tabState.tab](host, job, client, p);
+}
+
+function statsCard(job, p, s) {
+  const stat = (label, value, note) => h('div.stat', h('p.eyebrow', label), h('div.val', value), note ? h('div.note', note) : null);
+  return h('div.card.pad', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '20px' } },
+    stat('Quote', money(job.quoteCents)),
+    stat('Hours', `${hours(p.minutes)} / ${p.estMinutes ? hours(p.estMinutes) : '—'}`, p.percentOfEstimate != null ? `${Math.round(p.percentOfEstimate * 100)}% of estimate` : null),
+    stat(`Labor at ${money(s.shopRateCents, { whole: true })}`, money(p.laborCents)),
+    stat('Materials', money(p.materialsCents)),
+    stat(job.status === 'closed' ? 'Profit' : 'Running profit', profitText(job.quoteCents == null ? null : p.runningProfitCents)),
+    h('div.stat', h('p.eyebrow', job.status === 'closed' ? 'Final rate' : 'Projected rate'), h('div.val', p.projectedRate == null ? '—' : rate(p.projectedRate)),
+      h('div', { style: { marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' } }, statusWordChip(p.status),
+        p.rateSoFar != null ? h('span.muted', { style: { fontSize: '12.5px' } }, `So far ${rate(p.rateSoFar)}`) : null)));
+}
+
+function overviewTab(host, job, client, p) {
+  const phases = job.phases || [];
+  const onCount = phases.filter((x) => x.on !== false).length;
+  const phaseList = h('div.card.pad',
+    h('div', { style: { display: 'flex', alignItems: 'baseline', marginBottom: '12px' } },
+      h('h2.section-title', { style: { flex: 1 } }, 'Phases'),
+      h('span.num.muted', { style: { fontSize: '13px' } }, `${onCount} of ${phases.length} on · est ${hours(p.estMinutes)} h`)),
+    phases.length ? h('div', phases.map((ph) => h('div', { style: { display: 'grid', gridTemplateColumns: '28px 1fr auto', gap: '12px', alignItems: 'center', padding: '9px 0', borderTop: '1px solid var(--line)' } },
+      h('span.num.muted', ph.n),
+      h('span', { style: { textDecoration: ph.on === false ? 'line-through' : 'none', color: ph.on === false ? 'var(--muted)' : 'inherit' } }, ph.name),
+      h('span.num.muted', { style: { fontSize: '13px' } }, ph.on === false ? 'Switched off' : ph.billable === false ? 'Overhead' : `${ph.estMinutes ? hours(ph.estMinutes) : 0} h`))))
+      : h('p.muted', 'No phases. Imported jobs keep their totals only; add phases from Edit if you want them.'),
+    h('p.muted', { style: { fontSize: '13px', margin: '12px 0 0' } }, 'Hours per phase fill in once the time clock arrives (Phase 3).'));
+
+  const side = h('div', { style: { display: 'grid', gap: '16px', alignContent: 'start' } });
+  if (client) {
+    side.append(h('div.card.pad',
+      h('p.eyebrow', { style: { marginBottom: '8px' } }, 'Client'),
+      h('a', { href: `#/clients/${client.id}`, style: { fontWeight: 600, fontSize: '16px' } }, client.name),
+      client.phone ? h('div', { style: { marginTop: '6px' } }, h('a', { href: `tel:${client.phone}` }, client.phone)) : null,
+      client.email ? h('div', h('a', { href: `mailto:${client.email}` }, client.email)) : null));
+    const sc = client.siteCard || {};
+    if (sc.gate || sc.parking || sc.notes) {
+      side.append(h('div.card.pad', { style: { display: 'flex', gap: '12px' } }, icon('lock'),
+        h('div', h('strong', 'Site card'),
+          sc.gate ? h('div', `Gate ${sc.gate}`) : null, sc.parking ? h('div', sc.parking) : null, sc.notes ? h('div', sc.notes) : null)));
+    }
+  }
+  if (job.legacy?.source === 'airtable') side.append(legacyCard(job));
+  side.append(h('div.card.pad',
+    h('p.eyebrow', { style: { marginBottom: '8px' } }, 'Dates'),
+    h('div', `Started ${job.startDate ? shortDate(job.startDate) : '—'}`),
+    job.endDate ? h('div', `Finished ${shortDate(job.endDate)}`) : null));
+
+  host.append(h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: '20px' }, class: 'detail-grid' }, phaseList, side));
+}
+
+function legacyCard(job) {
+  const L = job.legacy;
+  const row = (k, v) => h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '14px', padding: '3px 0' } }, h('span', k), h('span.num', v));
+  return h('div.card.pad',
+    h('p.eyebrow', { style: { marginBottom: '8px' } }, 'From Airtable'),
+    row('Revenue', money(job.quoteCents)),
+    row('Job cost (materials)', money(L.materialsCents)),
+    row('Hired labor', money(L.hiredLaborCents)),
+    row('Owner hours', hours(L.ownerMinutes)),
+    L.hiredMinutes ? row('Hired hours', hours(L.hiredMinutes)) : null,
+    row('Owner net rate (Airtable)', L.ownerNetRateCents ? rate(L.ownerNetRateCents) : '—'),
+    L.status ? row('Airtable status', L.status) : null,
+    h('p.muted', { style: { fontSize: '12.5px', margin: '8px 0 0' } }, 'Imported totals. Hub profit values your hours at the shop rate, so it can differ from Airtable\'s net rate.'));
+}
+
+function phasesTab(host, job) {
+  const phases = structuredClone(job.phases || []);
+  const save = (label) => store.update('jobs', job.id, { phases }, label);
+  const body = h('tbody');
+  phases.forEach((ph, i) => {
+    const off = ph.on === false;
+    body.append(h('tr', { style: { opacity: off ? 0.6 : 1 } },
+      h('td.num.muted', ph.n),
+      h('td', h('label.switch', h('input', { type: 'checkbox', checked: !off, 'aria-label': `${ph.name} on`,
+        onchange: (e) => { phases[i].on = e.target.checked; save(`${ph.name} switched ${e.target.checked ? 'on' : 'off'}`); } }), h('span'))),
+      h('td', h('div', { style: { fontWeight: 500 } }, ph.name), h('div.muted', { style: { fontSize: '13px' } }, (ph.steps || []).join(' · ') || 'No steps')),
+      h('td', h('button.btn', { type: 'button', onclick: () => editSteps(phases[i], () => save(`${ph.name} steps edited`)) }, 'Edit steps')),
+      h('td.r', ph.billable === false ? h('span.muted', 'not billed') : h('input.input.num', {
+        style: { width: '90px', minHeight: '40px' }, inputmode: 'decimal', disabled: off, 'aria-label': `${ph.name} estimated hours`,
+        value: ph.estMinutes ? hours(ph.estMinutes) : '',
+        onchange: (e) => { const v = parseFloat(e.target.value); phases[i].estMinutes = Number.isFinite(v) && v >= 0 ? Math.round(v * 60) : 0; save(`${ph.name} estimate changed`); },
+      }))));
+  });
+  host.append(phases.length
+    ? h('div.card', { style: { overflowX: 'auto' } }, h('table.phase-table', { style: { width: '100%', borderCollapse: 'collapse' } },
+        h('thead', h('tr', ['#', 'On', 'Phase and steps', '', 'Est. hours'].map((t, i) => h('th.eyebrow', { scope: 'col', style: { textAlign: i === 4 ? 'right' : 'left', padding: '12px 8px', fontWeight: 400 } }, t)))),
+        body))
+    : h('div.card.empty', h('h2', 'No phases'), h('p', 'This job has no phases yet.'),
+        h('button.btn.primary', { type: 'button', onclick: async () => {
+          const { phasesFromTemplate } = await import('../data/template.js');
+          store.update('jobs', job.id, { phases: phasesFromTemplate(store.settings().phaseTemplate) }, 'Added template phases');
+        } }, 'Add the starter phases')));
+}
+
+function timeTab(host) {
+  host.append(h('div.card.empty', h('h2', 'Time arrives in Phase 3'), h('p', 'Clock in and out against this job and its phases, with TSheets history imported. Hours and the running profit above will then update live.')));
+}
+function materialsTab(host) {
+  host.append(h('div.card.empty', h('h2', 'Materials arrive in Phase 2'), h('p', 'Stock pulls at weighted average cost, plus other costs such as outsourced finishing, will show here as "From stock" and "Other costs".')));
+}
+
+function notesTab(host, job) {
+  const ta = h('textarea.input', { rows: 12, 'aria-label': 'Job notes' }, job.notes || '');
+  let t;
+  ta.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => store.update('jobs', job.id, { notes: ta.value }), 600); });
+  ta.addEventListener('blur', () => { clearTimeout(t); if (ta.value !== (job.notes || '')) store.update('jobs', job.id, { notes: ta.value }); });
+  host.append(h('div.card.pad', h('label.field', 'Notes', ta, h('span.hint', 'Saves as you type, on this device first.'))));
+}

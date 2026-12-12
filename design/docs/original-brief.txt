@@ -1,0 +1,234 @@
+1. Product summary
+Design the UI and UX for the Syzygy Woodworks Hub, a private, installable web app (PWA) for Keith Larrett, who runs Syzygy Woodworks, a one-person custom cabinetry and built-ins shop. The hub replaces five tools with one: Google Calendar time blocking, Todoist tasks, TSheets time tracking, Airtable (clients, jobs, and wood, finish and hardware inventory) and a home-made Gantt schedule. Its most important job is to show, live, whether each job is making money.
+The user. One person, Keith, for now; his wife Gwen may get access later. He is a skilled craftsman and a capable hobby app builder, not an accountant. He plans every day in colour-coded time blocks, starting around 4:00 am, and switches constantly between the office (laptop), the shop floor (phone, often with dusty or gloved hands, sometimes no signal) and the sofa or the road (tablet).
+What success looks like.
+1.  He can see, for any job, quoted revenue minus labor (clocked hours × $75 shop rate) minus materials = running profit, and the effective hourly rate the job is really earning.
+2.  He plans the day, the tasks in it and the clock in one place: tapping a job block starts the timer on that job.
+3.  Rearranging the day is as fast as in Google Calendar and Todoist: drag, stretch, duplicate, push the rest of the day later, carry unfinished work to tomorrow morning.
+4.  In the shop, logging time or marking 5 sheets of plywood as used is one or two taps on the phone.
+Out of scope for design. Invoicing and bookkeeping (QuickBooks stays), multi-user roles, a public site, estimates (a later phase; leave room in navigation).
+2. Brand and visual direction
+The hub should feel like a well-made shop tool: warm, calm and precise, closer to a fine woodworker's notebook than a corporate dashboard. Build on the look of Keith's existing Syzygy Gantt app, which he already uses daily, and borrow the deep red from his logo as the brand accent.
+Cue
+Source
+Value
+Logo
+syzygywoodworks.com
+Black ensō-style brush circle around a turned wooden apple; "SYZYGY" in deep red serif capitals over widely spaced "WOODWORKS"
+Brand red
+Logo lettering
+#5C0B0C (oxblood)
+Page background
+Gantt app
+#F8F5F0 (warm paper)
+Body text
+Gantt app
+#2C2416 (dark walnut); headings #1A120A
+Secondary buttons
+Gantt app
+#F0EDE8 fill, #7A6A52 text, 8 px radius
+Primary accent
+Gantt app
+#8B6914 (brass / golden oak) for primary actions such as "+ Add Project"
+Display type
+Gantt app
+Playfair Display, 400, for page titles ("Project Schedule")
+UI type
+Gantt app
+DM Sans 300 to 600 for body and controls
+Data type
+Gantt app
+DM Mono for labels, dates, filters, numbers and small caps eyebrows ("SYZYGY WOODWORKS · KEITH LARRETT")
+Website
+syzygywoodworks.com
+WordPress Twenty Seventeen, Libre Franklin, mostly neutral greys; portfolio of white painted cabinetry with espresso-stained rustic white oak
+Direction:
+• Keep the Gantt app's paper, walnut and brass palette and its three-font system. Use oxblood sparingly, for the logo mark, the active navigation item and the running clock.
+• Profit colours must stay distinct from the brand red: use a clear green for at or above $75/hour, amber for close (within about 10%), and a red that is brighter than oxblood for below. Never rely on colour alone; add an icon or label.
+• Time block categories need a palette of about 10 muted but distinguishable colours (job work, admin and email, design and estimates, app development, exercise, reading and mindfulness, personal, woodturning, CNC, shop improvement). Keith should be able to change them in Settings.
+• Provide a dark theme for early mornings (he starts at 4:00 am) that keeps the warm tone, for example a dark walnut background rather than pure black.
+• Numbers (hours, dollars, counts) in DM Mono with tabular figures so columns line up.
+• Large touch targets on phone (at least 44 px, ideally 56 px for the clock button) because it is used in the shop.
+3. Navigation and device layouts
+Design three layouts of one app, not three apps. Every screen must work on all three; the calendar, Gantt and profitability screens get the most layout attention.
+Top-level sections (in this order): Today, Calendar, Tasks, Jobs, Clients, Inventory, Schedule (Gantt), Profit, plus Time, Equipment, Reports and Settings as secondary items. Reserve a slot for Estimates later.
+Device
+Typical use
+Layout
+Phone, portrait (about 390 px)
+In the shop: clock in or out, see the current block and its tasks, tick tasks, mark stock used, snap a receipt, open a job site address in Maps
+Bottom tab bar with 5 items: Today, Calendar, Tasks, Jobs, More. A persistent clock pill sits above the tab bar whenever a timer runs, showing job and elapsed time, tap to stop or switch. Day view only in Calendar, with a horizontal swipe between days and a 3-day option in landscape
+Tablet (about 820 to 1180 px, both orientations)
+Planning the week, reviewing a job, Gantt on the sofa or on the road
+Collapsible left rail with icons and labels. Two panes where useful: list plus detail (Jobs, Clients, Inventory, Tasks); Calendar with a task tray beside it so tasks can be dragged into blocks. Week view by default in landscape
+Laptop (1280 px and up)
+Morning planning, design days, profitability review, inventory and purchase orders
+Full left sidebar, top bar with global search, quick add (+) and the running clock. Three panes where useful, for example task tray, week calendar and block or job details. Keyboard shortcuts for quick add, undo, view switching and moving between days
+Global elements on every screen:
+• Quick add (+) that creates a task, block, time entry, purchase, or stock pull, with the current job pre-filled where obvious.
+• Running clock (job, task, elapsed) always visible; one tap to stop or switch job.
+• Global search across clients, jobs, tasks, inventory items and suppliers.
+• Sync state: a small indicator for synced, syncing, offline with changes waiting, and Google Calendar sync errors. The Gantt app already shows "Synced 8:56 AM"; keep that idea.
+• Undo toast after every change, with an Undo button, about 6 seconds.
+• Ask Claude entry point (Keith calls it Claude Duet) for questions such as "what did fireplace surrounds earn per hour this year?" Design it as a side panel on laptop and tablet and a sheet on phone. Claude proposes changes; Keith approves them.
+4. Screen inventory and the data on each
+All screens share one database centred on the job: tasks, time entries, material pulls and schedule bars all belong to a job (or to a non-job project such as Personal, Investing, Woodturning, CNC or Shop improvement). Use realistic sample data: clients such as Amandio Araujo (Fireplace Surround, Mudroom), Nikki Vandenbord (T&G Ceiling Tray, Bedroom Built-In, Nightstands), Adona (Job 101); suppliers such as Sherwin-Williams, Hafele, Certainly Wood; materials such as 3/4" maple plywood, rustic white oak veneer, Pure White pigmented lacquer.
+Priority screens (design these first and most fully): Today, Calendar week and day, Job detail, Jobs profitability overview, Job profit detail.
+Screen
+What it shows
+Main actions
+Today
+Current time block (name, colour, job, time left) and its tasks; the big clock in/out button; what is running and for how long; rest of today's blocks as a compact timeline; tasks due or overdue; jobs at risk (effective rate below $75, or hours over estimate); low-stock alerts; today's job-site address
+Start block (starts clock), tick task, carry unfinished task to tomorrow, open address in Maps
+Calendar: day, week, month
+Colour-coded time blocks (recurring and one-off); tasks placed inside blocks with done ticks; job name and address on job blocks; Gwen's or personal events from Google shown read-only in a lighter style; current time line
+Drag, resize, push later, duplicate, carry over (section 5); create block by dragging on empty time; open block editor
+Block editor
+Title, category colour, start, end, repeat rule, linked job and phase, address with Maps link, tasks inside, notes, site card link
+Save, duplicate, delete, "start clock when block starts" toggle
+Task tray / task list
+Inbox; tasks grouped by job and phase, or by project; due date, estimate, priority, scheduled or not
+Drag task onto calendar; reorder; tick; quick add; filter by job or project
+Task editor
+Title, job or project, phase, estimated minutes, due date, repeat, notes, checklist, attachments
+Schedule into a block, duplicate, move to tomorrow
+Time clock / timesheets
+Running timer; day and week timesheet as bars on a timeline; entries with job, phase or overhead category (Shallow Work, Workshop Improvement, Workshop Maintenance, Career Capital and others), start, end, duration, note; daily review state
+Clock in, out, switch; edit entry by dragging its edges; split entry; approve the day (replaces "Approve TSheets" at 7:45)
+Jobs list
+Every job with client, status (lead, quoted, in progress, finishing, installing, closed), quoted revenue, hours vs estimate bar, running profit, effective rate with green/amber/red
+Filter by status, sort, new job from starter template
+Job detail
+Header: client, address, status, quote, running profit, effective rate. Tabs: Overview, Phases and tasks, Time, Materials, Schedule, Documents and photos, Notes
+Add task, clock in, pull stock, attach drawing or photo, change status
+New job from template
+The 13-phase starter template (0 Lead and design through 12 Close-out), optional phases switched on or off, steps per phase, estimated hours per phase
+Toggle phases, edit steps, enter estimates, create
+Jobs profitability overview
+One row per open job: quoted revenue, hours so far vs estimated, labor value at $75, materials so far, running profit, effective rate; colour band per row; totals
+Sort, open job profit detail, switch to closed jobs
+Job profit detail
+Burn-down line of remaining margin over the job's life; estimate vs actual hours per phase; every time entry and material pull behind the numbers, by date
+Trace a dip to the day and entry that caused it
+Shop-rate report
+Across closed jobs: average effective rate, spread by job type (built-ins, fireplace surrounds, floating shelves, millwork), typical hours overrun by phase, billed hours vs all hours (testing the 30 to 40% overhead share), overhead share by category
+Change date range and job type; "Should I change my rate?" summary written in plain language
+Clients list and detail
+Name, contact, address with Maps link; job site card (gate code, parking, notes); all jobs; lifetime revenue and profit
+Call, email, open Maps, new job
+Inventory list
+One list with category tabs (Wood, Finishes, Hardware); per item: name, supplier code (Sherwin-Williams code, Hafele number), on hand, unit, low-stock level, average cost, last price and date, stale-price flag (no purchase in 90 days)
+Pull to job (whole sheets), adjust count, add to shopping list
+Item detail
+Stock history, price history by supplier as a small chart, jobs it was used on, photo
+Pull to job, edit, reorder
+Shopping list and purchase orders
+Low-stock items grouped by supplier; open POs; receiving screen with actual unit price per line; receipt photo; tracking numbers
+Turn list into PO, mark received (updates count and average cost), snap receipt and let Claude fill the lines
+Pull to job (phone sheet)
+Job picker (current job first), item search, quantity stepper in whole units, cost preview
+Confirm; works offline
+Schedule (Gantt)
+Rows by client and job, bars per phase from planned hours, dependencies ("after finish of: Mudroom"), today line, status filters (In progress, Complete, Not started, On hold) as in today's Gantt app
+Drag bars, resize, push dependent bars, zoom day/week/month
+Equipment
+Each machine (model, maker, purchase date, price, photo); maintenance schedule; vehicle-style log of maintenance and repairs with date, cost, notes
+Log service, add recurring maintenance task
+Reports
+Plain-language monthly, year-end and end-of-project reports: revenue, hours, profit, effective rate, overhead share, with a short written summary
+Open, print, export PDF
+Settings
+Shop rate ($75), snap step (15 min), working-day start, block categories and colours, block templates, Google Calendar connection, stale-price days, theme
+Edit
+Ask Claude panel
+Chat about the hub's data; proposed changes shown as cards
+Approve or reject a proposed change
+Empty, loading, offline and error states are needed for Today, Calendar, Job detail and Pull to job.
+5. Interaction model: drag, resize, push later, duplicate
+Direct manipulation is a core requirement, not polish. Anything with a time or a position can be dragged, stretched and duplicated, at least as fluidly as in Google Calendar and Todoist, which Keith uses constantly. It applies to time blocks, tasks, time entries and Gantt bars, on mouse and on touch. Please design every state of these gestures, not just the resting screens.
+Action
+Laptop (mouse, keyboard)
+Phone and tablet (touch)
+Applies to
+Move
+Drag to a new time or day; drag a task from the tray into a block
+Long-press (about 400 ms, with a haptic tick), then drag; the view auto-scrolls near edges
+Blocks, tasks, Gantt bars, list order
+Change duration
+Drag the top or bottom edge (cursor changes on hover)
+Grab a visible edge handle that appears on the selected item
+Blocks, tasks, time entries, Gantt bars
+Push later items
+Hold Shift while moving or stretching: everything after it that day slides by the same amount
+A "Push later items" toggle chip appears at the top of the screen while dragging
+Blocks and tasks on the same day; dependent Gantt bars
+Duplicate
+Right-click, Duplicate; or Ctrl-drag (Alt-drag on Mac) to place the copy
+Long-press menu, Duplicate, then place
+Blocks, tasks, time entries
+Carry over
+Right-click, "Copy to tomorrow morning": copy lands at the start of the next working day
+Same, from the long-press menu; also a swipe action on task rows
+Unfinished tasks and blocks
+Undo
+Ctrl-Z, plus the Undo toast
+Undo toast
+Every move, resize, duplicate, delete
+States to show:
+• Hover and selected states for a block or bar, with edge handles.
+• During a drag: a ghost at the original position, the moving item lifted with a shadow, a live time label ("9:15–11:00, 1 h 45 m"), snap guides at 15-minute steps, and the drop target highlighted (a day column, a block for a task).
+• Push later preview: the later items shown sliding in real time with their new times, and a warning if the push runs past the end of the working day or into a fixed event such as a client appointment.
+• Conflicts: an overlap is allowed but drawn side by side, as Google Calendar does.
+• Context menu (right-click and long-press share the same items): Duplicate, Copy to tomorrow morning, Move to…, Start clock, Mark done, Open job, Delete.
+• Touch disambiguation: a short tap opens, a long-press picks up, a plain swipe scrolls. A picked-up item should never be dropped by accident when the phone scrolls.
+• Recurring items: after moving or resizing an occurrence, ask "This one / This and following / All".
+• Keyboard: arrow keys nudge the selected item by one snap step; Shift-arrow pushes later items; D duplicates; T sends to tomorrow.
+Every change syncs to the other devices and to the shared Google calendar, so show a subtle syncing state on the changed item.
+6. Key workflows to storyboard
+Show each of these as a short sequence of frames on the device named.
+A. Morning planning (laptop, 7:30 am).
+1.  Open Today: yesterday's unfinished tasks are flagged.
+2.  Switch to Calendar week view with the task tray open.
+3.  Drag three tasks from the Araujo Mudroom job into the "Adona - Job 101" block, stretch the block by 30 minutes with Shift held so the afternoon slides later.
+4.  Right-click an unfinished task, "Copy to tomorrow morning". Undo one mistake from the toast.
+B. Starting work in the shop (phone).
+1.  The current block "Araujo Mudroom: cut parts on CNC" is shown on Today.
+2.  Tap Start: the clock starts on that job and phase; the clock pill appears.
+3.  Tick tasks as they finish. Switch the clock to another job in two taps.
+4.  At block end a prompt asks to clock out, extend, or switch.
+C. Marking materials used (phone, maybe offline).
+1.  From the job or from quick add, choose Pull to job.
+2.  Search "3/4 maple ply", set 5 sheets, see the cost at average price, confirm.
+3.  Stock drops, the job's running profit updates, and an offline badge shows the change will sync later.
+D. Receiving a purchase (phone then laptop).
+1.  Snap a photo of the supplier invoice; Claude reads the line items and matches them to inventory items and an open PO.
+2.  Keith checks the proposed lines and approves.
+3.  Counts and average costs update; the stale-price flag clears.
+E. Checking a job's profit (tablet or laptop).
+1.  Profit overview shows the Fireplace Surround in amber.
+2.  Open its profit detail: the burn-down dips sharply in one week.
+3.  Tap the dip to see the time entries: Phase 4 Doors ran 18 hours over its estimate.
+F. Starting a new job (laptop).
+1.  New job for an existing client, from the starter template.
+2.  Switch off optional phases (Drawer boxes, Countertop), enter estimated hours per phase, add the quote.
+3.  The phases appear as bars on the Schedule; drag them to fit around current jobs.
+G. Reviewing the shop rate (laptop, month end).
+1.  Open the Shop-rate report and the monthly plain-language report.
+2.  See average effective rate by job type and the overhead share, with a one-paragraph answer to "Is $75 still right?"
+7. Constraints and what to deliver
+Technical constraints that affect design.
+• Built as a PWA in plain web tech, data in Firebase (Firestore with offline persistence, Google sign-in), hosted as static files at syzygywoodworks.com/apps/hub. No native-only features; design for installable web on iOS, Android and Windows.
+• Works offline: clock, task ticks and stock pulls must be usable with no signal and sync later.
+• Two-way sync with one Google calendar that Gwen also sees. Events created outside the hub appear in it read-only or editable as normal blocks.
+• Addresses open Google Maps by link; no embedded maps needed.
+• Accessible: WCAG AA contrast in both themes, visible focus states, no meaning carried by colour alone.
+• Single user, so no sharing, roles or permissions screens.
+Please deliver.
+1.  A short style guide: colour tokens (light and dark), type scale for Playfair Display, DM Sans and DM Mono, spacing, radius, elevation, icon style, category colours, profit status colours.
+2.  A component sheet: time block, task row, task chip inside a block, clock button and clock pill, Gantt bar, job card, profit row, stock row with quantity stepper, context menu, undo toast, sync indicator, empty state.
+3.  The priority screens (Today, Calendar week and day, Job detail, Profitability overview, Job profit detail) on phone, tablet and laptop.
+4.  The drag, resize, push-later and duplicate states from section 5, on mouse and on touch.
+5.  Storyboards for workflows A to E from section 6; F and G can be lighter.
+6.  The remaining screens from section 4 at laptop size, with phone versions of Tasks, Pull to job and Inventory.
+7.  A clickable prototype of workflow A (morning planning) and workflow B (starting work in the shop), if possible.
+Please note any place where the brief is unclear or where a different interaction pattern would serve Keith better, and suggest it.
