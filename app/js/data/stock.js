@@ -1,0 +1,155 @@
+// Inventory actions: pull to a job, return, count, shopping list, purchase orders and receiving.
+// Each action writes the stock move AND the item's new count/average in one undoable step,
+// so Ctrl-Z or the toast puts both back together. The maths lives in lib/inventory.js.
+import * as store from './store.js';
+import { applyMove, landLines, pullQty, unitInfo, qtyRound, nextPoNumber, unitRound } from '../lib/inventory.js';
+import { todayIso } from '../lib/format.js';
+
+const now = () => new Date().toISOString();
+export const qtyWord = (unit, q) => `${qtyRound(q)} ${q === 1 ? (unitInfo(unit).id === 'ea' ? 'each' : unitInfo(unit).label) : unitInfo(unit).plural}`;
+
+/** Pull stock to a job at the current average. Whole units round up. Returns the move id. */
+export function pull({ itemId, jobId, qty, phase = null, note = '' }) {
+  const item = store.item(itemId);
+  const job = store.job(jobId);
+  if (!item || !job) throw new Error('Pick an item and a job');
+  const q = pullQty(item.unit, qty);
+  if (!q) throw new Error('Quantity must be more than zero');
+  const move = { kind: 'pull', itemId, jobId, qty: -q, unitCostCents: item.avgCostCents ?? item.lastPriceCents ?? 0, at: now(), phase, note, unit: item.unit, itemName: item.name };
+  const next = applyMove(item, move);
+  const [id] = store.batch([
+    { type: 'create', coll: 'stockMoves', data: move },
+    { type: 'merge', coll: 'items', id: itemId, data: { onHand: next.onHand, lastPulledAt: move.at } },
+  ], `Pulled ${qtyWord(item.unit, q)} of ${item.name} to ${job.name}`);
+  return id;
+}
+
+/** Put some of a pull back on the shelf at the cost it left at. The job is credited. */
+export function returnToStock(pullMove, qty) {
+  const item = store.item(pullMove.itemId);
+  if (!item) throw new Error('That item no longer exists');
+  const q = Math.min(-pullMove.qty, pullQty(item.unit, qty));
+  const move = { kind: 'return', itemId: item.id, jobId: pullMove.jobId, qty: q, unitCostCents: pullMove.unitCostCents, at: now(), returnOf: pullMove.id, unit: item.unit, itemName: item.name };
+  const next = applyMove(item, move);
+  store.batch([
+    { type: 'create', coll: 'stockMoves', data: move },
+    { type: 'merge', coll: 'items', id: item.id, data: next },
+  ], `Returned ${qtyWord(item.unit, q)} of ${item.name} to stock`);
+}
+
+/** Set the count after a stock check. Logged as a move so history explains the jump. */
+export function count(itemId, newOnHand, note = '') {
+  const item = store.item(itemId);
+  const diff = qtyRound(newOnHand - (item.onHand || 0));
+  if (!diff) return;
+  const move = { kind: 'count', itemId, jobId: null, qty: diff, unitCostCents: item.avgCostCents ?? 0, at: now(), note, unit: item.unit, itemName: item.name };
+  store.batch([
+    { type: 'create', coll: 'stockMoves', data: move },
+    { type: 'merge', coll: 'items', id: itemId, data: { onHand: qtyRound(newOnHand) } },
+  ], `${item.name} counted: ${qtyRound(newOnHand)} on hand`);
+}
+
+// ---------- Shopping list and purchase orders ----------
+// A shopping list is a purchaseOrders doc with status 'list', one per supplier.
+// "Make PO" turns it into an order (status 'ordered'); receiving makes it 'part' or 'received'.
+
+export function shoppingList(supplier) {
+  return store.purchaseOrders().find((p) => p.status === 'list' && (p.supplier || '') === (supplier || '')) || null;
+}
+
+/** Add an item to its supplier's shopping list (or bump the quantity if it's already there). */
+export function addToList(itemId, qty, supplier) {
+  const item = store.item(itemId);
+  const sup = supplier ?? item.supplier ?? '';
+  const list = shoppingList(sup);
+  const line = { itemId, qty, poPriceCents: item.lastPriceCents ?? item.avgCostCents ?? null, received: 0 };
+  if (list) {
+    const lines = structuredClone(list.lines || []);
+    const i = lines.findIndex((l) => l.itemId === itemId);
+    if (i >= 0) lines[i].qty = qtyRound(Math.max(lines[i].qty, qty)); else lines.push(line);
+    store.update('purchaseOrders', list.id, { lines }, `${item.name} on the ${sup || 'shopping'} list`);
+    return list.id;
+  }
+  return store.create('purchaseOrders', { status: 'list', supplier: sup, lines: [line] }, `${item.name} on the ${sup || 'shopping'} list`);
+}
+
+/** Move one shopping-list line to another supplier's list (drag and drop between supplier cards). */
+export function moveListLine(fromPoId, lineIndex, toSupplier) {
+  const from = store.purchaseOrder(fromPoId);
+  if (!from || (from.supplier || '') === (toSupplier || '')) return;
+  const lines = structuredClone(from.lines || []);
+  const [line] = lines.splice(lineIndex, 1);
+  if (!line) return;
+  const item = store.item(line.itemId);
+  const to = shoppingList(toSupplier);
+  const ops = [];
+  if (lines.length) ops.push({ type: 'merge', coll: 'purchaseOrders', id: from.id, data: { lines } });
+  else ops.push({ type: 'delete', coll: 'purchaseOrders', id: from.id });
+  if (to) {
+    const toLines = structuredClone(to.lines || []);
+    const j = toLines.findIndex((l) => l.itemId === line.itemId);
+    if (j >= 0) toLines[j].qty = qtyRound(toLines[j].qty + line.qty); else toLines.push(line);
+    ops.push({ type: 'merge', coll: 'purchaseOrders', id: to.id, data: { lines: toLines } });
+  } else {
+    ops.push({ type: 'create', coll: 'purchaseOrders', data: { status: 'list', supplier: toSupplier || '', lines: [line] } });
+  }
+  store.batch(ops, `${item?.name || 'Item'} moved to ${toSupplier || 'no supplier'}`);
+}
+
+/** Shopping list -> purchase order with the next PO number. */
+export function makePO(listId) {
+  const list = store.purchaseOrder(listId);
+  const number = nextPoNumber(store.purchaseOrders().map((p) => p.number));
+  store.update('purchaseOrders', listId, { status: 'ordered', number, orderedAt: todayIso() }, `${number} made for ${list.supplier || 'no supplier'}`);
+  return number;
+}
+
+/** A purchase made without a list (e.g. a Home Depot run): an empty order ready to receive. */
+export function newPurchase(supplier) {
+  const number = nextPoNumber(store.purchaseOrders().map((p) => p.number));
+  const id = store.create('purchaseOrders', { status: 'ordered', number, supplier: supplier || '', orderedAt: todayIso(), lines: [] }, `${number} started`);
+  return id;
+}
+
+/**
+ * Receive an invoice against a PO.
+ * got: [{ lineIndex, qty, invoiceUnitCents }] for the lines that arrived (qty > 0).
+ * Tax and freight are spread across these lines by value (addendum A.5), then each item's
+ * weighted average is updated. Lines short-shipped leave the PO as 'part' for a later delivery.
+ */
+export function receive(poId, got, { taxCents = 0, freightCents = 0, invoiceNo = '', date = todayIso() } = {}) {
+  const po = store.purchaseOrder(poId);
+  const arrived = got.filter((g) => g.qty > 0);
+  if (!arrived.length) throw new Error('Nothing to receive');
+  const landed = landLines(arrived.map((g) => ({ qty: g.qty, invoiceUnitCents: g.invoiceUnitCents })), { taxCents, freightCents });
+  const lines = structuredClone(po.lines || []);
+  const items = new Map();
+  const ops = [];
+  const at = new Date(date + 'T12:00:00').toISOString();
+  arrived.forEach((g, k) => {
+    const line = lines[g.lineIndex];
+    const base = items.get(line.itemId) || store.item(line.itemId);
+    const move = { kind: 'receive', itemId: line.itemId, jobId: null, qty: g.qty, unitCostCents: landed[k].landedUnitCents, invoiceUnitCents: g.invoiceUnitCents, at, poId, poNumber: po.number || null, supplier: po.supplier || '', unit: base.unit, itemName: base.name };
+    const next = applyMove(base, move);
+    items.set(line.itemId, { ...base, ...next, lastPriceCents: g.invoiceUnitCents, lastLandedCents: landed[k].landedUnitCents, lastPurchaseAt: date, supplier: base.supplier || po.supplier || '' });
+    ops.push({ type: 'create', coll: 'stockMoves', data: move });
+    line.received = qtyRound((line.received || 0) + g.qty);
+    line.invoiceUnitCents = g.invoiceUnitCents;
+    line.landedUnitCents = landed[k].landedUnitCents;
+  });
+  for (const [id, it] of items) {
+    ops.push({ type: 'merge', coll: 'items', id, data: { onHand: it.onHand, avgCostCents: it.avgCostCents, lastPriceCents: it.lastPriceCents, lastLandedCents: unitRound(it.lastLandedCents), lastPurchaseAt: it.lastPurchaseAt, supplier: it.supplier } });
+  }
+  const complete = lines.every((l) => (l.received || 0) >= l.qty);
+  const receipts = [...(po.receipts || []), { at: now(), date, invoiceNo, taxCents, freightCents, lines: arrived.map((g, k) => ({ lineIndex: g.lineIndex, qty: g.qty, invoiceUnitCents: g.invoiceUnitCents, landedUnitCents: landed[k].landedUnitCents })) }];
+  ops.push({ type: 'merge', coll: 'purchaseOrders', id: poId, data: { lines, receipts, status: complete ? 'received' : 'part', taxCents: (po.taxCents || 0) + taxCents, freightCents: (po.freightCents || 0) + freightCents, receivedAt: date } });
+  store.batch(ops, `${po.number || 'Purchase'} received: ${arrived.length} ${arrived.length === 1 ? 'line' : 'lines'}, ${items.size} average ${items.size === 1 ? 'cost' : 'costs'} updated`);
+}
+
+// ---------- Job costs outside inventory (addendum B) ----------
+export function saveJobCost(id, data) {
+  const job = store.job(data.jobId);
+  const label = `${data.vendor || data.description || 'Cost'} ${id ? 'updated' : 'added'} on ${job?.name || 'job'}`;
+  if (id) store.update('jobCosts', id, data, label);
+  else store.create('jobCosts', { source: 'manual', ...data }, label);
+}

@@ -11,6 +11,8 @@ import { renderJobDetail } from './screens/job-detail.js';
 import { renderJobForm } from './screens/job-form.js';
 import { renderClients, renderClientForm } from './screens/clients.js';
 import { renderSettings } from './screens/settings.js';
+import { renderInventory, renderItemForm } from './screens/inventory.js';
+import { renderPurchasing } from './screens/purchasing.js';
 import { renderPlaceholder, renderMore } from './screens/placeholder.js';
 
 const appRoot = document.getElementById('app');
@@ -66,10 +68,16 @@ function defineRoutes() {
   route('/clients/new', (_, q) => view('clients', 'New client', (r) => renderClientForm(r, { returnTo: q.returnTo }), { live: false }));
   route('/clients/:id/edit', ({ id }) => view('clients', 'Edit client', (r) => renderClientForm(r, { id }), { live: false }));
   route('/clients/:id', ({ id }) => view('clients', store.client(id)?.name || 'Client', (r) => renderClients(r, { id })));
+  route('/inventory', () => view('inventory', 'Inventory', (r) => renderInventory(r, {})));
+  route('/inventory/new', () => view('inventory', 'New item', (r) => renderItemForm(r, {}), { live: false }));
+  route('/inventory/:id/edit', ({ id }) => view('inventory', 'Edit item', (r) => renderItemForm(r, { id }), { live: false }));
+  route('/inventory/:id', ({ id }) => view('inventory', store.item(id)?.name || 'Item', (r) => renderInventory(r, { id })));
+  route('/purchasing', () => view('inventory', 'Purchasing', (r) => renderPurchasing(r, {})));
+  route('/purchasing/:id', ({ id }) => view('inventory', 'Purchasing', (r) => renderPurchasing(r, { id })));
   route('/settings', () => view('settings', 'Settings', renderSettings));
   route('/more', () => view('more', 'More', renderMore));
   for (const s of SECTIONS) {
-    if (s.sep || ['jobs', 'clients', 'settings'].includes(s.id)) continue;
+    if (s.sep || ['jobs', 'clients', 'settings', 'inventory'].includes(s.id)) continue;
     route(`/${s.id}`, () => view(s.id, s.label, (r) => renderPlaceholder(r, s.id)));
   }
   fallback(() => navigate('/jobs', { replace: true }));

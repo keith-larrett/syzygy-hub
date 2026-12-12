@@ -6,7 +6,10 @@ import * as store from '../data/store.js';
 import { JOB_STATUSES } from '../data/template.js';
 import { rateChip, profitText, statusWordChip } from '../ui/bits.js';
 import { navigate } from '../lib/router.js';
-import { confirmSheet } from '../ui/sheet.js';
+import { confirmSheet, openSheet } from '../ui/sheet.js';
+import { openPullSheet, openJobCostSheet, stepper } from '../ui/stock-sheets.js';
+import * as stock from '../data/stock.js';
+import { qtyText, unitInfo } from '../lib/inventory.js';
 import { editSteps } from './job-form.js';
 
 const tabState = { tab: 'overview' };
@@ -170,8 +173,70 @@ function phasesTab(host, job) {
 function timeTab(host) {
   host.append(h('div.card.empty', h('h2', 'Time arrives in Phase 3'), h('p', 'Clock in and out against this job and its phases, with TSheets history imported. Hours and the running profit above will then update live.')));
 }
-function materialsTab(host) {
-  host.append(h('div.card.empty', h('h2', 'Materials arrive in Phase 2'), h('p', 'Stock pulls at weighted average cost, plus other costs such as outsourced finishing, will show here as "From stock" and "Other costs".')));
+// Materials (addendum B): "From stock" pulls at the average cost when pulled, plus "Other costs"
+// that never pass through inventory. Both count in running profit.
+function materialsTab(host, job, client, p) {
+  const moves = store.movesForJob(job.id);
+  const costs = [...store.costsForJob(job.id)].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const stockCents = moves.reduce((s, m) => s + Math.round(-(m.qty || 0) * (m.unitCostCents || 0)), 0);
+  const otherCents = costs.reduce((s, c) => s + (c.amountCents || 0), 0);
+  const legacy = (job.legacy?.materialsCents || 0) + (job.legacy?.hiredLaborCents || 0);
+  const phaseName = (n) => (job.phases || []).find((x) => x.n === n)?.name;
+  const returned = new Map();
+  for (const m of moves) if (m.kind === 'return' && m.returnOf) returned.set(m.returnOf, (returned.get(m.returnOf) || 0) + m.qty);
+
+  const stockRows = moves.map((m) => {
+    const it = store.item(m.itemId);
+    const left = m.kind === 'pull' ? -m.qty - (returned.get(m.id) || 0) : 0;
+    return h('tr',
+      h('td.num', shortDate(m.at)),
+      h('td', it ? h('a', { href: `#/inventory/${it.id}` }, it.name) : (m.itemName || 'Deleted item'), m.kind === 'return' ? h('span.sub', 'Returned to stock') : null),
+      h('td.r.num', `${qtyText(-m.qty)} ${m.unit || it?.unit || ''}`),
+      h('td.r.num', money(Math.round(m.unitCostCents || 0))),
+      h('td.r.num', money(Math.round(-(m.qty || 0) * (m.unitCostCents || 0)))),
+      h('td.r', left > 0 ? h('button.btn', { type: 'button', onclick: () => returnSheet(m, left) }, 'Return') : null));
+  });
+  const costRows = costs.map((c) => h('tr.link', { onclick: () => openJobCostSheet({ jobId: job.id, costId: c.id }) },
+    h('td.num', shortDate(c.date)),
+    h('td', h('span.title', c.vendor || '—'), h('span.sub', [c.description, c.phase != null ? `Ph ${c.phase} ${phaseName(c.phase) || ''}`.trim() : null].filter(Boolean).join(' · '))),
+    h('td.r.num', money(c.amountCents)),
+    h('td.r', h('button.btn', { type: 'button', onclick: (e) => { e.stopPropagation(); openJobCostSheet({ jobId: job.id, costId: c.id }); } }, 'Edit'))));
+
+  const section = (title, total, actions, table, empty) => h('div.card.pad', { style: { display: 'grid', gap: '12px' } },
+    h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '12px', flexWrap: 'wrap' } },
+      h('h2.section-title', { style: { flex: 1 } }, title), h('span.num', { style: { fontWeight: 600 } }, money(total)), actions),
+    table || h('p.muted', { style: { margin: 0 } }, empty));
+
+  host.append(h('div', { style: { display: 'grid', gap: '20px' } },
+    h('div.card.pad', { style: { display: 'flex', gap: '24px', flexWrap: 'wrap', alignItems: 'center' } },
+      h('div.stat', h('p.eyebrow', 'Materials so far'), h('div.val', money(p.materialsCents))),
+      h('div.stat', h('p.eyebrow', 'Estimate'), h('div.val', money(job.materialsEstimateCents || 0)),
+        job.materialsEstimateCents ? h('div.note', `${Math.round((p.materialsCents / job.materialsEstimateCents) * 100)}% used`) : null),
+      legacy ? h('div.stat', h('p.eyebrow', 'From Airtable'), h('div.val', money(legacy)), h('div.note', 'Imported totals')) : null,
+      h('div', { style: { flex: 1 } }),
+      h('button.btn.primary', { type: 'button', onclick: () => openPullSheet({ jobId: job.id }) }, icon('box', { size: 18 }), 'Pull from stock'),
+      h('button.btn', { type: 'button', onclick: () => openJobCostSheet({ jobId: job.id }) }, icon('plus', { size: 18 }), 'Other cost')),
+    section('From stock', stockCents, null,
+      stockRows.length ? h('div', { style: { overflowX: 'auto' } }, h('table.table', h('thead', h('tr', h('th', 'Date'), h('th', 'Item'), h('th.r', 'Qty'), h('th.r', 'Unit cost'), h('th.r', 'Cost'), h('th', h('span.sr-only', 'Actions')))), h('tbody', stockRows))) : null,
+      'Nothing pulled yet. Use Pull from stock after a CNC run or when you take finish off the shelf.'),
+    section('Other costs', otherCents, null,
+      costRows.length ? h('div', { style: { overflowX: 'auto' } }, h('table.table', h('thead', h('tr', h('th', 'Date'), h('th', 'Vendor and what for'), h('th.r', 'Amount'), h('th', h('span.sr-only', 'Actions')))), h('tbody', costRows))) : null,
+      'Outsourced finishing (e.g. Roberts Refinishing), one-off purchases, delivery fees and subcontractors go here.')));
+}
+
+function returnSheet(move, max) {
+  const it = store.item(move.itemId);
+  let q = it && !unitInfo(it.unit).whole ? max : 1;
+  const { close } = openSheet({
+    title: 'Return to stock',
+    body: h('div', { style: { display: 'grid', gap: '14px' } },
+      h('p', { style: { margin: 0 } }, `Put ${it?.name || 'this item'} back on the shelf at ${money(Math.round(move.unitCostCents))} each, the cost it left at. The job is credited.`),
+      stepper({ value: q, unit: move.unit || it?.unit, min: 0, onChange: (v) => { q = Math.min(v, max); } })),
+    actions: [
+      h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'),
+      h('button.btn.primary', { type: 'button', onclick: () => { if (q > 0) stock.returnToStock(move, q); close(); } }, 'Return'),
+    ],
+  });
 }
 
 function notesTab(host, job) {

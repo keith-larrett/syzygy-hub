@@ -6,6 +6,13 @@ import { navigate } from '../lib/router.js';
 import { initials } from '../lib/format.js';
 import { statusLabel } from '../data/template.js';
 import { openSheet } from './sheet.js';
+import { openPullSheet, openJobCostSheet } from './stock-sheets.js';
+
+/** The job on screen, if any, so quick add fills it in. */
+function currentJobId() {
+  const m = location.hash.match(/^#\/jobs\/([^/?]+)/);
+  return m && m[1] !== 'new' && store.job(m[1]) ? m[1] : null;
+}
 
 export const SECTIONS = [
   { id: 'today', label: 'Today', icon: 'today', phase: 5 },
@@ -13,12 +20,12 @@ export const SECTIONS = [
   { id: 'tasks', label: 'Tasks', icon: 'tasks', phase: 4 },
   { id: 'jobs', label: 'Jobs', icon: 'jobs' },
   { id: 'clients', label: 'Clients', icon: 'clients' },
-  { id: 'inventory', label: 'Inventory', icon: 'inventory', phase: 2 },
+  { id: 'inventory', label: 'Inventory', icon: 'inventory' },
   { id: 'schedule', label: 'Schedule', icon: 'schedule', phase: 5 },
   { id: 'profit', label: 'Profit', icon: 'profit', phase: 3 },
   { sep: true },
   { id: 'time', label: 'Time', icon: 'time', phase: 3 },
-  { id: 'equipment', label: 'Equipment', icon: 'equipment', phase: 2 },
+  { id: 'equipment', label: 'Equipment', icon: 'equipment', phase: 5 },
   { id: 'reports', label: 'Reports', icon: 'reports', phase: 3 },
   { id: 'settings', label: 'Settings', icon: 'settings' },
   { id: 'estimates', label: 'Estimates', icon: 'estimates', later: true },
@@ -102,7 +109,7 @@ function updateSync() {
 
 // ---------- Global search (/) ----------
 function searchBox() {
-  const input = h('input', { type: 'search', placeholder: 'Search clients and jobs', 'aria-label': 'Search clients and jobs', autocomplete: 'off' });
+  const input = h('input', { type: 'search', placeholder: 'Search clients, jobs and stock', 'aria-label': 'Search clients, jobs and stock', autocomplete: 'off' });
   const results = h('div.search-results.card', { hidden: true, role: 'listbox' });
   let items = [];
   let active = -1;
@@ -118,7 +125,9 @@ function searchBox() {
       return [j.name, j.legacyName, j.type, c?.name].some((v) => v?.toLowerCase().includes(q));
     }).sort((a, b) => (b.startDate || '').localeCompare(a.startDate || '')).slice(0, 8)
       .map((j) => ({ href: `#/jobs/${j.id}`, title: j.name, sub: `${store.client(j.clientId)?.name || ''} · ${statusLabel(j.status)}`, kind: 'Job' }));
-    items = [...cl, ...jb];
+    const st = store.items().filter((i) => !i.archived && [i.name, i.code, i.supplierCode, i.supplier].some((v) => String(v || '').toLowerCase().includes(q)))
+      .slice(0, 6).map((i) => ({ href: `#/inventory/${i.id}`, title: i.name, sub: `${i.onHand ?? 0} ${i.unit || ''} · ${[i.supplier, i.code].filter(Boolean).join(' · ')}`, kind: 'Stock' }));
+    items = [...cl, ...jb, ...st];
     active = items.length ? 0 : -1;
     if (!items.length) results.append(h('div', { style: { padding: '12px', color: 'var(--muted)' } }, 'Nothing found'));
     items.forEach((it, i) => results.append(h(`a${i === 0 ? '.active' : ''}`, { href: it.href, role: 'option', onclick: () => close() },
@@ -152,7 +161,9 @@ function addButton() {
     h('button', { type: 'button', onclick: () => go('/clients/new') }, icon('clients', { size: 20 }), 'New client'),
     h('button', { type: 'button', disabled: true }, icon('tasks', { size: 20 }), 'Task', h('span.note', 'Phase 4')),
     h('button', { type: 'button', disabled: true }, icon('time', { size: 20 }), 'Time entry', h('span.note', 'Phase 3')),
-    h('button', { type: 'button', disabled: true }, icon('box', { size: 20 }), 'Stock pull', h('span.note', 'Phase 2')));
+    h('button', { type: 'button', onclick: () => { menu.hidden = true; openPullSheet({ jobId: currentJobId() }); } }, icon('box', { size: 20 }), 'Stock pull'),
+    h('button', { type: 'button', onclick: () => { menu.hidden = true; const j = currentJobId(); if (j) openJobCostSheet({ jobId: j }); else navigate('/jobs'); } }, icon('plus', { size: 20 }), 'Job cost', h('span.note', 'on a job')),
+    h('button', { type: 'button', onclick: () => go('/purchasing') }, icon('download', { size: 20 }), 'Purchase'));
   function go(path) { menu.hidden = true; navigate(path); }
   const btn = h('button.btn.primary', { type: 'button', 'aria-haspopup': 'menu', onclick: () => { menu.hidden = !menu.hidden; } },
     icon('plus', { size: 18 }), h('span.hide-phone', 'Add'), h('span.kbd.hide-phone', 'Q'));

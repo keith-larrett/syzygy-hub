@@ -32,6 +32,13 @@ export function renderSettings(root) {
   rateInput.addEventListener('change', saveMoney);
   bandInput.addEventListener('change', saveMoney);
 
+  // ---- Inventory ----
+  const staleInput = h('input.input.num', { inputmode: 'numeric', value: String(s.stalePriceDays), style: { maxWidth: '120px' } });
+  staleInput.addEventListener('change', () => {
+    const d = parseInt(staleInput.value, 10);
+    if (d > 0 && d !== s.stalePriceDays) store.saveSettings({ stalePriceDays: d }, 'Stale price days changed');
+  });
+
   // ---- Job types ----
   const typesInput = h('textarea.input', { rows: 8 }, s.jobTypes.join('\n'));
   typesInput.addEventListener('change', () => {
@@ -57,6 +64,8 @@ export function renderSettings(root) {
         h('label.field', 'Amber band (%)', bandInput),
         h('p.muted', { style: { margin: '0 0 10px' } }, `Good at ${money(s.shopRateCents)}/h and above. Close from ${money(Math.round(s.shopRateCents * (1 - s.amberBand)))}/h.`)),
       moneyErr),
+    section('Inventory', 'A price is stale when an item hasn\'t been bought for this many days, so you know to check it before quoting.',
+      h('label.field', 'Stale price after (days)', staleInput)),
     section('Job types', 'One per line. Used on the New job form.', typesInput),
     section('Job starter template', 'Phases and steps copied onto every new job. Changing the template never changes existing jobs.',
       templateList,
@@ -80,23 +89,27 @@ export function renderSettings(root) {
 function importSection(section) {
   const status = h('div');
   const file = h('input', { type: 'file', accept: '.json,application/json', class: 'sr-only', id: 'import-file' });
-  const imported = { clients: store.clients().filter((c) => c.source === 'airtable').length, jobs: store.jobs().filter((j) => j.legacy?.source === 'airtable').length };
+  const imported = { clients: store.clients().filter((c) => c.source === 'airtable').length, jobs: store.jobs().filter((j) => j.legacy?.source === 'airtable').length, items: store.items().filter((i) => i.source === 'airtable').length };
 
   file.addEventListener('change', async () => {
     const f = file.files[0];
     if (!f) return;
     let data;
     try { data = JSON.parse(await f.text()); } catch { clear(status).append(h('p.err', 'That file is not valid JSON.')); return; }
-    if (data?.format !== 'syzygy-hub-import' || !Array.isArray(data.clients) || !Array.isArray(data.jobs)) {
+    if (data?.format !== 'syzygy-hub-import' || ![data.clients, data.jobs, data.items].some(Array.isArray)) {
       clear(status).append(h('p.err', 'That is not a hub import file.')); return;
     }
+    data.clients ||= []; data.jobs ||= []; data.items ||= [];
     const newClients = data.clients.filter((c) => !store.client(c.id)).length;
     const newJobs = data.jobs.filter((j) => !store.job(j.id)).length;
+    const newItems = data.items.filter((i) => !store.item(i.id)).length;
+    const what = [data.clients.length ? plural(data.clients.length, 'client') : null, data.jobs.length ? plural(data.jobs.length, 'job') : null, data.items.length ? plural(data.items.length, 'stock item') : null].filter(Boolean).join(', ');
     const { close } = openSheet({
       title: 'Import from file',
       body: h('div',
-        h('p', { style: { marginTop: 0 } }, `${data.description || 'Import'}: ${plural(data.clients.length, 'client')} and ${plural(data.jobs.length, 'job')}.`),
-        h('p', `${newClients} clients and ${newJobs} jobs are new. ${data.clients.length - newClients + data.jobs.length - newJobs} already in the hub will be refreshed from the file.`),
+        h('p', { style: { marginTop: 0 } }, `${data.description || 'Import'}: ${what}.`),
+        h('p', `${newClients + newJobs + newItems} new. ${data.clients.length - newClients + data.jobs.length - newJobs} clients and jobs already in the hub will be refreshed from the file.`),
+        data.items.length && newItems < data.items.length ? h('p', `${data.items.length - newItems} stock items are already here and are left alone, so counts and average costs you have changed since are kept.`) : null,
         h('p.muted', { style: { marginBottom: 0 } }, 'Records you added in the hub are never touched.')),
       actions: [
         h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'),
@@ -106,19 +119,22 @@ function importSection(section) {
           const ops = [
             ...data.clients.map(({ id, ...c }) => ({ coll: 'clients', id, data: { ...c, createdAt: c.createdAt || now, updatedAt: now } })),
             ...data.jobs.map(({ id, ...j }) => ({ coll: 'jobs', id, data: { ...j, createdAt: j.createdAt || now, updatedAt: now } })),
+            ...data.items.filter((i) => !store.item(i.id)).map(({ id, ...i }) => ({ coll: 'items', id, data: { ...i, createdAt: i.createdAt || now, updatedAt: now } })),
           ];
           toast(`Importing ${ops.length} records…`);
           await store.importDocs(ops);
-          toast(`Imported ${plural(data.clients.length, 'client')} and ${plural(data.jobs.length, 'job')}`);
+          toast(`Imported ${what}`);
         } }, 'Import'),
       ],
     });
     file.value = '';
   });
 
-  const removeBtn = imported.clients + imported.jobs > 0 ? h('button.btn.ghost.danger', { type: 'button', onclick: async () => {
-    if (!(await confirmSheet({ title: 'Remove imported records?', message: `Remove ${plural(imported.jobs, 'job')} and ${plural(imported.clients, 'client')} that came from Airtable. Jobs and clients you created in the hub stay.`, confirmLabel: 'Remove' }))) return;
+  const removeBtn = imported.clients + imported.jobs + imported.items > 0 ? h('button.btn.ghost.danger', { type: 'button', onclick: async () => {
+    if (!(await confirmSheet({ title: 'Remove imported records?', message: `Remove ${plural(imported.jobs, 'job')}, ${plural(imported.clients, 'client')} and the stock items that came from Airtable. Anything you created in the hub stays, and so does stock that has moves recorded against it.`, confirmLabel: 'Remove' }))) return;
+    const moved = new Set(store.stockMoves().map((m) => m.itemId));
     const ops = [
+      ...store.items().filter((i) => i.source === 'airtable' && !moved.has(i.id)).map((i) => ({ type: 'delete', coll: 'items', id: i.id })),
       ...store.jobs().filter((j) => j.legacy?.source === 'airtable').map((j) => ({ type: 'delete', coll: 'jobs', id: j.id })),
       ...store.clients().filter((c) => c.source === 'airtable' && !store.jobsForClient(c.id).some((j) => j.legacy?.source !== 'airtable')).map((c) => ({ type: 'delete', coll: 'clients', id: c.id })),
     ];
@@ -126,11 +142,11 @@ function importSection(section) {
     toast('Imported records removed');
   } }, icon('trash', { size: 18 }), 'Remove imported records') : null;
 
-  return section('Import', 'Load clients and jobs from an import file, such as your Airtable Job Base. Importing the same file twice updates rather than duplicates.',
+  return section('Import', 'Load clients, jobs or stock from an import file, such as your Airtable Job Base or inventory. Importing the same file twice never duplicates.',
     h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' } },
       file,
       h('label.btn.primary', { for: 'import-file', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, icon('upload', { size: 18 }), 'Choose import file'),
-      h('span.muted', imported.jobs ? `${plural(imported.jobs, 'job')} and ${plural(imported.clients, 'client')} from Airtable in the hub now.` : 'Nothing imported yet.'),
+      h('span.muted', imported.jobs + imported.items ? `From Airtable in the hub now: ${plural(imported.jobs, 'job')}, ${plural(imported.clients, 'client')}, ${plural(imported.items, 'stock item')}.` : 'Nothing imported yet.'),
       removeBtn),
     status);
 }
@@ -139,6 +155,7 @@ function exportBackup() {
   const data = {
     format: 'syzygy-hub-backup', version: 1, exportedAt: new Date().toISOString(),
     settings: store.settings(), clients: store.clients(), jobs: store.jobs(),
+    items: store.items(), stockMoves: store.stockMoves(), purchaseOrders: store.purchaseOrders(), jobCosts: store.jobCosts(),
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');

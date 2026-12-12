@@ -11,3 +11,4 @@
 - When adding files the app needs offline, run `npm run release` so `sw.js` precaches them.
 - Never commit client data exports (`*.import.json`, `/import/`).
 - "Copy to tomorrow" copies, never moves (addendum A.4). Drag/resize/duplicate is core from Phase 4.
+- Stock changes that touch several docs (item onHand/avg cost plus a stock move, PO receipts) go through `store.batch(ops, label)` so they write together and undo as one step. Inventory maths lives in `app/js/lib/inventory.js` (weighted average, landed cost), tested in `tests/inventory.test.js`.
