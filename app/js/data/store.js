@@ -4,13 +4,17 @@ import { DEFAULT_SETTINGS } from './template.js';
 import { newId } from '../lib/ids.js';
 import { jobActuals, jobProfit } from '../lib/profit.js';
 
-const COLLECTIONS = ['clients', 'jobs', 'settings'];
+const COLLECTIONS = ['clients', 'jobs', 'settings', 'items', 'stockMoves', 'purchaseOrders', 'jobCosts'];
 
 const state = {
   backend: null,
   user: null,
   clients: new Map(),
   jobs: new Map(),
+  items: new Map(),
+  stockMoves: new Map(),
+  purchaseOrders: new Map(),
+  jobCosts: new Map(),
   settingsDoc: {},
   loaded: new Set(),
   pending: 0,
@@ -42,6 +46,7 @@ export function startSync(u) {
   unsubs = COLLECTIONS.map((coll) => state.backend.subscribe(coll, (docs, meta) => {
     if (coll === 'settings') state.settingsDoc = docs.find((d) => d.id === 'main') || {};
     else state[coll] = new Map(docs.map((d) => [d.id, d]));
+    if (coll === 'stockMoves' || coll === 'jobCosts') byJob.delete(coll);
     state.loaded.add(coll);
     if (!meta.fromCache && !meta.pending && state.pending === 0) state.lastSyncedAt = new Date();
     state.error = null;
@@ -69,9 +74,38 @@ export function jobs() { return [...state.jobs.values()]; }
 export function job(id) { return state.jobs.get(id) || null; }
 export function jobsForClient(clientId) { return jobs().filter((j) => j.clientId === clientId); }
 
+// Inventory, purchasing and job costs (Phase 2).
+export function items() { return [...state.items.values()]; }
+export function item(id) { return state.items.get(id) || null; }
+export function stockMoves() { return [...state.stockMoves.values()]; }
+export function movesForItem(itemId) { return stockMoves().filter((m) => m.itemId === itemId).sort(byAtDesc); }
+export function purchaseOrders() { return [...state.purchaseOrders.values()]; }
+export function purchaseOrder(id) { return state.purchaseOrders.get(id) || null; }
+export function jobCosts() { return [...state.jobCosts.values()]; }
+export function jobCost(id) { return state.jobCosts.get(id) || null; }
+const byAtDesc = (a, b) => (b.at || '').localeCompare(a.at || '');
+
+// Moves and costs grouped by job, rebuilt only when those collections change.
+const byJob = new Map();
+function indexByJob(coll) {
+  if (!byJob.has(coll)) {
+    const m = new Map();
+    for (const d of state[coll].values()) {
+      if (!d.jobId) continue;
+      if (!m.has(d.jobId)) m.set(d.jobId, []);
+      m.get(d.jobId).push(d);
+    }
+    for (const list of m.values()) list.sort(byAtDesc);
+    byJob.set(coll, m);
+  }
+  return byJob.get(coll);
+}
+export function movesForJob(jobId) { return indexByJob('stockMoves').get(jobId) || []; }
+export function costsForJob(jobId) { return indexByJob('jobCosts').get(jobId) || []; }
+
 /** Profit picture for one job, using everything the hub knows about it. */
 export function profitFor(j) {
-  return jobProfit(j, jobActuals(j, {}), settings());
+  return jobProfit(j, jobActuals(j, { stockMoves: movesForJob(j.id), jobCosts: costsForJob(j.id) }), settings());
 }
 
 export function syncState() {
@@ -148,6 +182,30 @@ export function replace(coll, id, data, label) {
 
 export function remove(coll, id, label) {
   apply([{ type: 'delete', coll, id }], label);
+}
+
+/**
+ * Several changes as one undoable step, e.g. a pull writes the stock move and the item's new count.
+ * ops: [{ type: 'create' | 'merge' | 'set' | 'delete', coll, id?, data }]. Returns the ids, in order.
+ */
+export function batch(ops, label) {
+  const ids = [];
+  const real = ops.map((op) => {
+    if (op.type === 'create') {
+      const id = op.id || newId();
+      ids.push(id);
+      return { type: 'set', coll: op.coll, id, data: stamp(op.data, true) };
+    }
+    ids.push(op.id);
+    if (op.type === 'delete') return { type: 'delete', coll: op.coll, id: op.id };
+    if (op.type === 'set') {
+      const before = current(op.coll, op.id) || {};
+      return { type: 'set', coll: op.coll, id: op.id, data: stamp({ ...op.data, createdAt: before.createdAt || op.data.createdAt }, false) };
+    }
+    return { type: 'merge', coll: op.coll, id: op.id, data: stamp(op.data, false) };
+  });
+  apply(real, label);
+  return ids;
 }
 
 export function saveSettings(patch, label = 'Settings changed') {

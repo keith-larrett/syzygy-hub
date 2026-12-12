@@ -45,9 +45,56 @@ export function demoSeed() {
     feld2: job('feld', 'Bar cabinet', 'Furniture', 'closed', 5000, [2, 2, 18, 4, 10, null, 4, null, null, 4, 8, 4, 1], 900, 49, 860, '2024-08-05', { endDate: '2024-09-20' }),
   };
 
+  // Stock from design/data/sample-data.json (inventoryWood) plus a few finishes and hardware.
+  const ago = (days) => new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+  const item = (category, kind, name, supplier, supplierCode, unit, onHand, lowAt, avg, last, lastDaysAgo, extra = {}) => ({
+    category, kind, name, supplier, supplierCode, unit, onHand, lowAt,
+    avgCostCents: Math.round(avg * 100), lastPriceCents: Math.round(last * 100), lastPurchaseAt: ago(lastDaysAgo),
+    createdAt: now, updatedAt: now, ...extra,
+  });
+  const items = {
+    mpl34: item('wood', 'Plywood', '3/4" maple plywood, A1', 'Certainly Wood', 'MPL-34-A1', 'sh', 3, 6, 68.40, 69.10, 12),
+    mpl12: item('wood', 'Plywood', '1/2" maple plywood, B2', 'Certainly Wood', 'MPL-12-B2', 'sh', 7, 4, 54.20, 54.80, 12),
+    bb12: item('wood', 'Plywood', '1/2" Baltic birch', 'Certainly Wood', 'BB-12', 'sh', 9, 4, 61.75, 62.00, 12),
+    rwo: item('wood', 'Veneer', 'Rustic white oak veneer, 4×8', 'Certainly Wood', 'RWO-VNR-48', 'sh', 5, 2, 96.00, 92.50, 116),
+    wo44: item('wood', 'Hardwood', 'White oak 4/4, FAS', 'Certainly Wood', 'WO-44-FAS', 'bf', 142, 60, 9.85, 9.85, 40),
+    pop44: item('wood', 'Hardwood', 'Poplar 4/4', 'Certainly Wood', 'POP-44', 'bf', 88, 40, 4.10, 4.10, 40),
+    hm84: item('wood', 'Hardwood', 'Hard maple 8/4', 'Certainly Wood', 'HM-84', 'bf', 36, 30, 8.90, 8.75, 91),
+    pwl: item('finishes', 'Pigmented lacquer', 'Pure White pigmented lacquer, satin', 'Sherwin-Williams', 'EM6500', 'gal', 1.5, 2, 52.27, 52.27, 30),
+    cvs: item('finishes', 'Sealer', 'CV catalyzed sealer', 'Sherwin-Williams', 'EM1000', 'gal', 0.75, 1, 57.40, 57.40, 60),
+    clr: item('finishes', 'Polyurethane', 'Clear WB polycarbonate urethane, satin', 'Target Coatings', 'EM9300', 'gal', 4.25, 2, 80.56, 80.56, 200),
+    hinge: item('hardware', 'Hinges', '110° clip hinge, full overlay', 'Hafele', '329.28.440', 'ea', 8, 20, 2.60, 2.60, 70),
+    slide: item('hardware', 'Drawer guides', 'Grass Dynapro 16 2D, 21"', 'Hafele', '433.19.455', 'pr', 5, 4, 17.92, 17.92, 70),
+    tenso: item('hardware', 'Lamello', 'Tenso P-14', 'Hafele', '267.91.152', 'ea', 426, 100, 1.05, 1.05, 130),
+  };
+  const move = (kind, itemId, jobId, qty, unit, unitCost, daysAgo, extra = {}) => ({ kind, itemId, jobId, qty, unit, unitCostCents: Math.round(unitCost * 100), at: new Date(Date.now() - daysAgo * 86400000).toISOString(), itemName: items[itemId].name, createdAt: now, updatedAt: now, ...extra });
+  const stockMoves = {
+    m1: move('receive', 'mpl34', null, 10, 'sh', 69.10, 12, { poNumber: 'PO-0046', supplier: 'Certainly Wood' }),
+    m2: move('pull', 'mpl34', 'mudroom', -5, 'sh', 68.40, 2),
+    m3: move('pull', 'mpl34', 'job101', -6, 'sh', 68.20, 18),
+    m4: move('count', 'mpl34', null, -1, 'sh', 68.20, 30, { note: 'Damaged sheet' }),
+    m5: move('pull', 'pwl', 'bedroom', -0.5, 'gal', 52.27, 5),
+    m6: move('pull', 'hinge', 'mudroom', -12, 'ea', 2.60, 3),
+  };
+  const purchaseOrders = {
+    po47: { status: 'ordered', number: 'PO-0047', supplier: 'Certainly Wood', orderedAt: ago(3), createdAt: now, updatedAt: now,
+      lines: [{ itemId: 'mpl34', qty: 10, poPriceCents: 6840, received: 0 }, { itemId: 'mpl12', qty: 4, poPriceCents: 5420, received: 0 }, { itemId: 'rwo', qty: 2, poPriceCents: 9250, received: 0 }] },
+    listSw: { status: 'list', supplier: 'Sherwin-Williams', createdAt: now, updatedAt: now,
+      lines: [{ itemId: 'pwl', qty: 2, poPriceCents: 5227, received: 0 }, { itemId: 'cvs', qty: 1, poPriceCents: 5740, received: 0 }] },
+    listHafele: { status: 'list', supplier: 'Hafele', createdAt: now, updatedAt: now,
+      lines: [{ itemId: 'hinge', qty: 12, poPriceCents: 260, received: 0 }] },
+  };
+  const jobCosts = {
+    roberts: { jobId: 'fireplace', vendor: 'Roberts Refinishing', description: 'Spray finish, surround and mantel', amountCents: 85000, phase: 10, date: ago(20), source: 'manual', createdAt: now, updatedAt: now },
+  };
+
   return {
     clients,
     jobs,
+    items,
+    stockMoves,
+    purchaseOrders,
+    jobCosts,
     settings: { main: { shopRateCents: 7500, amberBand: 0.1 } },
   };
 }

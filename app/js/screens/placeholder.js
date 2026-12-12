@@ -15,7 +15,7 @@ const ABOUT = {
   reports: 'Plain-language monthly, year-end and end-of-job reports, and the shop-rate report.',
   estimates: 'Estimates built from similar past jobs. A later phase.',
 };
-const WHEN = { 2: 'Phase 2 · from about 11 January', 3: 'Phase 3 · from about 25 January', 4: 'Phase 4 · from about 8 February', 5: 'Phase 5 · from about 1 March' };
+const WHEN = { 3: 'Phase 3 · from about 25 January', 4: 'Phase 4 · from about 8 February', 5: 'Phase 5 · from about 1 March' };
 
 export function renderPlaceholder(root, sectionId) {
   const s = SECTIONS.find((x) => x.id === sectionId);

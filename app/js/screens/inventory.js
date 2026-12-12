@@ -1,0 +1,271 @@
+// Inventory (screens/23-InventoryLaptop.png, 22-InventoryPhone.png): wood, finishes and hardware,
+// with weighted average cost, low-stock and stale-price flags, pull to job and stock history.
+import { h, clear } from '../lib/h.js';
+import { icon } from '../lib/icons.js';
+import { money, moneyInput, parseMoney, shortDate, plural } from '../lib/format.js';
+import * as store from '../data/store.js';
+import * as stock from '../data/stock.js';
+import { CATEGORIES, UNITS, isLow, isStale, stockValueCents, suggestedOrderQty, qtyText, unitInfo } from '../lib/inventory.js';
+import { openPullSheet, openCountSheet } from '../ui/stock-sheets.js';
+import { navigate } from '../lib/router.js';
+import { confirmSheet } from '../ui/sheet.js';
+import { draggable } from '../ui/drag.js';
+import { toast } from '../ui/toast.js';
+
+const view = { cat: 'wood', q: '', flagged: false, archived: false };
+
+const shortMonth = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: sameYear ? undefined : '2-digit' });
+};
+const cents = (c) => (c == null ? '—' : money(Math.round(c)));
+
+export function flagsFor(item, s = store.settings()) {
+  return { low: isLow(item), stale: !item.archived && isStale(item, s.stalePriceDays) };
+}
+
+export function renderInventory(root, { id } = {}) {
+  const phone = matchMedia('(max-width: 819px)').matches;
+  const s = store.settings();
+  const all = store.items();
+  const selected = id ? store.item(id) : null;
+  if (selected && selected.category !== view.cat && !view.q) view.cat = selected.category;
+
+  if (phone && selected) { root.append(h('a', { href: '#/inventory', style: { display: 'inline-flex', alignItems: 'center', gap: '4px', marginBottom: '12px' } }, icon('chevronLeft'), 'Inventory'), itemDetail(selected)); return; }
+
+  const live = all.filter((i) => !i.archived);
+  const lowCount = live.filter(isLow).length;
+  const staleCount = live.filter((i) => isStale(i, s.stalePriceDays) && (i.onHand || 0) > 0).length;
+  const listCount = store.purchaseOrders().filter((p) => p.status === 'list').reduce((n, p) => n + (p.lines?.length || 0), 0);
+  const counts = Object.fromEntries(CATEGORIES.map((c) => [c.id, (view.archived ? all : live).filter((i) => i.category === c.id).length]));
+
+  const q = view.q.trim().toLowerCase();
+  let rows = (view.archived ? all : live).filter((i) => q ? true : i.category === view.cat);
+  if (q) rows = rows.filter((i) => [i.name, i.code, i.supplierCode, i.supplier, i.kind].some((v) => String(v || '').toLowerCase().includes(q)));
+  if (view.flagged) rows = rows.filter((i) => isLow(i) || (isStale(i, s.stalePriceDays) && (i.onHand || 0) > 0));
+  rows.sort((a, b) => (isLow(b) - isLow(a)) || ((b.onHand > 0) - (a.onHand > 0)) || (a.kind || '').localeCompare(b.kind || '') || a.name.localeCompare(b.name));
+
+  function rerender(focusSearch) {
+    clear(root); root.className = 'content'; renderInventory(root, { id });
+    if (focusSearch) { const i = root.querySelector('input[aria-label="Search stock"]'); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); }
+  }
+
+  const listBtn = h('a.btn.primary', { href: '#/purchasing', 'data-drop': 'list', title: 'Drag an item here to add it to its supplier\'s shopping list' },
+    icon('box', { size: 18 }), `Shopping list${listCount ? ` · ${listCount}` : ''}`);
+
+  const head = h('div.page-head',
+    h('div.grow',
+      h('p.eyebrow', `${plural(live.length, 'item')} · ${lowCount} low · ${plural(staleCount, 'stale price')}`),
+      h('h1', 'Inventory')),
+    h('a.btn', { href: '#/inventory/new' }, icon('plus', { size: 18 }), 'New item'),
+    listBtn);
+
+  const tabs = h('div.seg', { role: 'tablist', 'aria-label': 'Category' }, CATEGORIES.map((c) =>
+    h('button', { type: 'button', role: 'tab', 'aria-selected': String(!q && view.cat === c.id), onclick: () => { view.cat = c.id; view.q = ''; rerender(); } }, c.label, h('span.num', ` ${counts[c.id]}`))));
+
+  const tools = h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '16px' } },
+    tabs,
+    h('label.search', { style: { flex: '1 1 220px', maxWidth: '360px' } }, icon('search', { size: 18 }),
+      h('input', { type: 'search', placeholder: 'Search stock or supplier code', 'aria-label': 'Search stock', value: view.q, oninput: (e) => { view.q = e.target.value; rerender(true); } })),
+    h('div', { style: { flex: 1 } }),
+    h('button.filter', { type: 'button', 'aria-pressed': String(view.flagged), onclick: () => { view.flagged = !view.flagged; rerender(); } }, icon('warn', { size: 16 }), 'Low or stale only'),
+    h('button.filter', { type: 'button', 'aria-pressed': String(view.archived), onclick: () => { view.archived = !view.archived; rerender(); } }, 'Show archived'));
+
+  const list = rows.length ? (phone ? phoneList(rows, s) : itemTable(rows, s, id)) : emptyState(all.length === 0, q);
+  const foot = h('p.muted', { style: { fontSize: '13.5px', marginTop: '12px' } },
+    `Stale price: no purchase in ${s.stalePriceDays} days (Settings). Average cost updates when a purchase is received, with tax and freight spread in. `,
+    phone ? null : 'Drag a row onto Shopping list to add it.');
+
+  if (phone || !selected) { root.append(head, tools, list, foot); return; }
+  root.classList.add('wide');
+  root.append(head, tools, h('div.inv-split', h('div', { style: { minWidth: 0 } }, list, foot), h('aside.card.pad.inv-detail', itemDetail(selected, { compact: true }))));
+}
+
+function flagChips(item, s) {
+  const f = flagsFor(item, s);
+  return [
+    f.low ? h('span.chip.st-warn', icon('warn'), 'Low') : null,
+    f.stale && (item.onHand || 0) > 0 ? h('span.chip.status-chip', icon('time'), item.lastPurchaseAt ? 'Stale price' : 'No price date') : null,
+    item.archived ? h('span.chip.status-chip', 'Archived') : null,
+  ];
+}
+
+function pullBtn(item) {
+  return h('button.btn', { type: 'button', onclick: (e) => { e.stopPropagation(); openPullSheet({ itemId: item.id }); }, disabled: item.archived, 'aria-label': `Pull ${item.name} to a job` }, icon('box', { size: 18 }), 'Pull');
+}
+
+function itemTable(rows, s, selectedId) {
+  const body = h('tbody');
+  for (const i of rows) {
+    const low = isLow(i);
+    const tr = h(`tr.link${i.id === selectedId ? '.selected' : ''}`, { onclick: () => navigate(`/inventory/${i.id}`) },
+      h('td', h('a.title', { href: `#/inventory/${i.id}`, onclick: (e) => e.stopPropagation() }, i.name), h('span.sub.num', [i.supplier, i.code, i.supplierCode].filter(Boolean).join(' · ') || '—')),
+      h('td.r.num', { style: { whiteSpace: 'nowrap' } }, h(low ? 'span.warn-text' : 'span', { style: { fontWeight: low ? 600 : 400 } }, `${qtyText(i.onHand || 0)} ${i.unit || ''}`)),
+      h('td.r.num.muted', i.lowAt == null || i.lowAt === '' ? '—' : qtyText(Number(i.lowAt))),
+      h('td.r.num', cents(i.avgCostCents)),
+      h('td.num', { style: { whiteSpace: 'nowrap' } }, i.lastPriceCents != null ? cents(i.lastPriceCents) : '—', h('span.sub', i.lastPurchaseAt ? shortMonth(i.lastPurchaseAt) : '')),
+      h('td', h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } }, flagChips(i, s))),
+      h('td.r', pullBtn(i)));
+    draggable(tr, {
+      data: i.id, targets: '[data-drop="list"]',
+      onDrop: () => { stock.addToList(i.id, suggestedOrderQty(i)); },
+    });
+    body.append(tr);
+  }
+  return h('div', { style: { overflowX: 'auto' } }, h('table.table.inv-table',
+    h('thead', h('tr',
+      h('th', { scope: 'col' }, 'Item and supplier code'), h('th.r', { scope: 'col' }, 'On hand'), h('th.r', { scope: 'col' }, 'Low at'),
+      h('th.r', { scope: 'col' }, 'Avg cost'), h('th', { scope: 'col' }, 'Last price'), h('th', { scope: 'col' }, 'Flags'), h('th', { scope: 'col' }, h('span.sr-only', 'Actions')))),
+    body));
+}
+
+function phoneList(rows, s) {
+  return h('div.card', rows.map((i, n) => h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', padding: '10px 14px', minHeight: '64px', borderTop: n ? '1px solid var(--line)' : '0' } },
+    h('a', { href: `#/inventory/${i.id}`, style: { flex: 1, minWidth: 0, textDecoration: 'none', color: 'inherit' } },
+      h('div', { style: { fontWeight: 600, color: 'var(--heading)' } }, i.name),
+      h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', marginTop: '2px' } }, h('span.num.muted', { style: { fontSize: '13px' } }, i.code || i.supplierCode || ''), flagChips(i, s))),
+    h(`span.num${isLow(i) ? '.warn-text' : ''}`, { style: { fontWeight: isLow(i) ? 600 : 400, whiteSpace: 'nowrap' } }, `${qtyText(i.onHand || 0)} ${i.unit || ''}`),
+    pullBtn(i))));
+}
+
+function emptyState(none, q) {
+  return h('div.card.empty',
+    h('h2', none ? 'No stock yet' : 'Nothing here'),
+    h('p', none ? 'Add items one by one, or import your Airtable wood, finishes and hardware from Settings.' : q ? 'Nothing matches that search.' : 'No items in this category with these filters.'),
+    none ? h('div', { style: { display: 'flex', gap: '10px', justifyContent: 'center' } }, h('a.btn.primary', { href: '#/inventory/new' }, 'New item'), h('a.btn', { href: '#/settings' }, 'Import')) : null);
+}
+
+// ---------- Item detail ----------
+function itemDetail(item, { compact = false } = {}) {
+  const s = store.settings();
+  const moves = store.movesForItem(item.id);
+  const low = isLow(item);
+  const cat = CATEGORIES.find((c) => c.id === item.category)?.label || '';
+  const stat = (label, value, warn) => h('div.stat', h('p.eyebrow', label), h(`div.val${warn ? '.warn-text' : ''}`, value));
+
+  const used = new Map();
+  for (const m of moves) {
+    if (!m.jobId) continue;
+    used.set(m.jobId, (used.get(m.jobId) || 0) - m.qty);
+  }
+  const usedOn = [...used.entries()].filter(([, q]) => q > 0).map(([jid, q]) => {
+    const j = store.job(jid);
+    return j ? h('a', { href: `#/jobs/${jid}` }, `${j.name} (${qtyText(q)} ${item.unit})`) : null;
+  }).filter(Boolean);
+
+  const history = moves.slice(0, compact ? 12 : 50).map((m) => {
+    const j = m.jobId ? store.job(m.jobId) : null;
+    const what = {
+      pull: `Pulled to ${j?.name || 'a job'}`,
+      return: `Returned from ${j?.name || 'a job'}`,
+      receive: `Received ${m.poNumber || ''}${m.supplier ? ` · ${m.supplier}` : ''} at ${cents(m.unitCostCents)}`,
+      count: `Count adjusted${m.note ? ` · ${m.note}` : ''}`,
+      import: 'Imported from Airtable',
+    }[m.kind] || m.kind;
+    return h('div.hist-row',
+      h('span.num.muted', shortMonth(m.at)),
+      h('span', what),
+      h(`span.num${m.qty < 0 ? '.neg' : '.pos'}`, `${m.qty > 0 ? '+' : ''}${qtyText(m.qty)}`));
+  });
+
+  return h('div', { style: { display: 'grid', gap: '18px' } },
+    h('div',
+      h('p.eyebrow', [cat, item.kind].filter(Boolean).join(' · ')),
+      h(compact ? 'h2.section-title' : 'h1.disp', { style: compact ? {} : { font: 'var(--type-display-l)' } }, item.name),
+      h('p.muted.num', { style: { margin: '4px 0 0', fontSize: '13px' } }, [item.supplier, item.code, item.supplierCode].filter(Boolean).join(' · '))),
+    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '12px' } },
+      stat('On hand', `${qtyText(item.onHand || 0)} ${item.unit}`, low),
+      stat('Low at', item.lowAt == null || item.lowAt === '' ? '—' : `${qtyText(Number(item.lowAt))} ${item.unit}`),
+      stat('Average', cents(item.avgCostCents))),
+    h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+      h('button.btn.primary', { type: 'button', disabled: item.archived, onclick: () => openPullSheet({ itemId: item.id }) }, icon('box', { size: 18 }), 'Pull to job'),
+      h('button.btn', { type: 'button', onclick: () => openCountSheet(item.id) }, 'Count'),
+      h('button.btn', { type: 'button', onclick: () => { stock.addToList(item.id, suggestedOrderQty(item)); } }, icon('plus', { size: 18 }), 'List'),
+      h('a.btn', { href: `#/inventory/${item.id}/edit` }, icon('edit', { size: 18 }), 'Edit')),
+    h('div.card', { style: { padding: '12px 14px', background: 'var(--surface-2)', display: 'grid', gap: '4px', fontSize: '14px' } },
+      h('div.kv', h('span', 'Last price'), h('span.num', item.lastPriceCents != null ? `${cents(item.lastPriceCents)}${item.lastPurchaseAt ? ` · ${shortDate(item.lastPurchaseAt)}` : ''}` : '—')),
+      item.lastLandedCents != null ? h('div.kv', h('span', 'Last landed (tax and freight in)'), h('span.num', cents(item.lastLandedCents))) : null,
+      h('div.kv', h('span', 'Value on hand'), h('span.num', money(stockValueCents(item)))),
+      isStale(item, s.stalePriceDays) ? h('p.muted', { style: { margin: '6px 0 0', fontSize: '13px' } }, icon('time', { size: 16 }), item.lastPurchaseAt ? ` No purchase in ${s.stalePriceDays} days: check the price next time you order.` : ' No purchase date yet: the average is the Airtable cost until you receive a delivery.') : null),
+    item.notes ? h('p', { style: { margin: 0 } }, item.notes) : null,
+    h('div',
+      h('h3', { style: { font: '600 15px var(--font-ui)', margin: '0 0 8px' } }, 'Stock history'),
+      history.length ? h('div', history) : h('p.muted', { style: { margin: 0 } }, 'No moves yet.'),
+      usedOn.length ? h('p.muted', { style: { fontSize: '13.5px', marginTop: '12px' } }, 'Used on: ', usedOn.flatMap((a, i) => (i ? [', ', a] : [a]))) : null));
+}
+
+// ---------- New / edit item ----------
+export function renderItemForm(root, { id } = {}) {
+  const existing = id ? store.item(id) : null;
+  if (id && !existing) { root.append(h('div.card.empty', h('h2', 'Item not found'), h('a.btn', { href: '#/inventory' }, 'Back to inventory'))); return; }
+  const it = existing || { category: view.cat, unit: view.cat === 'wood' ? 'sh' : view.cat === 'finishes' ? 'gal' : 'ea', onHand: 0 };
+  const suppliers = [...new Set(store.items().map((i) => i.supplier).filter(Boolean))].sort();
+  const kinds = [...new Set(store.items().filter((i) => i.category === it.category).map((i) => i.kind).filter(Boolean))].sort();
+
+  const f = {
+    name: h('input.input', { value: it.name || '', required: true, placeholder: 'e.g. 3/4" maple plywood, A1' }),
+    category: h('select.input', CATEGORIES.map((c) => h('option', { value: c.id, selected: c.id === it.category }, c.label))),
+    kind: h('input.input', { value: it.kind || '', list: 'kind-list', placeholder: 'e.g. Plywood, Hinges, Pigmented lacquer' }),
+    unit: h('select.input', UNITS.map((u) => h('option', { value: u.id, selected: u.id === it.unit }, `${u.id} · ${u.label}${u.whole ? ' (whole only)' : ''}`))),
+    supplier: h('input.input', { value: it.supplier || '', list: 'supplier-list', placeholder: 'e.g. Certainly Wood' }),
+    code: h('input.input', { value: it.code || '', placeholder: 'Your code, e.g. SG 0013' }),
+    supplierCode: h('input.input', { value: it.supplierCode || '', placeholder: 'e.g. MPL-34-A1' }),
+    lowAt: h('input.input.num', { inputmode: 'decimal', value: it.lowAt ?? '' }),
+    onHand: h('input.input.num', { inputmode: 'decimal', value: existing ? '' : '0', disabled: !!existing }),
+    cost: h('input.input.num', { inputmode: 'decimal', value: moneyInput(existing ? null : it.avgCostCents), disabled: !!existing, placeholder: '0.00' }),
+    notes: h('textarea.input', { rows: 3 }, it.notes || ''),
+    archived: h('input', { type: 'checkbox', checked: !!it.archived }),
+  };
+  const err = h('p.err', { role: 'alert', style: { color: 'var(--bad)', margin: 0 } });
+
+  const save = () => {
+    const name = f.name.value.trim();
+    if (!name) { err.textContent = 'Give the item a name.'; f.name.focus(); return; }
+    const lowAt = f.lowAt.value.trim() === '' ? null : parseFloat(f.lowAt.value);
+    if (lowAt != null && !(lowAt >= 0)) { err.textContent = 'Low at must be a number, or blank for no alert.'; return; }
+    const data = {
+      name, category: f.category.value, kind: f.kind.value.trim(), unit: f.unit.value, supplier: f.supplier.value.trim(),
+      code: f.code.value.trim(), supplierCode: f.supplierCode.value.trim(), lowAt, notes: f.notes.value.trim(), archived: f.archived.checked,
+    };
+    if (existing) {
+      store.update('items', id, data, `${name} updated`);
+      navigate(`/inventory/${id}`);
+    } else {
+      const onHand = parseFloat(f.onHand.value) || 0;
+      const cost = parseMoney(f.cost.value);
+      if (Number.isNaN(cost)) { err.textContent = 'Cost must be an amount like 68.40.'; return; }
+      const [newId] = store.batch([
+        { type: 'create', coll: 'items', data: { ...data, onHand, avgCostCents: cost, lastPriceCents: cost } },
+      ], `${name} added`);
+      view.cat = data.category;
+      navigate(`/inventory/${newId}`);
+    }
+  };
+
+  root.append(
+    h('nav.crumbs', h('a', { href: '#/inventory' }, 'Inventory'), icon('chevronRight'), h('span', existing ? existing.name : 'New item')),
+    h('div.page-head', h('div.grow', h('h1', existing ? 'Edit item' : 'New item'))),
+    h('datalist', { id: 'supplier-list' }, suppliers.map((v) => h('option', { value: v }))),
+    h('datalist', { id: 'kind-list' }, kinds.map((v) => h('option', { value: v }))),
+    h('form.card.pad', { style: { display: 'grid', gap: '16px', maxWidth: '760px' }, onsubmit: (e) => { e.preventDefault(); save(); } },
+      h('label.field', 'Name', f.name),
+      h('div.grid.cols-3', h('label.field', 'Category', f.category), h('label.field', 'Kind', f.kind), h('label.field', 'Unit', f.unit)),
+      h('div.grid.cols-3', h('label.field', 'Supplier', f.supplier), h('label.field', 'Supplier code', f.supplierCode), h('label.field', 'Your code', f.code)),
+      h('div.grid.cols-3',
+        h('label.field', 'Low at', f.lowAt, h('span.hint', 'Flag as low at or under this. Blank for no alert.')),
+        h('label.field', 'On hand now', f.onHand, h('span.hint', existing ? 'Use Count on the item to change it.' : 'Starting count.')),
+        h('label.field', `Cost per ${unitInfo(it.unit).label}`, f.cost, h('span.hint', existing ? 'Changes when you receive a purchase.' : 'Starting average cost.'))),
+      h('label.field', 'Notes', f.notes),
+      h('label', { style: { display: 'flex', gap: '10px', alignItems: 'center' } }, h('label.switch', f.archived, h('span')), 'Archived (hidden from lists and pulls; history kept)'),
+      err,
+      h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap' } },
+        h('button.btn.primary', { type: 'submit' }, existing ? 'Save' : 'Add item'),
+        h('a.btn', { href: existing ? `#/inventory/${id}` : '#/inventory' }, 'Cancel'),
+        existing ? h('button.btn.ghost.danger', { type: 'button', style: { marginLeft: 'auto' }, onclick: async () => {
+          const n = store.movesForItem(id).length;
+          if (n) { toast('This item has stock history, so archive it instead of deleting.'); f.archived.checked = true; return; }
+          if (await confirmSheet({ title: 'Delete this item?', message: `${existing.name} will be removed. You can undo for a few seconds.` })) { store.remove('items', id, `Deleted ${existing.name}`); navigate('/inventory'); }
+        } }, icon('trash', { size: 18 }), 'Delete') : null)));
+}
