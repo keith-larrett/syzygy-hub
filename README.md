@@ -29,7 +29,7 @@ npm start          # http://localhost:8080/apps/hub/
 npm test           # profit maths and formatting
 ```
 
-Node 20 or newer. No `npm install` needed. Until `app/js/config.js` has Firebase values, the hub runs in **demo mode** with the sample data from the design, kept in your browser only. Add `?demo` to the address to force demo mode later.
+Node 20 or newer. No `npm install` needed. The hub asks for Google sign-in. Add `?demo` to the address (`http://localhost:8080/apps/hub/?demo`) to run on the sample data from the design, kept in your browser only.
 
 ## Layout
 
