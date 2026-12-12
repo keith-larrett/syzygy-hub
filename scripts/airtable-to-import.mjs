@@ -57,10 +57,14 @@ const jobs = read(jobsPath).map((r) => {
 const firstJob = {};
 for (const j of jobs) if (j.clientId && j.startDate && (!firstJob[j.clientId] || j.startDate < firstJob[j.clientId])) firstJob[j.clientId] = j.startDate;
 
-const clients = read(customersPath).map((r) => {
+const withJobs = new Set(jobs.map((j) => j.clientId));
+const clients = read(customersPath).filter((r) => {
+  // Skip empty Airtable rows (no name and no jobs).
+  return (r.cellValuesByFieldId[C.name] || '').trim() || withJobs.has(`at-${r.id}`);
+}).map((r) => {
   const f = r.cellValuesByFieldId;
   const id = `at-${r.id}`;
-  const name = (f[C.name] || '').trim();
+  const name = (f[C.name] || '').trim() || (f[C.contact] || '').trim() || 'Unnamed client';
   const contact = (f[C.contact] || '').trim();
   return {
     id, name,

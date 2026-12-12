@@ -11,6 +11,8 @@ import { classify } from '../lib/profit.js';
 
 const listState = { q: '', showAll: false };
 
+const displayName = (c) => (c.name || '').trim() || 'Unnamed client';
+
 function clientSummary(c) {
   const js = store.jobsForClient(c.id);
   const ps = js.map((j) => ({ j, p: store.profitFor(j) }));
@@ -26,7 +28,7 @@ export function renderClients(root, { id } = {}) {
   const q = listState.q.trim().toLowerCase();
   let list = all.filter((s) => !q || [s.c.name, s.c.contactName, s.c.email, s.c.phone, s.c.address].some((v) => v?.toLowerCase().includes(q)));
   // Most recent work first; leads and clients with open jobs float to the top.
-  list.sort((a, b) => (b.open > 0) - (a.open > 0) || b.lastStart.localeCompare(a.lastStart) || a.c.name.localeCompare(b.c.name));
+  list.sort((a, b) => (b.open > 0) - (a.open > 0) || b.lastStart.localeCompare(a.lastStart) || displayName(a.c).localeCompare(displayName(b.c)));
   const total = list.length;
   if (!listState.showAll && !q) list = list.slice(0, 60);
 
@@ -67,9 +69,9 @@ function clientRow(s, active) {
     href: `#/clients/${s.c.id}`, 'aria-current': active ? 'true' : null,
     style: { display: 'flex', gap: '12px', alignItems: 'center', padding: '10px', minHeight: '64px', borderRadius: '12px', textDecoration: 'none', color: 'inherit', background: active ? 'var(--brass-soft)' : 'transparent' },
   },
-    h('span', { 'aria-hidden': 'true', style: { width: '40px', height: '40px', borderRadius: '50%', background: 'var(--surface-2)', display: 'grid', placeItems: 'center', font: '500 13px var(--font-ui)', color: 'var(--secondary)', flex: 'none' } }, initials(s.c.name)),
+    h('span', { 'aria-hidden': 'true', style: { width: '40px', height: '40px', borderRadius: '50%', background: 'var(--surface-2)', display: 'grid', placeItems: 'center', font: '500 13px var(--font-ui)', color: 'var(--secondary)', flex: 'none' } }, initials(displayName(s.c))),
     h('span', { style: { flex: 1, minWidth: 0 } },
-      h('span', { style: { display: 'block', fontWeight: 600, color: 'var(--heading)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, s.c.name),
+      h('span', { style: { display: 'block', fontWeight: 600, color: 'var(--heading)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, displayName(s.c)),
       h('span.muted', { style: { fontSize: '13px' } }, sub)),
     h('span.num', { style: { fontSize: '13px' } }, s.revenue ? money(s.revenue) : '—'));
 }
@@ -90,8 +92,8 @@ function detail(s) {
       await confirmSheet({ title: 'This client has jobs', message: `Move or delete ${c.name}'s ${plural(s.js.length, 'job')} first.`, confirmLabel: 'OK', danger: false });
       return;
     }
-    if (await confirmSheet({ title: 'Delete this client?', message: `${c.name} will be removed. You can undo for a few seconds afterwards.` })) {
-      store.remove('clients', c.id, `Deleted ${c.name}`);
+    if (await confirmSheet({ title: 'Delete this client?', message: `${displayName(c)} will be removed. You can undo for a few seconds afterwards.` })) {
+      store.remove('clients', c.id, `Deleted ${displayName(c)}`);
       navigate('/clients');
     }
   };
@@ -100,7 +102,7 @@ function detail(s) {
 
   return h('div',
     h('div.page-head',
-      h('div.grow', h('p.eyebrow', since ? `Client since ${monthYear(since)}` : 'Client'), h('h1', c.name),
+      h('div.grow', h('p.eyebrow', since ? `Client since ${monthYear(since)}` : 'Client'), h('h1', displayName(c)),
         c.contactName && c.contactName !== c.name ? h('div.muted', `Contact: ${c.contactName}`) : null),
       c.phone ? h('a.btn', { href: `tel:${c.phone}` }, icon('phone', { size: 18 }), 'Call') : null,
       c.email ? h('a.btn', { href: `mailto:${c.email}` }, icon('mail', { size: 18 }), 'Email') : null,
