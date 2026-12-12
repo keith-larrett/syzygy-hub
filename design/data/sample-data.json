@@ -1,0 +1,400 @@
+{
+  "_note": "Sample data used in the design. Names, addresses and numbers are made up. Labor is valued at $75/h.",
+  "settings": {
+    "shopRate": 75,
+    "amberBand": 0.1,
+    "snapMinutes": 15,
+    "workingDay": {
+      "start": "04:00",
+      "end": "17:00"
+    },
+    "stalePriceDays": 90,
+    "theme": "light"
+  },
+  "clients": [
+    {
+      "name": "Amandio Araujo",
+      "address": "22 Belle Terre Pkwy, Palm Coast"
+    },
+    {
+      "name": "Nikki Vandenbord",
+      "address": "48 Bird of Paradise Dr, Palm Coast",
+      "phone": "(386) 555-0142",
+      "email": "nikki@example.com",
+      "siteCard": {
+        "gate": "2741",
+        "parking": "Left of the drive, not the grass",
+        "notes": "Two cats; keep garage door shut"
+      }
+    },
+    {
+      "name": "Adona"
+    },
+    {
+      "name": "Carla Benning",
+      "status": "lead"
+    }
+  ],
+  "openJobs": [
+    {
+      "client": "Araujo",
+      "job": "Fireplace Surround",
+      "status": "Installing",
+      "quote": 6200.0,
+      "hours": 67.5,
+      "estHours": 60,
+      "labor": 5062.5,
+      "materials": 1310.0,
+      "runningProfit": -172.5,
+      "rateSoFar": 72.44,
+      "projectedRate": 69.57,
+      "status_colour": "warn"
+    },
+    {
+      "client": "Araujo",
+      "job": "Mudroom",
+      "status": "In progress",
+      "quote": 9800.0,
+      "hours": 41.25,
+      "estHours": 96,
+      "labor": 3093.75,
+      "materials": 2145.0,
+      "runningProfit": 4561.25,
+      "rateSoFar": 185.58,
+      "projectedRate": 81.67,
+      "status_colour": "good"
+    },
+    {
+      "client": "Vandenbord",
+      "job": "T&G Ceiling Tray",
+      "status": "Installing",
+      "quote": 4600.0,
+      "hours": 38.0,
+      "estHours": 34,
+      "labor": 2850.0,
+      "materials": 980.0,
+      "runningProfit": 770.0,
+      "rateSoFar": 95.26,
+      "projectedRate": 87.8,
+      "status_colour": "good"
+    },
+    {
+      "client": "Vandenbord",
+      "job": "Bedroom Built-In",
+      "status": "In progress",
+      "quote": 12400.0,
+      "hours": 72.5,
+      "estHours": 110,
+      "labor": 5437.5,
+      "materials": 3860.0,
+      "runningProfit": 3102.5,
+      "rateSoFar": 117.79,
+      "projectedRate": 63.28,
+      "status_colour": "bad"
+    },
+    {
+      "client": "Vandenbord",
+      "job": "Nightstands",
+      "status": "In progress",
+      "quote": 3200.0,
+      "hours": 6.0,
+      "estHours": 40,
+      "labor": 450.0,
+      "materials": 410.0,
+      "runningProfit": 2340.0,
+      "rateSoFar": 465.0,
+      "projectedRate": 75.88,
+      "status_colour": "good"
+    },
+    {
+      "client": "Adona",
+      "job": "Job 101",
+      "status": "In progress",
+      "quote": 7500.0,
+      "hours": 28.75,
+      "estHours": 70,
+      "labor": 2156.25,
+      "materials": 1520.0,
+      "runningProfit": 3823.75,
+      "rateSoFar": 207.94,
+      "projectedRate": 77.78,
+      "status_colour": "good"
+    }
+  ],
+  "fireplaceSurroundPhases": [
+    {
+      "n": "0",
+      "name": "Lead and design",
+      "estHours": 4,
+      "actualHours": 3.5
+    },
+    {
+      "n": "1",
+      "name": "Site measure",
+      "estHours": 2,
+      "actualHours": 2
+    },
+    {
+      "n": "2",
+      "name": "Shop drawings",
+      "estHours": 6,
+      "actualHours": 5
+    },
+    {
+      "n": "3",
+      "name": "Carcass build",
+      "estHours": 10,
+      "actualHours": 8.5
+    },
+    {
+      "n": "4",
+      "name": "Doors",
+      "estHours": 8,
+      "actualHours": 26
+    },
+    {
+      "n": "5",
+      "name": "Mantel and trim",
+      "estHours": 8,
+      "actualHours": 7
+    },
+    {
+      "n": "6",
+      "name": "Sanding and prep",
+      "estHours": 6,
+      "actualHours": 5.5
+    },
+    {
+      "n": "7",
+      "name": "Finishing",
+      "estHours": 8,
+      "actualHours": 6
+    },
+    {
+      "n": "8",
+      "name": "Install",
+      "estHours": 6,
+      "actualHours": 4
+    },
+    {
+      "n": "9",
+      "name": "Close-out",
+      "estHours": 2,
+      "actualHours": 0
+    }
+  ],
+  "fireplaceBurnDown": {
+    "weeks": [
+      "21 Sep",
+      "28 Sep",
+      "5 Oct",
+      "12 Oct",
+      "19 Oct",
+      "26 Oct",
+      "2 Nov",
+      "9 Nov",
+      "16 Nov",
+      "23 Nov",
+      "30 Nov",
+      "7 Dec"
+    ],
+    "remainingMargin": [
+      6200,
+      5150,
+      4560,
+      3960,
+      3480,
+      1749.5,
+      1290,
+      900,
+      540,
+      210,
+      20,
+      -172.5
+    ],
+    "plannedEnd": 370
+  },
+  "jobTemplate13Phases": [
+    {
+      "n": "0",
+      "name": "Lead and design",
+      "defaultOn": true,
+      "steps": 4,
+      "pantryEstHours": 6
+    },
+    {
+      "n": "1",
+      "name": "Site measure",
+      "defaultOn": true,
+      "steps": 2,
+      "pantryEstHours": 2
+    },
+    {
+      "n": "2",
+      "name": "Shop drawings",
+      "defaultOn": true,
+      "steps": 5,
+      "pantryEstHours": 8
+    },
+    {
+      "n": "3",
+      "name": "Carcass build",
+      "defaultOn": true,
+      "steps": 7,
+      "pantryEstHours": 20
+    },
+    {
+      "n": "4",
+      "name": "Doors",
+      "defaultOn": true,
+      "steps": 6,
+      "pantryEstHours": 12
+    },
+    {
+      "n": "5",
+      "name": "Drawer boxes",
+      "defaultOn": false,
+      "steps": 5,
+      "pantryEstHours": 8
+    },
+    {
+      "n": "6",
+      "name": "Face frames and trim",
+      "defaultOn": true,
+      "steps": 5,
+      "pantryEstHours": 10
+    },
+    {
+      "n": "7",
+      "name": "Countertop",
+      "defaultOn": false,
+      "steps": 4,
+      "pantryEstHours": 6
+    },
+    {
+      "n": "8",
+      "name": "Sanding and prep",
+      "defaultOn": true,
+      "steps": 3,
+      "pantryEstHours": 6
+    },
+    {
+      "n": "9",
+      "name": "Finishing",
+      "defaultOn": true,
+      "steps": 5,
+      "pantryEstHours": 10
+    },
+    {
+      "n": "10",
+      "name": "Install",
+      "defaultOn": true,
+      "steps": 6,
+      "pantryEstHours": 8
+    },
+    {
+      "n": "11",
+      "name": "Punch list",
+      "defaultOn": true,
+      "steps": 3,
+      "pantryEstHours": 2
+    },
+    {
+      "n": "12",
+      "name": "Close-out",
+      "defaultOn": true,
+      "steps": 3,
+      "pantryEstHours": 2
+    }
+  ],
+  "inventoryWood": [
+    {
+      "item": "3/4\" maple plywood, A1",
+      "supplierCode": "Certainly Wood · MPL-34-A1",
+      "onHand": "3",
+      "unit": "sh",
+      "lowAt": "6",
+      "avgCost": "$68.40",
+      "lastPrice": "$69.10 · 30 Nov",
+      "flag": "low"
+    },
+    {
+      "item": "1/2\" maple plywood, B2",
+      "supplierCode": "Certainly Wood · MPL-12-B2",
+      "onHand": "7",
+      "unit": "sh",
+      "lowAt": "4",
+      "avgCost": "$54.20",
+      "lastPrice": "$54.80 · 30 Nov",
+      "flag": ""
+    },
+    {
+      "item": "1/2\" Baltic birch",
+      "supplierCode": "Certainly Wood · BB-12",
+      "onHand": "9",
+      "unit": "sh",
+      "lowAt": "4",
+      "avgCost": "$61.75",
+      "lastPrice": "$62.00 · 30 Nov",
+      "flag": ""
+    },
+    {
+      "item": "Rustic white oak veneer, 4×8",
+      "supplierCode": "Certainly Wood · RWO-VNR-48",
+      "onHand": "5",
+      "unit": "sh",
+      "lowAt": "2",
+      "avgCost": "$96.00",
+      "lastPrice": "$92.50 · 18 Aug",
+      "flag": "stale"
+    },
+    {
+      "item": "White oak 4/4, FAS",
+      "supplierCode": "Certainly Wood · WO-44-FAS",
+      "onHand": "142",
+      "unit": "bf",
+      "lowAt": "60",
+      "avgCost": "$9.85",
+      "lastPrice": "$9.85 · 2 Nov",
+      "flag": ""
+    },
+    {
+      "item": "Poplar 4/4",
+      "supplierCode": "Certainly Wood · POP-44",
+      "onHand": "88",
+      "unit": "bf",
+      "lowAt": "40",
+      "avgCost": "$4.10",
+      "lastPrice": "$4.10 · 2 Nov",
+      "flag": ""
+    },
+    {
+      "item": "Hard maple 8/4",
+      "supplierCode": "Certainly Wood · HM-84",
+      "onHand": "36",
+      "unit": "bf",
+      "lowAt": "30",
+      "avgCost": "$8.90",
+      "lastPrice": "$8.75 · 12 Sep",
+      "flag": "stale"
+    }
+  ],
+  "overheadCategories": [
+    "Shallow Work",
+    "Workshop Improvement",
+    "Workshop Maintenance",
+    "Career Capital"
+  ],
+  "blockCategories": {
+    "job": "Job work",
+    "admin": "Admin and email",
+    "design": "Design and estimates",
+    "app": "App development",
+    "exer": "Exercise",
+    "read": "Reading and mindfulness",
+    "pers": "Personal",
+    "turn": "Woodturning",
+    "cnc": "CNC",
+    "shop": "Shop improvement"
+  }
+}

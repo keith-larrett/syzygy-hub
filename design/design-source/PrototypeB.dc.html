@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype B · starting work in the shop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=DM+Sans:opsz,wght@9..40,300..600&amp;family=Playfair+Display:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.root{--bg:#F8F5F0;--surf:#FFFDF9;--surf2:#F0EDE8;--line:#E4DDD2;--border:#9A8B73;--ink:#2C2416;--head:#1A120A;--muted:#6E5F49;--sec:#7A6A52;--brass:#8B6914;--onbrass:#FFFFFF;--brassSoft:#F3E9CF;--ox:#560D0C;--onox:#FFFFFF;--oxSoft:#F4E4E2;--good:#1F6E35;--goodSoft:#E1F0E2;--warn:#8F5200;--warnSoft:#FBEBCF;--bad:#C0262C;--badSoft:#FBE3E2;--focus:#8B6914}.c-job{--cf:#EEDDC8;--ce:#8B5A2B}.c-admin{--cf:#E6E2DA;--ce:#5E584C}.c-design{--cf:#E5DFF0;--ce:#5E4F8A}.c-app{--cf:#D7E8E5;--ce:#2F6B66}.c-exer{--cf:#DDEBD3;--ce:#4C7A34}.c-read{--cf:#F1E6CC;--ce:#86671F}.c-pers{--cf:#F2DCE1;--ce:#8E4B5A}.c-turn{--cf:#E6E4C9;--ce:#626125}.c-cnc{--cf:#D6E3EF;--ce:#2D5D86}.c-shop{--cf:#F4DECB;--ce:#A24F1E}
+*{box-sizing:border-box}
+.root{font-family:'DM Sans',system-ui,sans-serif;color:var(--ink);background:var(--bg);font-size:14px;line-height:1.45}
+.mono{font-family:'DM Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.disp{font-family:'Playfair Display',Georgia,serif;font-weight:400;color:var(--head);margin:0}
+.eb{font-family:'DM Mono',ui-monospace,monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.card{background:var(--surf);border:1px solid var(--line);border-radius:12px}
+.btn{font:500 14px/1 'DM Sans',sans-serif;border-radius:8px;border:1px solid var(--line);background:var(--surf2);color:var(--sec);height:40px;padding:0 14px;display:inline-flex;align-items:center;gap:8px;cursor:pointer;white-space:nowrap}
+.dark .btn{color:var(--ink)}
+.btn.pri{background:var(--brass);border-color:var(--brass);color:var(--onbrass)}
+.btn.ox{background:var(--ox);border-color:var(--ox);color:var(--onox)}
+.btn.ghost{background:transparent;border-color:transparent}
+.btn.lg{height:56px;font-size:16px;padding:0 20px;border-radius:12px}
+.btn:focus-visible,.focus{outline:2px solid var(--focus);outline-offset:2px}
+.ib{width:40px;height:40px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--sec);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.dark .ib{color:var(--ink)}
+.blk{background:var(--cf);border:1px solid var(--ce);border-radius:8px;color:var(--head);overflow:hidden}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ce);flex:none}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap}
+.st-good{background:var(--goodSoft);color:var(--good)}.st-warn{background:var(--warnSoft);color:var(--warn)}.st-bad{background:var(--badSoft);color:var(--bad)}
+.cb{width:22px;height:22px;border:1.5px solid var(--border);border-radius:6px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--surf)}
+.cb.on{background:var(--brass);border-color:var(--brass);color:var(--onbrass)}
+.hr{height:1px;background:var(--line)}
+a{color:var(--brass)}a:hover{color:var(--head)}
+button{font-family:inherit}
+
+
+</style>
+</helmet>
+<div class="root" style="width: 390px; height: 844px; overflow: hidden; position: relative; ">
+<div style="position:absolute;inset:0 0 152px 0;overflow:hidden;padding:20px 16px 0;display:flex;flex-direction:column;gap:14px">
+<header style="display:flex;align-items:center;gap:8px"><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="eb">Mon 14 Dec · Prototype B</span><h1 class="disp" style="font-size:30px;line-height:36px">Today</h1></div><button class="ib" aria-label="Quick add" style="width:44px;height:44px;background:var(--brass);color:var(--onbrass);border-radius:12px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M12 5v14M5 12h14"/></svg></button></header><section class="c-{{blk.cat}}" style="border-radius:16px;background:var(--cf);border:1px solid var(--ce);padding:16px;display:flex;flex-direction:column;gap:10px;color:var(--head)">
+<div style="display:flex;align-items:center;gap:8px"><span class="chip" style="height:20px;background:var(--ox);color:var(--onox);font-size:10.5px">NOW</span><span class="mono" style="font-size:12px">{{blk.time}} · {{blk.left}}</span></div>
+<div style="font-size:19px;font-weight:600;line-height:1.25">{{blk.title}}</div>
+<div style="background:var(--surf);border-radius:10px;padding:0 12px;color:var(--ink)">
+<sc-for list="{{tasks}}" as="t" hint-placeholder-count="4"><div style="min-height:48px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line)"><button aria-label="Tick task" onClick="{{t.toggle}}" style="width:44px;height:44px;margin:0 -8px 0 -10px;background:transparent;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer"><span class="{{t.cbClass}}"><sc-if value="{{t.done}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></sc-if></span></button><span style="flex:1;font-size:14px;font-weight:500;{{t.textStyle}}">{{t.title}}</span><span class="mono" style="font-size:12px;color:var(--muted)">{{t.est}}</span></div></sc-for></div>
+<sc-if value="{{notRunning}}" hint-placeholder-val="{{ true }}"><button class="btn lg pri" onClick="{{start}}" style="justify-content:center;width:100%"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M8 5.5v13l10.5-6.5z"/></svg>Start</button></sc-if>
+<sc-if value="{{running}}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:8px"><button class="btn lg ox" onClick="{{stop}}" style="flex:1;justify-content:space-between;padding:0 16px"><span style="display:flex;gap:8px;align-items:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></svg>Stop</span><span class="mono" style="font-size:17px">{{elapsed}}</span></button><button class="btn lg" onClick="{{openSwitch}}" style="background:var(--surf)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>Switch</button></div></sc-if>
+</section>
+<sc-if value="{{showSkip}}" hint-placeholder-val="{{ false }}"><button class="btn" onClick="{{skipToEnd}}" style="align-self:flex-start;border-style:dashed">Prototype: jump to 11:00</button></sc-if>
+<p style="margin:0;font-size:13px;color:var(--muted)">Try it: tap Start, tick tasks, tap Switch on the pill, then jump to 11:00 for the block-end prompt.</p>
+</div>
+<sc-if value="{{running}}" hint-placeholder-val="{{ false }}"><div style="position:absolute;left:12px;right:12px;bottom:86px;height:60px;border-radius:16px;background:var(--ox);color:var(--onox);display:flex;align-items:center;gap:10px;padding:0 6px 0 16px;box-shadow:0 6px 20px rgba(44,20,12,.28)"><span style="width:9px;height:9px;border-radius:50%;background:currentColor;flex:none"></span><div style="flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2"><span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{clockName}}</span><span style="font-size:12px;opacity:.85">{{clockPhase}}</span></div><span class="mono" style="font-size:17px;font-weight:500">{{elapsed}}</span><button class="ib" aria-label="Switch job" onClick="{{openSwitch}}" style="width:44px;height:44px;color:inherit"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg></button><button class="ib" aria-label="Stop clock" onClick="{{stop}}" style="width:48px;height:48px;border-radius:12px;background:#FFFFFF;color:#560D0C"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></svg></button></div></sc-if>
+<nav aria-label="Tabs" style="position:absolute;left:0;right:0;bottom:0;height:76px;padding-bottom:12px;display:flex;background:var(--surf2);border-top:1px solid var(--line)"><a href="#" style="flex:1;height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-decoration:none;color:var(--ox);font-size:11px;font-weight:600"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg><span>Today</span></a><a href="#" style="flex:1;height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-decoration:none;color:var(--sec);font-size:11px;font-weight:500"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Calendar</span></a><a href="#" style="flex:1;height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-decoration:none;color:var(--sec);font-size:11px;font-weight:500"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M4 6.5l2 2 3.5-3.5M4 15.5l2 2 3.5-3.5M13 7h7M13 16h7"/></svg><span>Tasks</span></a><a href="#" style="flex:1;height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-decoration:none;color:var(--sec);font-size:11px;font-weight:500"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><rect x="3.5" y="7" width="17" height="12" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12h17"/></svg><span>Jobs</span></a><a href="#" style="flex:1;height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-decoration:none;color:var(--sec);font-size:11px;font-weight:500"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/></svg><span>More</span></a></nav>
+<sc-if value="{{showSwitch}}" hint-placeholder-val="{{ false }}"><button aria-label="Close" onClick="{{closeSheet}}" style="position:absolute;inset:0;background:rgba(28,21,14,.35);border:0;z-index:40;cursor:default"></button><section style="position:absolute;left:0;right:0;bottom:0;z-index:41;background:var(--bg);border-radius:20px 20px 0 0;padding:12px 16px 24px;display:flex;flex-direction:column;gap:10px"><div style="width:40px;height:5px;border-radius:3px;background:var(--border);align-self:center"></div><h2 class="disp" style="font-size:24px">Switch clock to…</h2>
+<sc-for list="{{pick}}" as="j" hint-placeholder-count="4"><button class="c-{{j.cat}}" onClick="{{j.go}}" style="height:60px;border-radius:12px;border:1px solid var(--line);background:var(--surf);display:flex;align-items:center;gap:10px;padding:0 14px;font:500 15px 'DM Sans';color:var(--head);text-align:left;cursor:pointer"><span class="dot" style="width:10px;height:10px"></span><span style="flex:1;display:flex;flex-direction:column"><span>{{j.name}}</span><span style="font-size:12px;color:var(--muted);font-weight:400">{{j.hint}}</span></span></button></sc-for></section></sc-if>
+<sc-if value="{{showEnd}}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;background:rgba(28,21,14,.35);z-index:40"></div><section role="dialog" aria-label="Block ended" style="position:absolute;left:12px;right:12px;bottom:100px;z-index:41;background:var(--bg);border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 18px 48px rgba(28,21,14,.3)"><span class="eb">11:00 · block ended</span><h2 class="disp" style="font-size:24px;line-height:30px">CNC cutting is done for now?</h2><div style="font-size:14px;color:var(--muted)">Clock on {{clockName}}: <span class="mono">{{elapsed}}</span></div>
+<button class="btn lg pri" onClick="{{endSwitch}}" style="justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>Switch to {{nextName}}</button><button class="btn lg" onClick="{{endExtend}}" style="justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M12 5v14M5 12h14"/></svg>Extend 15 m</button><button class="btn lg" onClick="{{endOut}}" style="justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></svg>Clock out</button></section></sc-if>
+<sc-if value="{{showToast}}" hint-placeholder-val="{{ false }}"><div role="status" style="position:absolute;left:16px;right:16px;top:16px;z-index:50;min-height:48px;border-radius:12px;background:#2C2416;color:#F8F0E2;display:flex;align-items:center;padding:0 16px;font-size:14px;box-shadow:0 12px 32px rgba(44,36,22,.3)">{{toast}}</div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+constructor(props) {
+super(props);
+this.state = { running: false, elapsed: 0, cur: 0, clockJob: 0, sheet: null, toast: null, done: {} };
+this.timer = null;
+}
+componentDidMount() {
+this.timer = setInterval(() => { if (this.state.running) this.setState({ elapsed: this.state.elapsed + 1 }); }, 1000);
+}
+componentWillUnmount() { clearInterval(this.timer); clearTimeout(this.tt); }
+fmt(s) { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h + ':' + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0'); }
+say(msg) { clearTimeout(this.tt); this.setState({ toast: msg }); this.tt = setTimeout(() => this.setState({ toast: null }), 4000); }
+renderVals() {
+const blocks = [
+{ title: 'Araujo Mudroom: cut parts on CNC', cat: 'cnc', time: '8:00–11:00', left: '1 h 20 m left', job: 0, tasks: ['Nest sheets 1 to 3 in Aspire|20 m', 'Cut sheets 4 and 5|45 m', 'Label parts with SyzygyPartLabels|15 m', 'Pocket-drill upper sides|30 m'] },
+{ title: 'Adona – Job 101: assemble carcasses', cat: 'job', time: '11:00–1:30', left: '2 h 30 m left', job: 1, tasks: ['Edge-band uppers|40 m', 'Drill hinge cups|30 m', 'Dry-fit face frame|45 m'] }
+];
+const jobs = [
+{ name: 'Araujo · Mudroom', phase: 'Ph 3 Carcass build', cat: 'cnc' },
+{ name: 'Adona · Job 101', phase: 'Ph 3 Carcass build', cat: 'job' },
+{ name: 'Araujo · Fireplace', phase: 'Ph 8 Install', cat: 'job' },
+{ name: 'Shallow Work', phase: 'Overhead', cat: 'admin' },
+{ name: 'Workshop Maintenance', phase: 'Overhead', cat: 'shop' }
+];
+const b = blocks[this.state.cur];
+const tasks = b.tasks.map((t, i) => {
+const [title, est] = t.split('|');
+const key = this.state.cur + '-' + i;
+const done = !!this.state.done[key];
+return { title, est, done,
+cbClass: done ? 'cb on' : 'cb',
+textStyle: done ? 'color:var(--muted);text-decoration:line-through' : 'color:var(--ink)',
+toggle: () => { const d = Object.assign({}, this.state.done); d[key] = !done; this.setState({ done: d }); if (!done) this.say('Ticked “' + title + '”'); } };
+});
+const cj = jobs[this.state.clockJob];
+const next = (this.state.clockJob === 0) ? 1 : 0;
+const order = [next].concat(jobs.map((_, i) => i).filter(i => i !== next && i !== this.state.clockJob));
+const pick = order.map(i => ({ name: jobs[i].name, phase: jobs[i].phase, cat: jobs[i].cat, hint: i === blocks[1].job && this.state.cur === 0 ? 'Next block' : jobs[i].phase,
+go: () => { this.setState({ clockJob: i, sheet: null, elapsed: 0 }); this.say('Clock switched to ' + jobs[i].name); } }));
+return {
+blk: b, tasks,
+running: this.state.running, notRunning: !this.state.running,
+elapsed: this.fmt(this.state.elapsed),
+clockName: cj.name, clockPhase: cj.phase,
+showSwitch: this.state.sheet === 'switch', showEnd: this.state.sheet === 'end',
+showToast: !!this.state.toast, toast: this.state.toast || '',
+pick, nextName: jobs[blocks[1].job].name,
+showSkip: this.state.cur === 0 && this.state.running,
+start: () => { this.setState({ running: true, elapsed: 0, clockJob: b.job }); this.say('Clock started on ' + jobs[b.job].name); },
+stop: () => { const t = this.fmt(this.state.elapsed); this.setState({ running: false, sheet: null }); this.say('Clocked out · ' + t + ' on ' + cj.name); },
+openSwitch: () => this.setState({ sheet: 'switch' }),
+closeSheet: () => this.setState({ sheet: null }),
+skipToEnd: () => this.setState({ sheet: 'end', elapsed: 3 * 3600 + 4 }),
+endSwitch: () => { this.setState({ cur: 1, clockJob: 1, elapsed: 0, sheet: null }); this.say('Clock switched to Adona · Job 101'); },
+endExtend: () => { this.setState({ sheet: null }); this.say('Block extended to 11:15'); },
+endOut: () => { const t = this.fmt(this.state.elapsed); this.setState({ running: false, sheet: null }); this.say('Clocked out · ' + t + ' on ' + cj.name); }
+};
+}
+}
+</script>
+</body>
+</html>

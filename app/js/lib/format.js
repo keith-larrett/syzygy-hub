@@ -1,0 +1,81 @@
+// Money is stored in integer cents. Time in minutes. Dates as ISO strings (YYYY-MM-DD or full ISO).
+
+const moneyFmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const moneyFmt0 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+
+/** 123456 -> "$1,234.56"; negative -> "-$1,234.56"; null -> "—" */
+export function money(cents, { whole = false } = {}) {
+  if (cents == null || Number.isNaN(cents)) return '—';
+  const f = whole ? moneyFmt0 : moneyFmt;
+  return f.format(cents / 100);
+}
+
+/** dollars per hour from cents per hour: 8167 -> "$81.67/h" */
+export function rate(centsPerHour) {
+  if (centsPerHour == null || !Number.isFinite(centsPerHour)) return '—';
+  return `${money(Math.round(centsPerHour))}/h`;
+}
+
+/** Parse "$8,400.00", "8400", "8,400.5" -> cents. Empty -> null. Invalid -> NaN. */
+export function parseMoney(text) {
+  if (text == null) return null;
+  const s = String(text).replace(/[$,\s]/g, '');
+  if (s === '') return null;
+  if (!/^-?\d*(\.\d{0,2})?$/.test(s) || s === '-' || s === '.') return NaN;
+  const neg = s.startsWith('-');
+  const [whole, frac = ''] = s.replace('-', '').split('.');
+  const cents = Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
+  return neg ? -cents : cents;
+}
+
+/** cents -> "8400.00" for an input field (no symbol), null -> "" */
+export function moneyInput(cents) {
+  if (cents == null) return '';
+  return (cents / 100).toFixed(2);
+}
+
+/** minutes -> "41.25" hours (trims trailing zeros) */
+export function hours(minutes) {
+  if (minutes == null) return '—';
+  const h = Math.round((minutes / 60) * 100) / 100;
+  return String(h);
+}
+
+/** "2026-03-01" -> "March 2026" */
+export function monthYear(iso) {
+  if (!iso) return '';
+  const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso);
+  return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+
+/** "2026-03-01" -> "1 Mar 2026" */
+export function shortDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+export function clockTime(date = new Date()) {
+  return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
+export function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function initials(name = '') {
+  const parts = name.trim().split(/\s+/).filter((p) => /[A-Za-z]/.test(p[0]));
+  if (!parts.length) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+export function plural(n, one, many = one + 's') {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Google Maps search link for an address */
+export function mapsUrl(address) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+}

@@ -1,0 +1,163 @@
+// Entry point: pick a backend, sign in, mount the shell and route.
+import { h, clear } from './lib/h.js';
+import { icon } from './lib/icons.js';
+import { firebaseConfig } from './config.js';
+import * as store from './data/store.js';
+import { route, fallback, startRouter, resolve, navigate } from './lib/router.js';
+import { mountShell, setActive, setDemoBanner, SECTIONS } from './ui/shell.js';
+import { initToasts, toast } from './ui/toast.js';
+import { renderJobs } from './screens/jobs.js';
+import { renderJobDetail } from './screens/job-detail.js';
+import { renderJobForm } from './screens/job-form.js';
+import { renderClients, renderClientForm } from './screens/clients.js';
+import { renderSettings } from './screens/settings.js';
+import { renderPlaceholder, renderMore } from './screens/placeholder.js';
+
+const appRoot = document.getElementById('app');
+let content = null;
+let currentView = null; // { section, title, render(root), live }
+let dirty = false;
+
+async function boot() {
+  const demo = !firebaseConfig.apiKey || new URLSearchParams(location.search).has('demo');
+  let backend;
+  if (demo) {
+    const { createDemoBackend } = await import('./data/backend-demo.js');
+    backend = createDemoBackend();
+  } else {
+    try {
+      const { createFirestoreBackend } = await import('./data/backend-firestore.js');
+      backend = createFirestoreBackend(firebaseConfig);
+    } catch (err) {
+      console.error(err);
+      showMessage('The hub could not start', 'Firebase failed to load. Check your connection and reload.');
+      return;
+    }
+  }
+  store.setBackend(backend);
+  initToasts();
+
+  let started = false;
+  backend.onUser((u) => {
+    if (!u) { store.stopSync(); started = false; content = null; showSignIn(); return; }
+    if (started) return;
+    started = true;
+    store.startSync(u);
+    mountApp(demo);
+  });
+}
+
+function mountApp(demo) {
+  clear(appRoot);
+  content = mountShell(appRoot);
+  setDemoBanner(demo, () => { store.resetDemo(); toast('Sample data reset'); });
+  defineRoutes();
+  store.onChange(onDataChange);
+  startRouter();
+}
+
+function defineRoutes() {
+  const view = (section, title, render, { live = true } = {}) => { currentView = { section, title, render, live }; draw(); };
+  route('/jobs', () => view('jobs', 'Jobs', renderJobs));
+  route('/jobs/new', (_, q) => view('jobs', 'New job', (r) => renderJobForm(r, { clientId: q.client }), { live: false }));
+  route('/jobs/:id/edit', ({ id }) => view('jobs', 'Edit job', (r) => renderJobForm(r, { jobId: id }), { live: false }));
+  route('/jobs/:id', ({ id }) => view('jobs', store.job(id)?.name || 'Job', (r) => renderJobDetail(r, { id })));
+  route('/clients', () => view('clients', 'Clients', (r) => renderClients(r, {})));
+  route('/clients/new', (_, q) => view('clients', 'New client', (r) => renderClientForm(r, { returnTo: q.returnTo }), { live: false }));
+  route('/clients/:id/edit', ({ id }) => view('clients', 'Edit client', (r) => renderClientForm(r, { id }), { live: false }));
+  route('/clients/:id', ({ id }) => view('clients', store.client(id)?.name || 'Client', (r) => renderClients(r, { id })));
+  route('/settings', () => view('settings', 'Settings', renderSettings));
+  route('/more', () => view('more', 'More', renderMore));
+  for (const s of SECTIONS) {
+    if (s.sep || ['jobs', 'clients', 'settings'].includes(s.id)) continue;
+    route(`/${s.id}`, () => view(s.id, s.label, (r) => renderPlaceholder(r, s.id)));
+  }
+  fallback(() => navigate('/jobs', { replace: true }));
+}
+
+function draw({ keepScroll = false } = {}) {
+  if (!content || !currentView) return;
+  const y = window.scrollY;
+  const inner = [...content.querySelectorAll('section')].map((s) => s.scrollTop);
+  setActive(currentView.section, currentView.title);
+  clear(content);
+  content.className = 'content';
+  if (store.isDenied()) { content.append(notAllowed()); return; }
+  if (!store.isLoaded()) { content.append(loading()); return; }
+  currentView.render(content);
+  if (keepScroll) {
+    window.scrollTo(0, y);
+    content.querySelectorAll('section').forEach((s, i) => { if (inner[i]) s.scrollTop = inner[i]; });
+  } else window.scrollTo(0, 0);
+  dirty = false;
+}
+
+// Live screens redraw when data changes, but never while you're typing in them.
+function onDataChange() {
+  if (!currentView) return;
+  if (!currentView.live && store.isLoaded() && content?.childElementCount && !content.querySelector('.skeleton')) return;
+  const a = document.activeElement;
+  if (a && content?.contains(a) && a.matches('input, textarea, select')) { dirty = true; return; }
+  if (document.querySelector('dialog[open]')) { dirty = true; return; }
+  draw({ keepScroll: true });
+}
+document.addEventListener('focusout', () => setTimeout(() => {
+  const a = document.activeElement;
+  if (dirty && !(a && content?.contains(a) && a.matches('input, textarea, select')) && !document.querySelector('dialog[open]')) draw({ keepScroll: true });
+}, 0));
+document.addEventListener('close', () => { if (dirty) setTimeout(() => draw({ keepScroll: true }), 0); }, true);
+
+function notAllowed() {
+  const u = store.user();
+  return h('div.card.empty',
+    h('h2', 'This account is not allowed in'),
+    h('p', `You are signed in as ${u?.email || 'an unknown account'}. The hub only opens for the owner's Google account.`),
+    h('button.btn.primary', { type: 'button', onclick: () => store.signOut() }, 'Sign out and switch account'));
+}
+
+function loading() {
+  return h('div', { style: { display: 'grid', gap: '14px', maxWidth: '720px' }, 'aria-busy': 'true', 'aria-label': 'Loading' },
+    h('div.skeleton', { style: { width: '40%', height: '40px' } }),
+    ...Array.from({ length: 6 }, () => h('div.skeleton', { style: { height: '48px' } })));
+}
+
+function showSignIn() {
+  clear(appRoot);
+  const err = h('p.err', { role: 'alert', style: { color: 'var(--bad)' } });
+  appRoot.append(h('div.center-screen', h('div.card.signin',
+    h('img', { src: 'img/logo-stacked.svg', alt: 'Syzygy Woodworks' }),
+    h('h1', 'Syzygy Hub'),
+    h('p', 'Sign in with your Google account to open the shop.'),
+    h('button.btn.primary.lg', { type: 'button', style: { width: '100%' }, onclick: async () => {
+      err.textContent = '';
+      try { await store.signIn(); } catch (e) { err.textContent = e.code === 'auth/unauthorized-domain' ? 'This web address is not on the Firebase authorised domains list yet.' : (e.message || 'Sign-in failed'); }
+    } }, 'Sign in with Google'),
+    err)));
+}
+
+function showMessage(title, text) {
+  clear(appRoot);
+  appRoot.append(h('div.center-screen', h('div.card.signin', icon('warn', { size: 40 }), h('h1', title), h('p', text),
+    h('button.btn.primary', { type: 'button', onclick: () => location.reload() }, 'Reload'))));
+}
+
+// Firestore says no: this Google account isn't the owner.
+window.addEventListener('unhandledrejection', (e) => {
+  if (e.reason?.code === 'permission-denied') toast('This Google account is not allowed to use the hub.');
+});
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      nw?.addEventListener('statechange', () => {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+          toast('A new version is ready.', { duration: 15000, action: h('button.btn', { type: 'button', onclick: () => location.reload() }, 'Reload') });
+        }
+      });
+    });
+  }).catch((err) => console.warn('Service worker not registered', err));
+}
+
+boot();
+export { resolve };

@@ -1,0 +1,28 @@
+# Syzygy Hub on Bluehost (Apache). Upload this file with the app.
+# Bluehost caches GET responses aggressively; make the browser re-check app files every time.
+# The service worker does the offline caching, so this costs nothing once installed.
+<IfModule mod_headers.c>
+  <FilesMatch "\.(html|js|mjs|css|webmanifest|json)$">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
+  <FilesMatch "^sw\.js$">
+    Header set Cache-Control "no-store"
+    Header set Service-Worker-Allowed "/apps/hub/"
+  </FilesMatch>
+  <FilesMatch "\.(woff2|png|svg)$">
+    Header set Cache-Control "public, max-age=2592000"
+  </FilesMatch>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+<IfModule mod_mime.c>
+  AddType application/manifest+json .webmanifest
+  AddType text/javascript .js .mjs
+  AddType font/woff2 .woff2
+</IfModule>
+
+# Keep source-only files private if they are ever uploaded by mistake.
+<FilesMatch "\.(md|map|rules)$">
+  Require all denied
+</FilesMatch>

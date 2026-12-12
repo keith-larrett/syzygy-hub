@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+/tmp/
+# Private data exports (client names, addresses). Never commit.
+/import/
+*.import.json
+/dist/
+.env
+.firebase/

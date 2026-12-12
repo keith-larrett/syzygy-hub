@@ -1,0 +1,420 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-12T15:05:25Z"
+ },
+ "title": "Syzygy Woodworks Hub",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 2260,
+   "title": "Style guide"
+  },
+  "Components.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 2300,
+   "title": "Components"
+  },
+  "TodayPhone.dc.html": {
+   "x": 0,
+   "y": 2720,
+   "w": 390,
+   "h": 844,
+   "title": "Today · phone"
+  },
+  "CalendarDayPhone.dc.html": {
+   "x": 470,
+   "y": 2720,
+   "w": 390,
+   "h": 844,
+   "title": "Calendar day · phone · dragging"
+  },
+  "PullToJobPhone.dc.html": {
+   "x": 940,
+   "y": 2720,
+   "w": 390,
+   "h": 844,
+   "title": "Pull to job · phone · offline"
+  },
+  "TodayLaptop.dc.html": {
+   "x": 1410,
+   "y": 2720,
+   "w": 1440,
+   "h": 1000,
+   "title": "Today · laptop"
+  },
+  "CalendarWeekLaptop.dc.html": {
+   "x": 0,
+   "y": 4140,
+   "w": 1440,
+   "h": 960,
+   "title": "Calendar week · laptop · Shift-stretch"
+  },
+  "JobDetailTablet.dc.html": {
+   "x": 1520,
+   "y": 4140,
+   "w": 1180,
+   "h": 940,
+   "title": "Job detail · tablet"
+  },
+  "ProfitOverviewLaptop.dc.html": {
+   "x": 0,
+   "y": 5520,
+   "w": 1440,
+   "h": 900,
+   "title": "Profit overview · laptop"
+  },
+  "JobProfitDetailLaptop.dc.html": {
+   "x": 1520,
+   "y": 5520,
+   "w": 1440,
+   "h": 1100,
+   "title": "Job profit detail · laptop"
+  },
+  "InteractionStates.dc.html": {
+   "x": 0,
+   "y": 7040,
+   "w": 1440,
+   "h": 1880,
+   "title": "Interaction states"
+  },
+  "TodayTablet.dc.html": {
+   "x": 2930,
+   "y": 2720,
+   "w": 1180,
+   "h": 820,
+   "title": "Today · tablet"
+  },
+  "CalendarWeekTablet.dc.html": {
+   "x": 2780,
+   "y": 4140,
+   "w": 1180,
+   "h": 820,
+   "title": "Calendar week · tablet · dragging a task"
+  },
+  "JobDetailPhone.dc.html": {
+   "x": 4040,
+   "y": 4140,
+   "w": 390,
+   "h": 844,
+   "title": "Job detail · phone"
+  },
+  "ProfitOverviewPhone.dc.html": {
+   "x": 3040,
+   "y": 5520,
+   "w": 390,
+   "h": 844,
+   "title": "Profit overview · phone"
+  },
+  "PrototypeA.dc.html": {
+   "x": 0,
+   "y": 9340,
+   "w": 1440,
+   "h": 900,
+   "title": "Prototype A · morning planning · laptop",
+   "is_interactive": true
+  },
+  "PrototypeB.dc.html": {
+   "x": 1520,
+   "y": 9340,
+   "w": 390,
+   "h": 844,
+   "title": "Prototype B · starting work in the shop · phone",
+   "is_interactive": true
+  },
+  "StoryA.dc.html": {
+   "x": 0,
+   "y": 10660,
+   "w": 1440,
+   "h": 1260,
+   "title": "Storyboard A · Morning planning"
+  },
+  "StoryB.dc.html": {
+   "x": 1520,
+   "y": 10660,
+   "w": 1440,
+   "h": 940,
+   "title": "Storyboard B · Starting work in the shop"
+  },
+  "StoryC.dc.html": {
+   "x": 3040,
+   "y": 10660,
+   "w": 1440,
+   "h": 940,
+   "title": "Storyboard C · Marking materials used"
+  },
+  "StoryD.dc.html": {
+   "x": 0,
+   "y": 12340,
+   "w": 1440,
+   "h": 820,
+   "title": "Storyboard D · Receiving a purchase"
+  },
+  "StoryE.dc.html": {
+   "x": 1520,
+   "y": 12340,
+   "w": 1440,
+   "h": 1400,
+   "title": "Storyboard E · Checking a job’s profit"
+  },
+  "StoryF.dc.html": {
+   "x": 3040,
+   "y": 12340,
+   "w": 1440,
+   "h": 1400,
+   "title": "Storyboard F · Starting a new job"
+  },
+  "StoryG.dc.html": {
+   "x": 4560,
+   "y": 12340,
+   "w": 1440,
+   "h": 880,
+   "title": "Storyboard G · Reviewing the shop rate"
+  },
+  "TasksLaptop.dc.html": {
+   "x": 0,
+   "y": 14160,
+   "w": 1440,
+   "h": 960,
+   "title": "Tasks with task editor · laptop"
+  },
+  "TimeLaptop.dc.html": {
+   "x": 1520,
+   "y": 14160,
+   "w": 1440,
+   "h": 1000,
+   "title": "Time clock and timesheets · laptop"
+  },
+  "JobsListLaptop.dc.html": {
+   "x": 3040,
+   "y": 14160,
+   "w": 1440,
+   "h": 900,
+   "title": "Jobs list · laptop"
+  },
+  "NewJobLaptop.dc.html": {
+   "x": 4560,
+   "y": 14160,
+   "w": 1440,
+   "h": 1000,
+   "title": "New job from template · laptop"
+  },
+  "ClientsLaptop.dc.html": {
+   "x": 0,
+   "y": 15580,
+   "w": 1440,
+   "h": 900,
+   "title": "Clients · laptop"
+  },
+  "InventoryLaptop.dc.html": {
+   "x": 1520,
+   "y": 15580,
+   "w": 1440,
+   "h": 960,
+   "title": "Inventory and item detail · laptop"
+  },
+  "PurchasingLaptop.dc.html": {
+   "x": 3040,
+   "y": 15580,
+   "w": 1440,
+   "h": 900,
+   "title": "Purchasing, receiving and Ask Claude · laptop"
+  },
+  "ScheduleLaptop.dc.html": {
+   "x": 4560,
+   "y": 15580,
+   "w": 1440,
+   "h": 900,
+   "title": "Schedule (Gantt) · laptop"
+  },
+  "EquipmentLaptop.dc.html": {
+   "x": 0,
+   "y": 16960,
+   "w": 1440,
+   "h": 900,
+   "title": "Equipment · laptop"
+  },
+  "ShopRateLaptop.dc.html": {
+   "x": 1520,
+   "y": 16960,
+   "w": 1440,
+   "h": 1000,
+   "title": "Shop-rate report and Ask Claude · laptop"
+  },
+  "MonthlyReportLaptop.dc.html": {
+   "x": 3040,
+   "y": 16960,
+   "w": 1440,
+   "h": 1100,
+   "title": "Monthly report · laptop"
+  },
+  "SettingsLaptop.dc.html": {
+   "x": 4560,
+   "y": 16960,
+   "w": 1440,
+   "h": 900,
+   "title": "Settings · laptop"
+  },
+  "TasksPhone.dc.html": {
+   "x": 0,
+   "y": 18480,
+   "w": 390,
+   "h": 844,
+   "title": "Tasks · phone"
+  },
+  "InventoryPhone.dc.html": {
+   "x": 470,
+   "y": 18480,
+   "w": 390,
+   "h": 844,
+   "title": "Inventory · phone"
+  },
+  "StatesPhone.dc.html": {
+   "x": 940,
+   "y": 18480,
+   "w": 1440,
+   "h": 2460,
+   "title": "Empty, loading, offline and error · phone"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Components.dc.html",
+  "TodayPhone.dc.html",
+  "CalendarDayPhone.dc.html",
+  "PullToJobPhone.dc.html",
+  "TodayLaptop.dc.html",
+  "CalendarWeekLaptop.dc.html",
+  "JobDetailTablet.dc.html",
+  "ProfitOverviewLaptop.dc.html",
+  "JobProfitDetailLaptop.dc.html",
+  "InteractionStates.dc.html",
+  "TodayTablet.dc.html",
+  "CalendarWeekTablet.dc.html",
+  "JobDetailPhone.dc.html",
+  "ProfitOverviewPhone.dc.html",
+  "PrototypeA.dc.html",
+  "PrototypeB.dc.html",
+  "TasksLaptop.dc.html",
+  "TimeLaptop.dc.html",
+  "JobsListLaptop.dc.html",
+  "NewJobLaptop.dc.html",
+  "ClientsLaptop.dc.html",
+  "InventoryLaptop.dc.html",
+  "PurchasingLaptop.dc.html",
+  "ScheduleLaptop.dc.html",
+  "EquipmentLaptop.dc.html",
+  "ShopRateLaptop.dc.html",
+  "MonthlyReportLaptop.dc.html",
+  "SettingsLaptop.dc.html",
+  "TasksPhone.dc.html",
+  "InventoryPhone.dc.html",
+  "StatesPhone.dc.html",
+  "StoryA.dc.html",
+  "StoryB.dc.html",
+  "StoryC.dc.html",
+  "StoryD.dc.html",
+  "StoryE.dc.html",
+  "StoryF.dc.html",
+  "StoryG.dc.html"
+ ],
+ "notes": {
+  "tFound": {
+   "x": 0,
+   "y": -300,
+   "text": "Foundations",
+   "kind": "title1",
+   "maxW": 2960
+  },
+  "tToday": {
+   "x": 0,
+   "y": 2420,
+   "text": "Today, Calendar day and Pull to job",
+   "kind": "title1",
+   "maxW": 4110
+  },
+  "tPlan": {
+   "x": 0,
+   "y": 3840,
+   "text": "Planning and the job",
+   "kind": "title1",
+   "maxW": 4430
+  },
+  "tProfit": {
+   "x": 0,
+   "y": 5220,
+   "text": "Profit",
+   "kind": "title1",
+   "maxW": 3430
+  },
+  "tStates": {
+   "x": 0,
+   "y": 6740,
+   "text": "Drag, resize, push later, duplicate",
+   "kind": "title1",
+   "maxW": 2960
+  },
+  "nGaps": {
+   "x": 1520,
+   "y": 7040,
+   "w": 560,
+   "size": "m",
+   "fill": "orange",
+   "text": "Where the brief is unclear, and what I would change\n\n1. Effective rate on open jobs. (Quote − materials) ÷ hours so far flatters every early job: Mudroom shows $185.58/h at 43% done. I added a Projected rate (adds remaining estimated hours and materials) and drive the green/amber/red from it. Rate so far stays visible.\n\n2. Amber vs negative profit. With labor costed at $75, any job under $75/h already shows negative running profit, so amber and “losing money” overlap. Worth deciding which one Keith should react to.\n\n3. Push later past fixed events. The brief says warn; I propose the push stops at a fixed appointment and only warns past day end.\n\n4. Carry over vs copy. “Copy to tomorrow morning” on an unfinished task: should the original be marked moved, or left in place? I assumed move for tasks, copy for blocks.\n\n5. Starting the clock on tap. Tapping a block opens it; starting the clock is the big Start button, so a mis-tap in the shop never starts billing.\n\n6. Phone tab bar. Profit is not in the 5 tabs; on phone it sits in More. Jobs at risk on Today covers the shop case."
+  },
+  "tProto": {
+   "x": 0,
+   "y": 9040,
+   "text": "Clickable prototypes: workflows A and B",
+   "kind": "title1",
+   "maxW": 1910
+  },
+  "tStory": {
+   "x": 0,
+   "y": 10360,
+   "text": "Storyboards A to G",
+   "kind": "title1",
+   "maxW": 4480
+  },
+  "tRest": {
+   "x": 0,
+   "y": 13860,
+   "text": "Remaining screens · laptop",
+   "kind": "title1",
+   "maxW": 6000
+  },
+  "tPhone": {
+   "x": 0,
+   "y": 18180,
+   "text": "Phone screens and states",
+   "kind": "title1",
+   "maxW": 2380
+  },
+  "nProto": {
+   "x": 2000,
+   "y": 9340,
+   "w": 520,
+   "size": "m",
+   "fill": "blue",
+   "text": "How to try the prototypes\n\nPress Play on either frame.\n\nA · laptop: open the calendar, drag Mudroom tasks from the tray into the Adona block, drag a block’s bottom edge (hold Shift or turn on Push later items to slide the rest of the day), right-click a task for Copy to tomorrow morning, and Undo from the toast.\n\nB · phone: Start, tick tasks, Switch from the pill, then jump to 11:00 for the block-end prompt."
+  },
+  "nNext": {
+   "x": 2160,
+   "y": 7040,
+   "w": 480,
+   "size": "m",
+   "fill": "teal",
+   "text": "Still open\n\nJob profit detail on tablet and phone, Calendar month view, and phone versions of the editors (block, task) are not drawn yet. The prototypes fake the clock and save nothing."
+  }
+ },
+ "designSystems": []
+}

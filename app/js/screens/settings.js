@@ -1,0 +1,149 @@
+// Settings (screens/29-SettingsLaptop.png). Light theme only, so there is no Theme row.
+import { h, clear } from '../lib/h.js';
+import { icon } from '../lib/icons.js';
+import { money, moneyInput, parseMoney, plural } from '../lib/format.js';
+import * as store from '../data/store.js';
+import { STARTER_PHASES } from '../data/template.js';
+import { openSheet, confirmSheet } from '../ui/sheet.js';
+import { toast } from '../ui/toast.js';
+import { editSteps } from './job-form.js';
+import { APP_VERSION } from '../version.js';
+
+export function renderSettings(root) {
+  const s = store.settings();
+  const u = store.user();
+
+  const section = (title, intro, ...body) => h('section.card.pad', { style: { marginBottom: '20px' } },
+    h('h2.section-title', { style: { marginBottom: '4px' } }, title),
+    intro ? h('p.muted', { style: { margin: '0 0 16px' } }, intro) : null, ...body);
+
+  // ---- Money ----
+  const rateInput = h('input.input.num', { inputmode: 'decimal', value: moneyInput(s.shopRateCents), style: { maxWidth: '160px' } });
+  const bandInput = h('input.input.num', { inputmode: 'decimal', value: String(Math.round(s.amberBand * 1000) / 10), style: { maxWidth: '120px' } });
+  const moneyErr = h('span.err');
+  const saveMoney = () => {
+    const r = parseMoney(rateInput.value);
+    const b = parseFloat(bandInput.value);
+    if (!r || Number.isNaN(r) || r <= 0) { moneyErr.textContent = 'Shop rate must be a positive amount'; return; }
+    if (!Number.isFinite(b) || b < 0 || b > 50) { moneyErr.textContent = 'Amber band is a percentage between 0 and 50'; return; }
+    moneyErr.textContent = '';
+    if (r !== s.shopRateCents || b / 100 !== s.amberBand) store.saveSettings({ shopRateCents: r, amberBand: b / 100 }, 'Shop rate changed');
+  };
+  rateInput.addEventListener('change', saveMoney);
+  bandInput.addEventListener('change', saveMoney);
+
+  // ---- Job types ----
+  const typesInput = h('textarea.input', { rows: 8 }, s.jobTypes.join('\n'));
+  typesInput.addEventListener('change', () => {
+    const types = typesInput.value.split('\n').map((t) => t.trim()).filter(Boolean);
+    if (types.length) store.saveSettings({ jobTypes: types }, 'Job types changed');
+  });
+
+  // ---- Template ----
+  const template = structuredClone(s.phaseTemplate);
+  const saveTemplate = (label) => store.saveSettings({ phaseTemplate: template }, label);
+  const templateList = h('div', template.map((p, i) => h('div', { style: { display: 'grid', gridTemplateColumns: '32px 1fr auto auto', gap: '12px', alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--line)' } },
+    h('span.num.muted', p.n),
+    h('span', h('span', { style: { fontWeight: 500 } }, p.name), h('span.muted', { style: { fontSize: '13px' } }, ` · ${plural(p.steps?.length || 0, 'step')}${p.billable === false ? ' · overhead' : ''}${p.optional ? ' · optional' : ''}`)),
+    h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', fontSize: '13px' } }, 'Optional',
+      h('label.switch', h('input', { type: 'checkbox', checked: !!p.optional, 'aria-label': `${p.name} optional`, onchange: (e) => { template[i].optional = e.target.checked; saveTemplate('Template changed'); } }), h('span'))),
+    h('button.btn', { type: 'button', onclick: () => editSteps(template[i], () => saveTemplate('Template steps edited')) }, 'Edit'))));
+
+  root.append(
+    h('div.page-head', h('div.grow', h('p.eyebrow', `Version ${APP_VERSION}`), h('h1', 'Settings'))),
+    section('Shop rate', 'Hours on a job are valued at this rate. The amber band marks jobs close to it.',
+      h('div', { style: { display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'end' } },
+        h('label.field', 'Shop rate per hour', rateInput),
+        h('label.field', 'Amber band (%)', bandInput),
+        h('p.muted', { style: { margin: '0 0 10px' } }, `Good at ${money(s.shopRateCents)}/h and above. Close from ${money(Math.round(s.shopRateCents * (1 - s.amberBand)))}/h.`)),
+      moneyErr),
+    section('Job types', 'One per line. Used on the New job form.', typesInput),
+    section('Job starter template', 'Phases and steps copied onto every new job. Changing the template never changes existing jobs.',
+      templateList,
+      h('button.btn', { type: 'button', style: { marginTop: '12px' }, onclick: async () => {
+        if (await confirmSheet({ title: 'Reset the template?', message: 'Put back the 13 phases from your Todoist history.', confirmLabel: 'Reset', danger: false })) {
+          store.saveSettings({ phaseTemplate: STARTER_PHASES }, 'Template reset');
+        }
+      } }, 'Reset to the 13-phase starter')),
+    importSection(section),
+    section('Backup', 'Download everything in the hub as a JSON file. Firestore keeps its own copy too.',
+      h('button.btn', { type: 'button', onclick: exportBackup }, icon('download', { size: 18 }), 'Download backup')),
+    section('Account', null,
+      store.backendKind() === 'demo'
+        ? h('div', h('p', { style: { marginTop: 0 } }, 'Demo mode: data lives in this browser only.'),
+            h('button.btn', { type: 'button', onclick: async () => { if (await confirmSheet({ title: 'Reset sample data?', message: 'Your demo changes in this browser will be replaced with the sample data.', confirmLabel: 'Reset', danger: false })) { store.resetDemo(); toast('Sample data reset'); } } }, 'Reset sample data'))
+        : h('div', { style: { display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' } },
+            h('span', `Signed in as ${u?.name || u?.email || 'you'}`),
+            h('button.btn', { type: 'button', onclick: () => store.signOut() }, icon('signout', { size: 18 }), 'Sign out'))));
+}
+
+function importSection(section) {
+  const status = h('div');
+  const file = h('input', { type: 'file', accept: '.json,application/json', class: 'sr-only', id: 'import-file' });
+  const imported = { clients: store.clients().filter((c) => c.source === 'airtable').length, jobs: store.jobs().filter((j) => j.legacy?.source === 'airtable').length };
+
+  file.addEventListener('change', async () => {
+    const f = file.files[0];
+    if (!f) return;
+    let data;
+    try { data = JSON.parse(await f.text()); } catch { clear(status).append(h('p.err', 'That file is not valid JSON.')); return; }
+    if (data?.format !== 'syzygy-hub-import' || !Array.isArray(data.clients) || !Array.isArray(data.jobs)) {
+      clear(status).append(h('p.err', 'That is not a hub import file.')); return;
+    }
+    const newClients = data.clients.filter((c) => !store.client(c.id)).length;
+    const newJobs = data.jobs.filter((j) => !store.job(j.id)).length;
+    const { close } = openSheet({
+      title: 'Import from file',
+      body: h('div',
+        h('p', { style: { marginTop: 0 } }, `${data.description || 'Import'}: ${plural(data.clients.length, 'client')} and ${plural(data.jobs.length, 'job')}.`),
+        h('p', `${newClients} clients and ${newJobs} jobs are new. ${data.clients.length - newClients + data.jobs.length - newJobs} already in the hub will be refreshed from the file.`),
+        h('p.muted', { style: { marginBottom: 0 } }, 'Records you added in the hub are never touched.')),
+      actions: [
+        h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'),
+        h('button.btn.primary', { type: 'button', onclick: async () => {
+          close();
+          const now = new Date().toISOString();
+          const ops = [
+            ...data.clients.map(({ id, ...c }) => ({ coll: 'clients', id, data: { ...c, createdAt: c.createdAt || now, updatedAt: now } })),
+            ...data.jobs.map(({ id, ...j }) => ({ coll: 'jobs', id, data: { ...j, createdAt: j.createdAt || now, updatedAt: now } })),
+          ];
+          toast(`Importing ${ops.length} records…`);
+          await store.importDocs(ops);
+          toast(`Imported ${plural(data.clients.length, 'client')} and ${plural(data.jobs.length, 'job')}`);
+        } }, 'Import'),
+      ],
+    });
+    file.value = '';
+  });
+
+  const removeBtn = imported.clients + imported.jobs > 0 ? h('button.btn.ghost.danger', { type: 'button', onclick: async () => {
+    if (!(await confirmSheet({ title: 'Remove imported records?', message: `Remove ${plural(imported.jobs, 'job')} and ${plural(imported.clients, 'client')} that came from Airtable. Jobs and clients you created in the hub stay.`, confirmLabel: 'Remove' }))) return;
+    const ops = [
+      ...store.jobs().filter((j) => j.legacy?.source === 'airtable').map((j) => ({ type: 'delete', coll: 'jobs', id: j.id })),
+      ...store.clients().filter((c) => c.source === 'airtable' && !store.jobsForClient(c.id).some((j) => j.legacy?.source !== 'airtable')).map((c) => ({ type: 'delete', coll: 'clients', id: c.id })),
+    ];
+    await store.importDocs(ops);
+    toast('Imported records removed');
+  } }, icon('trash', { size: 18 }), 'Remove imported records') : null;
+
+  return section('Import', 'Load clients and jobs from an import file, such as your Airtable Job Base. Importing the same file twice updates rather than duplicates.',
+    h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' } },
+      file,
+      h('label.btn.primary', { for: 'import-file', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, icon('upload', { size: 18 }), 'Choose import file'),
+      h('span.muted', imported.jobs ? `${plural(imported.jobs, 'job')} and ${plural(imported.clients, 'client')} from Airtable in the hub now.` : 'Nothing imported yet.'),
+      removeBtn),
+    status);
+}
+
+function exportBackup() {
+  const data = {
+    format: 'syzygy-hub-backup', version: 1, exportedAt: new Date().toISOString(),
+    settings: store.settings(), clients: store.clients(), jobs: store.jobs(),
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `syzygy-hub-backup-${data.exportedAt.slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
