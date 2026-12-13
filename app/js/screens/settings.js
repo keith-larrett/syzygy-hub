@@ -8,6 +8,7 @@ import { openSheet, confirmSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
 import { editSteps } from './job-form.js';
 import { APP_VERSION } from '../version.js';
+import { isHistory } from '../lib/history.js';
 
 export function renderSettings(root) {
   const s = store.settings();
@@ -89,27 +90,33 @@ export function renderSettings(root) {
 function importSection(section) {
   const status = h('div');
   const file = h('input', { type: 'file', accept: '.json,application/json', class: 'sr-only', id: 'import-file' });
-  const imported = { clients: store.clients().filter((c) => c.source === 'airtable').length, jobs: store.jobs().filter((j) => j.legacy?.source === 'airtable').length, items: store.items().filter((i) => i.source === 'airtable').length };
+  const imported = { clients: store.clients().filter((c) => c.source === 'airtable').length, jobs: store.jobs().filter((j) => j.legacy?.source === 'airtable').length, items: store.items().filter((i) => i.source === 'airtable').length, history: store.stockMoves().filter(isHistory).length };
 
   file.addEventListener('change', async () => {
     const f = file.files[0];
     if (!f) return;
     let data;
     try { data = JSON.parse(await f.text()); } catch { clear(status).append(h('p.err', 'That file is not valid JSON.')); return; }
-    if (data?.format !== 'syzygy-hub-import' || ![data.clients, data.jobs, data.items].some(Array.isArray)) {
+    if (data?.format !== 'syzygy-hub-import' || ![data.clients, data.jobs, data.items, data.stockMoves].some(Array.isArray)) {
       clear(status).append(h('p.err', 'That is not a hub import file.')); return;
     }
-    data.clients ||= []; data.jobs ||= []; data.items ||= [];
+    data.clients ||= []; data.jobs ||= []; data.items ||= []; data.stockMoves ||= [];
+    // Only Airtable history comes in through a file; live stock moves are made in the hub.
+    data.stockMoves = data.stockMoves.filter(isHistory);
+    const skipped = data.stockMoves.filter((m) => !store.item(m.itemId)).length;
+    data.stockMoves = data.stockMoves.filter((m) => store.item(m.itemId));
     const newClients = data.clients.filter((c) => !store.client(c.id)).length;
     const newJobs = data.jobs.filter((j) => !store.job(j.id)).length;
     const newItems = data.items.filter((i) => !store.item(i.id)).length;
-    const what = [data.clients.length ? plural(data.clients.length, 'client') : null, data.jobs.length ? plural(data.jobs.length, 'job') : null, data.items.length ? plural(data.items.length, 'stock item') : null].filter(Boolean).join(', ');
+    const what = [data.clients.length ? plural(data.clients.length, 'client') : null, data.jobs.length ? plural(data.jobs.length, 'job') : null, data.items.length ? plural(data.items.length, 'stock item') : null, data.stockMoves.length ? `${plural(data.stockMoves.length, 'past purchase or job use', 'past purchases and job uses')}` : null].filter(Boolean).join(', ');
     const { close } = openSheet({
       title: 'Import from file',
       body: h('div',
         h('p', { style: { marginTop: 0 } }, `${data.description || 'Import'}: ${what}.`),
         h('p', `${newClients + newJobs + newItems} new. ${data.clients.length - newClients + data.jobs.length - newJobs} clients and jobs already in the hub will be refreshed from the file.`),
         data.items.length && newItems < data.items.length ? h('p', `${data.items.length - newItems} stock items are already here and are left alone, so counts and average costs you have changed since are kept.`) : null,
+        data.stockMoves.length ? h('p', 'Past purchases and job uses only add history to each item. They never change counts, average costs or job profit.') : null,
+        skipped ? h('p', `${plural(skipped, 'history record')} skipped because the stock item isn't in the hub. Import the inventory file first, then this one again.`) : null,
         h('p.muted', { style: { marginBottom: 0 } }, 'Records you added in the hub are never touched.')),
       actions: [
         h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'),
@@ -120,6 +127,7 @@ function importSection(section) {
             ...data.clients.map(({ id, ...c }) => ({ coll: 'clients', id, data: { ...c, createdAt: c.createdAt || now, updatedAt: now } })),
             ...data.jobs.map(({ id, ...j }) => ({ coll: 'jobs', id, data: { ...j, createdAt: j.createdAt || now, updatedAt: now } })),
             ...data.items.filter((i) => !store.item(i.id)).map(({ id, ...i }) => ({ coll: 'items', id, data: { ...i, createdAt: i.createdAt || now, updatedAt: now } })),
+            ...data.stockMoves.map(({ id, ...m }) => ({ coll: 'stockMoves', id, data: { ...m, createdAt: now } })),
           ];
           toast(`Importing ${ops.length} records…`);
           await store.importDocs(ops);
@@ -130,10 +138,11 @@ function importSection(section) {
     file.value = '';
   });
 
-  const removeBtn = imported.clients + imported.jobs + imported.items > 0 ? h('button.btn.ghost.danger', { type: 'button', onclick: async () => {
-    if (!(await confirmSheet({ title: 'Remove imported records?', message: `Remove ${plural(imported.jobs, 'job')}, ${plural(imported.clients, 'client')} and the stock items that came from Airtable. Anything you created in the hub stays, and so does stock that has moves recorded against it.`, confirmLabel: 'Remove' }))) return;
-    const moved = new Set(store.stockMoves().map((m) => m.itemId));
+  const removeBtn = imported.clients + imported.jobs + imported.items + imported.history > 0 ? h('button.btn.ghost.danger', { type: 'button', onclick: async () => {
+    if (!(await confirmSheet({ title: 'Remove imported records?', message: `Remove ${plural(imported.jobs, 'job')}, ${plural(imported.clients, 'client')}, the stock items and the past purchase and job history that came from Airtable. Anything you created in the hub stays, and so does stock that has moves recorded against it.`, confirmLabel: 'Remove' }))) return;
+    const moved = new Set(store.stockMoves().filter((m) => !isHistory(m)).map((m) => m.itemId));
     const ops = [
+      ...store.stockMoves().filter((m) => isHistory(m) && m.source === 'airtable').map((m) => ({ type: 'delete', coll: 'stockMoves', id: m.id })),
       ...store.items().filter((i) => i.source === 'airtable' && !moved.has(i.id)).map((i) => ({ type: 'delete', coll: 'items', id: i.id })),
       ...store.jobs().filter((j) => j.legacy?.source === 'airtable').map((j) => ({ type: 'delete', coll: 'jobs', id: j.id })),
       ...store.clients().filter((c) => c.source === 'airtable' && !store.jobsForClient(c.id).some((j) => j.legacy?.source !== 'airtable')).map((c) => ({ type: 'delete', coll: 'clients', id: c.id })),
@@ -142,11 +151,11 @@ function importSection(section) {
     toast('Imported records removed');
   } }, icon('trash', { size: 18 }), 'Remove imported records') : null;
 
-  return section('Import', 'Load clients, jobs or stock from an import file, such as your Airtable Job Base or inventory. Importing the same file twice never duplicates.',
+  return section('Import', 'Load clients, jobs, stock or stock history from an import file, such as your Airtable Job Base, inventory or inventory history. Importing the same file twice never duplicates.',
     h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' } },
       file,
       h('label.btn.primary', { for: 'import-file', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, icon('upload', { size: 18 }), 'Choose import file'),
-      h('span.muted', imported.jobs + imported.items ? `From Airtable in the hub now: ${plural(imported.jobs, 'job')}, ${plural(imported.clients, 'client')}, ${plural(imported.items, 'stock item')}.` : 'Nothing imported yet.'),
+      h('span.muted', imported.jobs + imported.items + imported.history ? `From Airtable in the hub now: ${plural(imported.jobs, 'job')}, ${plural(imported.clients, 'client')}, ${plural(imported.items, 'stock item')}, ${plural(imported.history, 'past purchase or job use', 'past purchases and job uses')}.` : 'Nothing imported yet.'),
       removeBtn),
     status);
 }

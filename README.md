@@ -70,3 +70,5 @@ Profit maths live in `app/js/lib/profit.js` with tests. Later phases add `timeEn
 ## Importing the Airtable Job Base
 
 The import file holds client names and addresses, so it is never committed. It is made with `scripts/airtable-to-import.mjs` from an Airtable export and loaded in **Settings → Import**. Importing twice refreshes rather than duplicates, and **Remove imported records** undoes it.
+
+Past purchases and job usage from the Airtable Wood, Finishes and Hardware bases (their Purchase Orders and Job Orders tables) come in the same way, from `scripts/airtable-history-to-import.mjs`. They show on each item (Purchases, Used on jobs) and on the job's Materials tab, but never change counts, average costs or profit. Import the inventory file before the history file.
