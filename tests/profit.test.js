@@ -102,3 +102,84 @@ test('quote check on New job: Pantry Built-In at $8,400', () => {
   near(c.rate, 7558.14);
   assert.equal(c.status, 'good');
 });
+
+// ---------- Phase 3: time entries, phases, margin by week, shop rate ----------
+import { phaseActuals, marginByWeek, shopRateReport, effectiveRate, rateForTarget } from '../app/js/lib/profit.js';
+
+test('time entries feed job actuals, overhead never does', () => {
+  const job = { id: 'j', quoteCents: 100000, phases: [] };
+  const a = jobActuals(job, { timeEntries: [
+    { jobId: 'j', minutes: 120 }, { jobId: 'j', start: '2026-12-11T12:00:00Z', end: '2026-12-11T13:30:00Z' },
+    { jobId: null, overhead: 'shallow-work', aboutJobId: 'j', minutes: 300 }, { jobId: 'k', minutes: 60 },
+  ] });
+  assert.equal(a.minutes, 210);
+});
+
+test('hours by phase: estimate vs actual, lead and design from overhead', () => {
+  const job = { id: 'j', phases: [
+    { n: 0, name: 'Lead and design', billable: false, estMinutes: 0 },
+    { n: 4, name: 'Doors', estMinutes: 480 },
+    { n: 6, name: 'Moldings', on: false, estMinutes: 120 },
+  ] };
+  const rows = phaseActuals(job, [
+    { jobId: 'j', phase: 4, minutes: 1560 },
+    { jobId: 'j', phase: null, minutes: 30 },
+    { jobId: 'j', phase: 9, minutes: 15 }, // phase not on this job -> No phase
+    { jobId: null, aboutJobId: 'j', minutes: 90 },
+  ]);
+  assert.deepEqual(rows.map((r) => [r.n, r.minutes, r.estMinutes, r.overMinutes]), [[0, 90, 0, 0], [4, 1560, 480, 1080], [6, 0, 0, 0], [null, 45, 0, 0]]);
+});
+
+test('remaining margin by week', () => {
+  const job = { id: 'j', quoteCents: 620000, materialsEstimateCents: 100000, phases: [{ n: 2, estMinutes: 3600 }] };
+  const { weeks, plannedEndCents } = marginByWeek(job, {
+    timeEntries: [{ jobId: 'j', date: '2026-10-26', minutes: 375 }, { jobId: 'j', date: '2026-10-28', minutes: 360 }, { jobId: 'j', date: '2026-11-10', minutes: 60 }],
+    stockMoves: [{ jobId: 'j', at: '2026-10-28T15:00:00Z', qty: -12, unitCostCents: 983.33 }],
+    jobCosts: [{ jobId: 'j', date: '2026-11-03', amountCents: 5000 }],
+  }, { shopRateCents: 7500 });
+  assert.equal(plannedEndCents, 620000 - 450000 - 100000);
+  assert.deepEqual(weeks.map((w) => w.week), ['2026-10-26', '2026-11-02', '2026-11-09']);
+  assert.equal(weeks[0].weekCostCents, 91875 + 11800);
+  assert.equal(weeks[0].remainingCents, 620000 - 91875 - 11800);
+  assert.equal(weeks[2].remainingCents, 620000 - 99375 - 16800);
+  assert.equal(weeks[2].planned, plannedEndCents);
+});
+
+test('shop rate report: pooled rate, by type, overrun, billed share and overhead', () => {
+  const mk = (id, type, quote, mat, minutes, end, phases = []) => ({ job: { id, type, status: 'closed', quoteCents: quote, endDate: end }, actuals: { minutes, materialsCents: mat }, phases });
+  const r = shopRateReport({
+    jobs: [
+      mk('a', 'Built-ins', 1000000, 200000, 600 * 10, '2026-05-01', [{ n: 4, name: 'Doors', billable: true, estMinutes: 480, minutes: 660 }]), // $80/h
+      mk('b', 'Fireplace surround', 600000, 100000, 60 * 70, '2026-08-01', [{ n: 4, name: 'Doors', billable: true, estMinutes: 480, minutes: 1560 }]), // $71.43/h
+      mk('c', 'Built-ins', 300000, 0, 0, '2026-09-01'), // no hours: skipped
+      { job: { id: 'd', type: 'Built-ins', status: 'closed', quoteCents: null, endDate: '2026-09-01' }, actuals: { minutes: 600, materialsCents: 0 } },
+      mk('e', 'Built-ins', 500000, 0, 600, '2025-01-01'), // outside range
+      { job: { id: 'f', type: 'Built-ins', status: 'in-progress', quoteCents: 500000 }, actuals: { minutes: 600, materialsCents: 0 } },
+    ],
+    entries: [
+      { date: '2026-03-01', jobId: 'a', minutes: 640 },
+      { date: '2026-03-01', overhead: 'shallow-work', minutes: 240 },
+      { date: '2026-03-02', overhead: 'workshop-maintenance', minutes: 120 },
+      { date: '2025-12-31', overhead: 'shallow-work', minutes: 999 },
+    ],
+    from: '2026-01-01', to: '2026-12-31', settings: { shopRateCents: 7500, amberBand: 0.1 },
+  });
+  assert.equal(r.jobs.length, 2);
+  assert.equal(r.missingQuote, 1);
+  near(r.average, (800000 + 500000) / 170 * 1);
+  assert.equal(r.status, 'good');
+  assert.deepEqual(r.byType.map((t) => [t.type, t.status]), [['Built-ins', 'good'], ['Fireplace surround', 'warn']]);
+  assert.equal(r.overrun[0].name, 'Doors');
+  near(r.overrun[0].ratio, (2220 - 960) / 960, 0.001);
+  assert.equal(r.billed.share, 0.64);
+  near(r.overhead.share, 0.36, 0.0001);
+  assert.equal(r.overhead.byCategory[0].id, 'shallow-work');
+  near(r.perHourWorked, r.average * 0.64, 0.01);
+  near(rateForTarget(5000, 0.64), 7812.5, 0.01);
+  assert.equal(effectiveRate({ quoteCents: null }, { minutes: 60 }), null);
+});
+
+test('overrun ignores jobs whose hours were not clocked by phase', () => {
+  const r = shopRateReport({ jobs: [{ job: { id: 'a', type: 'X', status: 'closed', quoteCents: 100000, endDate: '2026-02-01' }, actuals: { minutes: 600, materialsCents: 0 }, phases: [{ n: 2, name: 'Boxes', billable: true, estMinutes: 300, minutes: 0 }] }] });
+  assert.equal(r.overrun.length, 0);
+});

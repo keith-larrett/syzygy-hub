@@ -88,7 +88,33 @@ export function demoSeed() {
     roberts: { jobId: 'fireplace', vendor: 'Roberts Refinishing', description: 'Spray finish, surround and mantel', amountCents: 85000, phase: 10, date: ago(20), source: 'manual', createdAt: now, updatedAt: now },
   };
 
+  // Time entries for the last two weeks (demo jobs also keep their imported totals in `legacy`).
+  const timeEntries = {};
+  const dayIso = (daysAgo) => { const d = new Date(Date.now() - daysAgo * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const at = (date, hhmm) => { const [hh, mm] = hhmm.split(':').map(Number); const d = new Date(`${date}T00:00:00`); d.setHours(hh, mm); return d.toISOString(); };
+  let n = 0;
+  const te = (daysAgo, from, till, jobId, phase, overhead, note, extra = {}) => {
+    const date = dayIso(daysAgo);
+    if (new Date(`${date}T12:00:00`).getDay() === 0) return; // no Sunday work
+    const start = at(date, from); const end = at(date, till);
+    timeEntries[`te${++n}`] = { date, start, end, minutes: Math.round((Date.parse(end) - Date.parse(start)) / 60000), jobId, phase, overhead, note, approved: daysAgo > 1, source: 'clock', createdAt: now, updatedAt: now, ...extra };
+  };
+  for (let d = 1; d <= 13; d++) {
+    te(d, '07:30', '08:00', null, null, 'shallow-work', 'Email and admin');
+    if (d % 2) {
+      te(d, '08:00', '11:15', 'mudroom', d > 7 ? 2 : 4, null, d > 7 ? 'Cut parts on CNC, edgeband' : 'Doors: mill stiles and rails');
+      te(d, '12:15', '15:30', 'fireplace', 4, null, 'Raised panels; re-cut two stiles');
+    } else {
+      te(d, '08:00', '11:15', 'bedroom', 2, null, 'Face frames, pocket screws');
+      te(d, '11:15', '11:45', null, null, 'workshop-maintenance', 'Planer knives');
+      te(d, '12:15', '15:00', 'job101', 2, null, 'Carcass glue-up');
+      te(d, '15:00', '15:45', null, null, 'workshop-improvement', 'Outfeed table top');
+    }
+  }
+  te(4, '15:30', '16:30', null, null, 'shallow-work', 'Design and estimate', { aboutJobId: 'pantry' });
+
   return {
+    timeEntries,
     clients,
     jobs,
     items,

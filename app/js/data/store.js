@@ -3,8 +3,9 @@
 import { DEFAULT_SETTINGS } from './template.js';
 import { newId } from '../lib/ids.js';
 import { jobActuals, jobProfit } from '../lib/profit.js';
+import { isRunning } from '../lib/time.js';
 
-const COLLECTIONS = ['clients', 'jobs', 'settings', 'items', 'stockMoves', 'purchaseOrders', 'jobCosts'];
+const COLLECTIONS = ['clients', 'jobs', 'settings', 'items', 'stockMoves', 'purchaseOrders', 'jobCosts', 'timeEntries'];
 
 const state = {
   backend: null,
@@ -15,6 +16,7 @@ const state = {
   stockMoves: new Map(),
   purchaseOrders: new Map(),
   jobCosts: new Map(),
+  timeEntries: new Map(),
   settingsDoc: {},
   loaded: new Set(),
   pending: 0,
@@ -46,7 +48,8 @@ export function startSync(u) {
   unsubs = COLLECTIONS.map((coll) => state.backend.subscribe(coll, (docs, meta) => {
     if (coll === 'settings') state.settingsDoc = docs.find((d) => d.id === 'main') || {};
     else state[coll] = new Map(docs.map((d) => [d.id, d]));
-    if (coll === 'stockMoves' || coll === 'jobCosts') byJob.delete(coll);
+    if (coll === 'stockMoves' || coll === 'jobCosts' || coll === 'timeEntries') byJob.delete(coll);
+    if (coll === 'timeEntries') { byDate = null; aboutIdx = null; }
     state.loaded.add(coll);
     if (!meta.fromCache && !meta.pending && state.pending === 0) state.lastSyncedAt = new Date();
     state.error = null;
@@ -83,7 +86,42 @@ export function purchaseOrders() { return [...state.purchaseOrders.values()]; }
 export function purchaseOrder(id) { return state.purchaseOrders.get(id) || null; }
 export function jobCosts() { return [...state.jobCosts.values()]; }
 export function jobCost(id) { return state.jobCosts.get(id) || null; }
-const byAtDesc = (a, b) => (b.at || '').localeCompare(a.at || '');
+const byAtDesc = (a, b) => (b.at || b.start || b.date || '').localeCompare(a.at || a.start || a.date || '');
+
+// Time clock (Phase 3).
+export function timeEntries() { return [...state.timeEntries.values()]; }
+export function timeEntry(id) { return state.timeEntries.get(id) || null; }
+/** The running clock entry, if any (the newest, should two devices both have started one). */
+export function running() {
+  let r = null;
+  for (const t of state.timeEntries.values()) if (isRunning(t) && (!r || t.start > r.start)) r = t;
+  return r;
+}
+let byDate = null;
+/** Entries on one local day, earliest first. */
+export function entriesOn(date) {
+  if (!byDate) {
+    byDate = new Map();
+    for (const t of state.timeEntries.values()) {
+      if (!byDate.has(t.date)) byDate.set(t.date, []);
+      byDate.get(t.date).push(t);
+    }
+    for (const l of byDate.values()) l.sort((a, b) => (a.start || 'z').localeCompare(b.start || 'z'));
+  }
+  return byDate.get(date) || [];
+}
+let aboutIdx = null;
+/** Overhead entries spent on a job's lead and design (phase 0, not billed). */
+export function leadEntriesFor(jobId) {
+  if (!aboutIdx) {
+    aboutIdx = new Map();
+    for (const t of state.timeEntries.values()) if (!t.jobId && t.aboutJobId) {
+      if (!aboutIdx.has(t.aboutJobId)) aboutIdx.set(t.aboutJobId, []);
+      aboutIdx.get(t.aboutJobId).push(t);
+    }
+  }
+  return aboutIdx.get(jobId) || [];
+}
 
 // Moves and costs grouped by job, rebuilt only when those collections change.
 const byJob = new Map();
@@ -102,10 +140,16 @@ function indexByJob(coll) {
 }
 export function movesForJob(jobId) { return indexByJob('stockMoves').get(jobId) || []; }
 export function costsForJob(jobId) { return indexByJob('jobCosts').get(jobId) || []; }
+export function entriesForJob(jobId) { return indexByJob('timeEntries').get(jobId) || []; }
 
+/** Everything the hub records against a job (for the profit maths). */
+export function recordsFor(j) {
+  return { timeEntries: entriesForJob(j.id), stockMoves: movesForJob(j.id), jobCosts: costsForJob(j.id) };
+}
+export function actualsFor(j) { return jobActuals(j, recordsFor(j)); }
 /** Profit picture for one job, using everything the hub knows about it. */
 export function profitFor(j) {
-  return jobProfit(j, jobActuals(j, { stockMoves: movesForJob(j.id), jobCosts: costsForJob(j.id) }), settings());
+  return jobProfit(j, actualsFor(j), settings());
 }
 
 export function syncState() {

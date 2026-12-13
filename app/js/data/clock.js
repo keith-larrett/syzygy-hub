@@ -1,0 +1,93 @@
+// Clock and time entry actions. Each writes through the store with an undo label, so the toast
+// and Ctrl-Z put it back. Starting while another clock runs stops that one in the same step.
+// The running clock is a timeEntries doc with no end, so it shows on every device and survives
+// a reload or no signal (Firestore keeps it on the device until it syncs).
+import * as store from './store.js';
+import { localDate, entryMinutes, splitEntry, isRunning } from '../lib/time.js';
+
+const nowIso = () => new Date().toISOString();
+
+export function targetLabel(t) {
+  if (!t) return '';
+  if (t.jobId) {
+    const j = store.job(t.jobId);
+    const c = j && store.client(j.clientId);
+    const who = c?.name?.split(/\s+/).slice(-1)[0];
+    return [who, j?.name || 'Deleted job'].filter(Boolean).join(' · ');
+  }
+  return overheadName(t.overhead);
+}
+export function phaseLabel(t) {
+  if (t?.phase == null || !t.jobId) return '';
+  const ph = store.job(t.jobId)?.phases?.find((p) => p.n === t.phase);
+  return `Ph ${t.phase}${ph ? ` ${ph.name}` : ''}`;
+}
+export function overheadName(id) {
+  return store.settings().overheadCategories.find((c) => c.id === id)?.name || (id ? id.replace(/-/g, ' ') : 'Overhead');
+}
+
+/** Close a running entry: end now, minutes fixed. Returns the op (or a delete for a mis-tap under a minute). */
+function stopOp(t, at = nowIso()) {
+  const minutes = Math.max(0, Math.round((Date.parse(at) - Date.parse(t.start)) / 60000));
+  if (minutes < 1) return { type: 'delete', coll: 'timeEntries', id: t.id };
+  return { type: 'merge', coll: 'timeEntries', id: t.id, data: { end: at, minutes } };
+}
+
+/** Start the clock on a job (and phase) or an overhead category. */
+export function start({ jobId = null, phase = null, overhead = null, note = '', aboutJobId = null }) {
+  const at = nowIso();
+  const ops = [];
+  const r = store.running();
+  if (r) ops.push(stopOp(r, at));
+  ops.push({ type: 'create', coll: 'timeEntries', data: {
+    jobId, phase: jobId ? phase : null, overhead: jobId ? null : (overhead || 'shallow-work'), aboutJobId: jobId ? null : aboutJobId,
+    date: localDate(new Date(at)), start: at, end: null, minutes: null, note, approved: false, source: 'clock',
+  } });
+  const label = targetLabel({ jobId, overhead });
+  store.batch(ops, r ? `Switched to ${label}` : `Clock started: ${label}`);
+}
+
+export function stop() {
+  const r = store.running();
+  if (!r) return;
+  store.batch([stopOp(r)], `Clock stopped: ${targetLabel(r)}, ${Math.round(entryMinutes(r))} min`);
+}
+
+/** Change what the running clock is on, keeping its start time (when you forgot to switch). */
+export function retarget(id, patch) {
+  store.update('timeEntries', id, patch, 'Clock changed');
+}
+
+/** Add an entry by hand. */
+export function addEntry(data) {
+  return store.create('timeEntries', { approved: false, source: 'manual', ...data }, `Time added: ${targetLabel(data)}`);
+}
+export function saveEntry(id, data) {
+  store.update('timeEntries', id, data, `Time changed: ${targetLabel({ ...store.timeEntry(id), ...data })}`);
+}
+export function deleteEntry(id) {
+  const t = store.timeEntry(id);
+  store.remove('timeEntries', id, `Deleted ${targetLabel(t)} time`);
+}
+export function duplicateEntry(id) {
+  const { id: _x, createdAt, updatedAt, ...t } = store.timeEntry(id);
+  if (isRunning(t)) return null;
+  return store.create('timeEntries', { ...t, approved: false, source: 'manual' }, `Duplicated ${targetLabel(t)} time`);
+}
+/** Split at an ISO time; the second half keeps everything but is a new entry. */
+export function split(id, atIso) {
+  const t = store.timeEntry(id);
+  const parts = t && splitEntry(t, atIso);
+  if (!parts) return false;
+  store.batch([
+    { type: 'merge', coll: 'timeEntries', id, data: { end: parts[0].end, minutes: parts[0].minutes } },
+    { type: 'create', coll: 'timeEntries', data: { ...parts[1], approved: false } },
+  ], `Split ${targetLabel(t)} time`);
+  return true;
+}
+
+/** Approve a day (replaces "Approve TSheets"). */
+export function approveDay(date) {
+  const ops = store.entriesOn(date).filter((t) => !t.approved && !isRunning(t)).map((t) => ({ type: 'merge', coll: 'timeEntries', id: t.id, data: { approved: true } }));
+  if (ops.length) store.batch(ops, `Approved ${new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' })}`);
+}

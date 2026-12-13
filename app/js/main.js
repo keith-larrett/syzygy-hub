@@ -14,6 +14,9 @@ import { renderSettings } from './screens/settings.js';
 import { renderInventory, renderItemForm } from './screens/inventory.js';
 import { renderPurchasing } from './screens/purchasing.js';
 import { renderPlaceholder, renderMore } from './screens/placeholder.js';
+import { renderTime } from './screens/time.js';
+import { renderProfit, renderJobProfit } from './screens/profit.js';
+import { renderReports } from './screens/reports.js';
 
 const appRoot = document.getElementById('app');
 let content = null;
@@ -74,10 +77,14 @@ function defineRoutes() {
   route('/inventory/:id', ({ id }) => view('inventory', store.item(id)?.name || 'Item', (r) => renderInventory(r, { id })));
   route('/purchasing', () => view('inventory', 'Purchasing', (r) => renderPurchasing(r, {})));
   route('/purchasing/:id', ({ id }) => view('inventory', 'Purchasing', (r) => renderPurchasing(r, { id })));
+  route('/time', () => view('time', 'Time', renderTime));
+  route('/profit', () => view('profit', 'Profit', renderProfit));
+  route('/profit/:id', ({ id }) => view('profit', store.job(id)?.name || 'Profit', (r) => renderJobProfit(r, { id })));
+  route('/reports', () => view('reports', 'Shop rate', renderReports));
   route('/settings', () => view('settings', 'Settings', renderSettings));
   route('/more', () => view('more', 'More', renderMore));
   for (const s of SECTIONS) {
-    if (s.sep || ['jobs', 'clients', 'settings', 'inventory'].includes(s.id)) continue;
+    if (s.sep || ['jobs', 'clients', 'settings', 'inventory', 'time', 'profit', 'reports'].includes(s.id)) continue;
     route(`/${s.id}`, () => view(s.id, s.label, (r) => renderPlaceholder(r, s.id)));
   }
   fallback(() => navigate('/jobs', { replace: true }));
@@ -146,11 +153,7 @@ function showSignIn() {
 function showMessage(title, text) {
   clear(appRoot);
   appRoot.append(h('div.center-screen', h('div.card.signin', icon('warn', { size: 40 }), h('h1', title), h('p', text),
-    h('button.btn.primary', { type: 'button', onclick: () => {
-            // Activate the waiting worker, then reload once it controls the page.
-            navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
-            nw.postMessage('skipWaiting');
-          } }, 'Reload'))));
+    h('button.btn.primary', { type: 'button', onclick: () => location.reload() }, 'Reload'))));
 }
 
 // Firestore says no: this Google account isn't the owner.

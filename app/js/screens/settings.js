@@ -9,6 +9,8 @@ import { toast } from '../ui/toast.js';
 import { editSteps } from './job-form.js';
 import { APP_VERSION } from '../version.js';
 import { isHistory } from '../lib/history.js';
+import { openTsheetsImport } from './tsheets-import.js';
+import { slug } from '../lib/tsheets.js';
 
 export function renderSettings(root) {
   const s = store.settings();
@@ -65,6 +67,7 @@ export function renderSettings(root) {
         h('label.field', 'Amber band (%)', bandInput),
         h('p.muted', { style: { margin: '0 0 10px' } }, `Good at ${money(s.shopRateCents)}/h and above. Close from ${money(Math.round(s.shopRateCents * (1 - s.amberBand)))}/h.`)),
       moneyErr),
+    overheadSection(section, s),
     section('Inventory', 'A price is stale when an item hasn\'t been bought for this many days, so you know to check it before quoting.',
       h('label.field', 'Stale price after (days)', staleInput)),
     section('Job types', 'One per line. Used on the New job form.', typesInput),
@@ -87,16 +90,54 @@ export function renderSettings(root) {
             h('button.btn', { type: 'button', onclick: () => store.signOut() }, icon('signout', { size: 18 }), 'Sign out'))));
 }
 
+// Overhead categories (from TSheets jobcodes). "Not shop work" leaves a category out of the
+// overhead share and billed-hours figures (e.g. app development for other ventures).
+const CATS = ['admin', 'design', 'app', 'shop', 'turn', 'cnc', 'read', 'exer', 'pers'];
+function overheadSection(section, s) {
+  const cats = structuredClone(s.overheadCategories);
+  const save = (label) => store.saveSettings({ overheadCategories: cats }, label);
+  const [lo, hi] = s.overheadTarget || [0.3, 0.4];
+  const loIn = h('input.input.num', { inputmode: 'numeric', value: String(Math.round(lo * 100)), style: { maxWidth: '90px' }, 'aria-label': 'Overhead target from (%)' });
+  const hiIn = h('input.input.num', { inputmode: 'numeric', value: String(Math.round(hi * 100)), style: { maxWidth: '90px' }, 'aria-label': 'Overhead target to (%)' });
+  const saveTarget = () => { const a = Number(loIn.value) / 100; const b = Number(hiIn.value) / 100; if (a >= 0 && b > a && b <= 1) store.saveSettings({ overheadTarget: [a, b] }, 'Overhead target changed'); };
+  loIn.addEventListener('change', saveTarget); hiIn.addEventListener('change', saveTarget);
+  const nameIn = h('input.input', { placeholder: 'New category', style: { maxWidth: '260px' } });
+  return section('Overhead', 'Time that isn\'t billed to a job. It is built into the shop rate. These came from your TSheets jobcodes.',
+    h('div', cats.map((c, i) => h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--line)', flexWrap: 'wrap' } },
+      h(`span.cat-dot.cat-${c.cat || 'admin'}`),
+      h('input.input', { value: c.name, 'aria-label': 'Category name', style: { maxWidth: '240px' }, onchange: (e) => { if (e.target.value.trim()) { cats[i].name = e.target.value.trim(); save('Category renamed'); } } }),
+      h('select.input', { 'aria-label': 'Colour', style: { width: 'auto' }, onchange: (e) => { cats[i].cat = e.target.value; save('Category colour changed'); } },
+        CATS.map((k) => h('option', { value: k, selected: k === (c.cat || 'admin') }, k))),
+      h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', fontSize: '13px' } }, 'Shop work',
+        h('label.switch', h('input', { type: 'checkbox', checked: !c.notShop, 'aria-label': `${c.name} counts as shop work`, onchange: (e) => { cats[i].notShop = !e.target.checked; save(`${c.name}: ${e.target.checked ? 'shop work' : 'not shop work'}`); } }), h('span')))))),
+    h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', marginTop: '12px', flexWrap: 'wrap' } },
+      nameIn, h('button.btn', { type: 'button', onclick: () => {
+        const name = nameIn.value.trim();
+        if (!name || cats.some((c) => c.id === slug(name))) return;
+        cats.push({ id: slug(name), name, cat: 'admin' });
+        save(`Added ${name}`);
+      } }, icon('plus', { size: 18 }), 'Add category')),
+    h('div', { style: { display: 'flex', gap: '12px', alignItems: 'end', marginTop: '16px', flexWrap: 'wrap' } },
+      h('label.field', 'Overhead target from (%)', loIn), h('label.field', 'to (%)', hiIn),
+      h('p.muted', { style: { margin: '0 0 10px' } }, 'Shown on Time and the Shop rate report. Categories switched off as not shop work are left out.')));
+}
+
 function importSection(section) {
   const status = h('div');
-  const file = h('input', { type: 'file', accept: '.json,application/json', class: 'sr-only', id: 'import-file' });
+  const file = h('input', { type: 'file', accept: '.json,.csv,application/json,text/csv', class: 'sr-only', id: 'import-file' });
   const imported = { clients: store.clients().filter((c) => c.source === 'airtable').length, jobs: store.jobs().filter((j) => j.legacy?.source === 'airtable').length, items: store.items().filter((i) => i.source === 'airtable').length, history: store.stockMoves().filter(isHistory).length };
 
   file.addEventListener('change', async () => {
     const f = file.files[0];
     if (!f) return;
     let data;
-    try { data = JSON.parse(await f.text()); } catch { clear(status).append(h('p.err', 'That file is not valid JSON.')); return; }
+    const text = await f.text();
+    if (!text.trimStart().startsWith('{')) {
+      file.value = '';
+      if (!openTsheetsImport(text)) clear(status).append(h('p.err', 'That CSV isn\'t a TSheets timesheet export. In TSheets, export Timesheet details as CSV.'));
+      return;
+    }
+    try { data = JSON.parse(text); } catch { clear(status).append(h('p.err', 'That file is not valid JSON.')); return; }
     if (data?.format !== 'syzygy-hub-import' || ![data.clients, data.jobs, data.items, data.stockMoves].some(Array.isArray)) {
       clear(status).append(h('p.err', 'That is not a hub import file.')); return;
     }
@@ -151,12 +192,25 @@ function importSection(section) {
     toast('Imported records removed');
   } }, icon('trash', { size: 18 }), 'Remove imported records') : null;
 
-  return section('Import', 'Load clients, jobs, stock or stock history from an import file, such as your Airtable Job Base, inventory or inventory history. Importing the same file twice never duplicates.',
+  const ts = store.timeEntries().filter((t) => t.source === 'tsheets');
+  const tsJobs = store.jobs().filter((j) => j.source === 'tsheets');
+  const removeTs = ts.length ? h('button.btn.ghost.danger', { type: 'button', onclick: async () => {
+    if (!(await confirmSheet({ title: 'Remove TSheets time?', message: `Remove ${plural(ts.length, 'imported time entry', 'imported time entries')} and the ${plural(tsJobs.length, 'job')} the import made (unless they have hub time, stock or costs). Time you clocked in the hub stays.`, confirmLabel: 'Remove' }))) return;
+    const keep = new Set([...store.timeEntries().filter((t) => t.source !== 'tsheets').map((t) => t.jobId), ...store.stockMoves().map((m) => m.jobId), ...store.jobCosts().map((c) => c.jobId)]);
+    await store.importDocs([
+      ...ts.map((t) => ({ type: 'delete', coll: 'timeEntries', id: t.id })),
+      ...tsJobs.filter((j) => !keep.has(j.id)).map((j) => ({ type: 'delete', coll: 'jobs', id: j.id })),
+    ]);
+    toast('TSheets time removed');
+  } }, icon('trash', { size: 18 }), 'Remove TSheets time') : null;
+
+  return section('Import', 'Load clients, jobs, stock, stock history or TSheets time from an import file: your Airtable files (.json) or a TSheets timesheet export (.csv). Importing the same file twice never duplicates.',
     h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' } },
       file,
       h('label.btn.primary', { for: 'import-file', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, icon('upload', { size: 18 }), 'Choose import file'),
       h('span.muted', imported.jobs + imported.items + imported.history ? `From Airtable in the hub now: ${plural(imported.jobs, 'job')}, ${plural(imported.clients, 'client')}, ${plural(imported.items, 'stock item')}, ${plural(imported.history, 'past purchase or job use', 'past purchases and job uses')}.` : 'Nothing imported yet.'),
       removeBtn),
+    ts.length ? h('p.muted', { style: { margin: '10px 0 0' } }, `From TSheets: ${plural(ts.length, 'time entry', 'time entries')}, ${plural(tsJobs.length, 'job')} made by the import.`, ' ', removeTs) : null,
     status);
 }
 
@@ -164,7 +218,7 @@ function exportBackup() {
   const data = {
     format: 'syzygy-hub-backup', version: 1, exportedAt: new Date().toISOString(),
     settings: store.settings(), clients: store.clients(), jobs: store.jobs(),
-    items: store.items(), stockMoves: store.stockMoves(), purchaseOrders: store.purchaseOrders(), jobCosts: store.jobCosts(),
+    items: store.items(), stockMoves: store.stockMoves(), purchaseOrders: store.purchaseOrders(), jobCosts: store.jobCosts(), timeEntries: store.timeEntries(),
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');

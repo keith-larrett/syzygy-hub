@@ -1,0 +1,89 @@
+// Time clock maths: `npm test`.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  entryMinutes, isRunning, weekStart, addDays, summarise, splitEntry, retime, duration, stopwatch,
+  guessPhase, aboutLabel, snap, minuteOfDay, atMinute,
+} from '../app/js/lib/time.js';
+
+test('entry minutes: stored, from times, running, manual', () => {
+  assert.equal(entryMinutes({ minutes: 75 }), 75);
+  assert.equal(entryMinutes({ start: '2026-12-11T12:15:00Z', end: '2026-12-11T15:30:00Z' }), 195);
+  const start = new Date(Date.now() - 100 * 60000 - 12000).toISOString();
+  assert.equal(entryMinutes({ start, end: null, minutes: null }), 100);
+  assert.equal(isRunning({ start, end: null, minutes: null }), true);
+  assert.equal(isRunning({ start, end: start, minutes: 0 }), false);
+  assert.equal(entryMinutes({ date: '2026-01-16', minutes: 240 }), 240);
+});
+
+test('weeks start on Monday', () => {
+  assert.equal(weekStart('2026-12-13'), '2026-12-07'); // Sunday -> previous Monday
+  assert.equal(weekStart('2026-12-07'), '2026-12-07');
+  assert.equal(weekStart('2026-12-09'), '2026-12-07');
+  assert.equal(addDays('2026-12-28', 7), '2027-01-04');
+  assert.equal(addDays('2026-03-07', 1), '2026-03-08'); // across the DST change
+});
+
+test('summary splits job hours from overhead', () => {
+  const s = summarise([
+    { date: '2026-12-11', jobId: 'a', minutes: 195 },
+    { date: '2026-12-11', jobId: null, overhead: 'shallow-work', minutes: 30 },
+    { date: '2026-12-10', jobId: null, overhead: 'workshop-maintenance', minutes: 30 },
+    { date: '2026-12-10', jobId: 'b', minutes: 45 },
+  ]);
+  assert.equal(s.minutes, 300);
+  assert.equal(s.jobMinutes, 240);
+  assert.equal(s.overheadMinutes, 60);
+  assert.equal(s.byDay.get('2026-12-11'), 225);
+  assert.equal(s.byOverhead.get('shallow-work'), 30);
+  assert.equal(s.byJob.get('a'), 195);
+});
+
+test('split an entry in two', () => {
+  const t = { id: 'x', jobId: 'a', date: '2026-12-11', start: '2026-12-11T17:15:00.000Z', end: '2026-12-11T20:30:00.000Z', minutes: 195 };
+  const [a, b] = splitEntry(t, '2026-12-11T18:45:00.000Z');
+  assert.equal(a.minutes, 90);
+  assert.equal(b.minutes, 105);
+  assert.equal(a.end, b.start);
+  assert.equal(a.id, undefined);
+  assert.equal(splitEntry(t, t.start), null);
+  assert.equal(splitEntry({ minutes: 60 }, t.start), null);
+});
+
+test('retime snaps inside the day', () => {
+  const r = retime({ date: '2026-12-11' }, 7 * 60 + 30, 8 * 60);
+  assert.equal(r.minutes, 30);
+  assert.equal(minuteOfDay(r.start), 450);
+  assert.equal(minuteOfDay(atMinute('2026-12-11', 615)), 615);
+  assert.equal(snap(52), 45);
+  assert.equal(snap(53), 60);
+  assert.equal(retime({ date: '2026-12-11' }, 600, 590).minutes, 1);
+});
+
+test('formatting', () => {
+  assert.equal(duration(102), '1 h 42 m');
+  assert.equal(duration(540), '9 h 00 m');
+  assert.equal(stopwatch((1 * 3600 + 40 * 60 + 12) * 1000), '1:40:12');
+});
+
+test('phase guess from TSheets notes', () => {
+  assert.equal(guessPhase('Install project'), 11);
+  assert.equal(guessPhase('Spray clear coat'), 10);
+  assert.equal(guessPhase('Clean spray gun and line'), 10);
+  assert.equal(guessPhase('- Sand all parts and prep for finishing\n- Spray first coat primer on edgeband'), 10);
+  assert.equal(guessPhase('Bisuit/tenso joinery on cabinet parts'), 2);
+  assert.equal(guessPhase('Assemble cabinets'), 2);
+  assert.equal(guessPhase('-  Laminate doors in vacuum press'), 4);
+  assert.equal(guessPhase('Sand and tape shelves'), 3);
+  assert.equal(guessPhase('Install countertop'), 11);
+  assert.equal(guessPhase('- Assemble drawer boxes\n- Biscuit/tenso joinery stiles/rails/upper cabinet parts'), 5);
+  assert.equal(guessPhase(''), null);
+  assert.equal(guessPhase('Misc'), null);
+});
+
+test('lead and design notes name the job', () => {
+  assert.equal(aboutLabel('Nikki Vandenbord - Bedroom Built-In\n- Draw design in SketchUp'), 'Nikki Vandenbord - Bedroom Built-In');
+  assert.equal(aboutLabel('- Clint and Mary Dean - Bedroom Built-In\nDraw design'), 'Clint and Mary Dean - Bedroom Built-In');
+  assert.equal(aboutLabel('Office hours:\nEmail and admin'), null);
+  assert.equal(aboutLabel('Take truck for service'), null);
+});
