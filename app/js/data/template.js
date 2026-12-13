@@ -2,6 +2,7 @@
 // built from Keith's Todoist history. Phases are data: they live in settings and
 // are copied onto each job, so editing the template never changes existing jobs.
 // Phase 0 is overhead (not billed), so its hours never count toward the estimate.
+import { DEFAULT_OVERHEAD } from '../lib/time.js';
 
 export const STARTER_PHASES = [
   { n: 0, name: 'Lead and design', optional: false, billable: false,
@@ -73,4 +74,6 @@ export const DEFAULT_SETTINGS = {
   stalePriceDays: 90,
   jobTypes: DEFAULT_JOB_TYPES,
   phaseTemplate: STARTER_PHASES,
+  overheadCategories: DEFAULT_OVERHEAD,
+  overheadTarget: [0.3, 0.4],
 };

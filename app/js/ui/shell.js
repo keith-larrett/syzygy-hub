@@ -7,6 +7,9 @@ import { initials } from '../lib/format.js';
 import { statusLabel } from '../data/template.js';
 import { openSheet } from './sheet.js';
 import { openPullSheet, openJobCostSheet } from './stock-sheets.js';
+import { openClockSheet, openRunningSheet, openEntrySheet } from './time-sheets.js';
+import * as clock from '../data/clock.js';
+import { stopwatch } from '../lib/time.js';
 
 /** The job on screen, if any, so quick add fills it in. */
 function currentJobId() {
@@ -22,11 +25,11 @@ export const SECTIONS = [
   { id: 'clients', label: 'Clients', icon: 'clients' },
   { id: 'inventory', label: 'Inventory', icon: 'inventory' },
   { id: 'schedule', label: 'Schedule', icon: 'schedule', phase: 5 },
-  { id: 'profit', label: 'Profit', icon: 'profit', phase: 3 },
+  { id: 'profit', label: 'Profit', icon: 'profit' },
   { sep: true },
-  { id: 'time', label: 'Time', icon: 'time', phase: 3 },
+  { id: 'time', label: 'Time', icon: 'time' },
   { id: 'equipment', label: 'Equipment', icon: 'equipment', phase: 5 },
-  { id: 'reports', label: 'Reports', icon: 'reports', phase: 3 },
+  { id: 'reports', label: 'Reports', icon: 'reports' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
   { id: 'estimates', label: 'Estimates', icon: 'estimates', later: true },
 ];
@@ -58,18 +61,24 @@ export function mountShell(root) {
   els.content = h('main.content', { id: 'main', tabindex: '-1' });
   els.banner = h('div.demo-banner', { hidden: true });
 
+  els.clock = h('div.clock-slot');
+  els.clockPhone = h('div.clock-float.only-phone');
   const topbar = h('header.topbar',
     els.phoneTitle,
     searchBox(),
     h('div.spacer'),
     els.syncPhone,
+    els.clock,
     addButton(),
     h('button.btn.hide-phone', { type: 'button', onclick: askClaude }, icon('spark', { size: 18 }), 'Ask Claude'),
     h('button.icon-btn.only-phone', { type: 'button', 'aria-label': 'Ask Claude', onclick: askClaude }, icon('spark')));
 
-  root.append(h('div.app', els.nav, h('div.main', els.banner, topbar, els.content), els.tabbar));
+  root.append(h('div.app', els.nav, h('div.main', els.banner, topbar, els.content), els.clockPhone, els.tabbar));
   store.onChange(updateSync);
+  store.onChange(updateClock);
   updateSync();
+  updateClock();
+  setInterval(tick, 1000);
   return els.content;
 }
 
@@ -105,6 +114,35 @@ function updateSync() {
     if (el === els.sync) el.append(h('span.sync-label', s.label));
     el.title = s.detail || s.label;
   }
+}
+
+// ---------- Running clock (spec 6: clock pill) ----------
+let clockKey = '';
+function updateClock() {
+  const r = store.running();
+  const key = r ? `${r.id}|${r.jobId}|${r.phase}|${r.overhead}` : '';
+  if (key === clockKey && els.clock.childElementCount) { tick(); return; }
+  clockKey = key;
+  clear(els.clock); clear(els.clockPhone);
+  if (!r) {
+    els.clock.append(h('button.btn.clock-in', { type: 'button', onclick: () => openClockSheet(), title: 'Start the clock' }, icon('play', { size: 18 }), h('span.hide-phone', 'Clock in')));
+    els.clockPhone.hidden = true;
+    return;
+  }
+  const pill = (phone) => h('div.clock-pill',
+    h('button.clock-main', { type: 'button', onclick: openRunningSheet, 'aria-label': 'Running clock, open' },
+      h('span.dot', { 'aria-hidden': 'true' }),
+      h('span.clock-what', clock.targetLabel(r)),
+      r.phase != null && !phone ? h('span.clock-phase', clock.phaseLabel(r)) : null,
+      h('span.clock-time.num', { 'data-start': r.start }, stopwatch(Date.now() - Date.parse(r.start)))),
+    h('button.clock-btn', { type: 'button', 'aria-label': 'Switch job', title: 'Switch', onclick: () => openClockSheet() }, icon('switch', { size: 18 })),
+    h('button.clock-btn.stop', { type: 'button', 'aria-label': 'Stop clock', title: 'Stop', onclick: () => clock.stop() }, icon('stop', { size: 16 })));
+  els.clock.append(pill(false));
+  els.clockPhone.append(pill(true));
+  els.clockPhone.hidden = false;
+}
+function tick() {
+  for (const el of document.querySelectorAll('[data-start]')) el.textContent = stopwatch(Date.now() - Date.parse(el.dataset.start));
 }
 
 // ---------- Global search (/) ----------
@@ -160,7 +198,8 @@ function addButton() {
     h('button', { type: 'button', onclick: () => go('/jobs/new') }, icon('jobs', { size: 20 }), 'New job'),
     h('button', { type: 'button', onclick: () => go('/clients/new') }, icon('clients', { size: 20 }), 'New client'),
     h('button', { type: 'button', disabled: true }, icon('tasks', { size: 20 }), 'Task', h('span.note', 'Phase 4')),
-    h('button', { type: 'button', disabled: true }, icon('time', { size: 20 }), 'Time entry', h('span.note', 'Phase 3')),
+    h('button', { type: 'button', onclick: () => { menu.hidden = true; if (store.running()) openRunningSheet(); else openClockSheet({ jobId: currentJobId() }); } }, icon('play', { size: 20 }), 'Clock in or switch'),
+    h('button', { type: 'button', onclick: () => { menu.hidden = true; openEntrySheet({ jobId: currentJobId() }); } }, icon('time', { size: 20 }), 'Time entry'),
     h('button', { type: 'button', onclick: () => { menu.hidden = true; openPullSheet({ jobId: currentJobId() }); } }, icon('box', { size: 20 }), 'Stock pull'),
     h('button', { type: 'button', onclick: () => { menu.hidden = true; const j = currentJobId(); if (j) openJobCostSheet({ jobId: j }); else navigate('/jobs'); } }, icon('plus', { size: 20 }), 'Job cost', h('span.note', 'on a job')),
     h('button', { type: 'button', onclick: () => go('/purchasing') }, icon('download', { size: 20 }), 'Purchase'));

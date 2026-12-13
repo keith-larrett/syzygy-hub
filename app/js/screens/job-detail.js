@@ -12,6 +12,11 @@ import * as stock from '../data/stock.js';
 import { qtyText, unitInfo } from '../lib/inventory.js';
 import { jobMatcher } from '../lib/history.js';
 import { editSteps } from './job-form.js';
+import { phaseActuals } from '../lib/profit.js';
+import { entryMinutes, isRunning, hm } from '../lib/time.js';
+import { openClockSheet, openEntrySheet } from '../ui/time-sheets.js';
+import { entryMenu, catOf } from './time.js';
+import * as clock from '../data/clock.js';
 
 const tabState = { tab: 'overview' };
 
@@ -90,8 +95,23 @@ function statsCard(job, p, s) {
         p.rateSoFar != null ? h('span.muted', { style: { fontSize: '12.5px' } }, `So far ${rate(p.rateSoFar)}`) : null)));
 }
 
+/** Estimate vs actual hours for each phase, with lead and design (overhead) on phase 0. */
+export function phaseHours(job) {
+  return phaseActuals(job, [...store.entriesForJob(job.id), ...store.leadEntriesFor(job.id)]);
+}
+
+/** Two thin bars: estimate (muted) over actual (brass, red when over). */
+export function estActualBars(row, max) {
+  const w = (m) => `${Math.min(100, (m / (max || 1)) * 100)}%`;
+  const over = row.estMinutes && row.minutes > row.estMinutes;
+  return h('div.ea-bars', { 'aria-hidden': 'true' },
+    h('i.est', { style: { width: w(row.estMinutes) } }),
+    h(`i.act${over ? '.over' : ''}`, { style: { width: w(row.minutes) } }));
+}
+
 function overviewTab(host, job, client, p) {
   const phases = job.phases || [];
+  const actual = new Map(phaseHours(job).map((r) => [r.n, r.minutes]));
   const onCount = phases.filter((x) => x.on !== false).length;
   const phaseList = h('div.card.pad',
     h('div', { style: { display: 'flex', alignItems: 'baseline', marginBottom: '12px' } },
@@ -100,9 +120,12 @@ function overviewTab(host, job, client, p) {
     phases.length ? h('div', phases.map((ph) => h('div', { style: { display: 'grid', gridTemplateColumns: '28px 1fr auto', gap: '12px', alignItems: 'center', padding: '9px 0', borderTop: '1px solid var(--line)' } },
       h('span.num.muted', ph.n),
       h('span', { style: { textDecoration: ph.on === false ? 'line-through' : 'none', color: ph.on === false ? 'var(--muted)' : 'inherit' } }, ph.name),
-      h('span.num.muted', { style: { fontSize: '13px' } }, ph.on === false ? 'Switched off' : ph.billable === false ? 'Overhead' : `${ph.estMinutes ? hours(ph.estMinutes) : 0} h`))))
+      h(`span.num${ph.estMinutes && (actual.get(ph.n) || 0) > ph.estMinutes ? '.neg' : '.muted'}`, { style: { fontSize: '13px' } },
+        ph.on === false && !actual.get(ph.n) ? 'Switched off'
+          : ph.billable === false ? `${actual.get(ph.n) ? `${hours(actual.get(ph.n))} h · ` : ''}overhead`
+            : `${hours(actual.get(ph.n) || 0)} / ${ph.estMinutes ? hours(ph.estMinutes) : 0} h`))))
       : h('p.muted', 'No phases. Imported jobs keep their totals only; add phases from Edit if you want them.'),
-    h('p.muted', { style: { fontSize: '13px', margin: '12px 0 0' } }, 'Hours per phase fill in once the time clock arrives (Phase 3).'));
+    h('p.muted', { style: { fontSize: '13px', margin: '12px 0 0' } }, 'Actual / estimated hours. Lead and design is overhead, so it never counts against the quote.'));
 
   const side = h('div', { style: { display: 'grid', gap: '16px', alignContent: 'start' } });
   if (client) {
@@ -171,8 +194,57 @@ function phasesTab(host, job) {
         } }, 'Add the starter phases')));
 }
 
-function timeTab(host) {
-  host.append(h('div.card.empty', h('h2', 'Time arrives in Phase 3'), h('p', 'Clock in and out against this job and its phases, with TSheets history imported. Hours and the running profit above will then update live.')));
+const timeState = { all: false };
+function timeTab(host, job, client, p) {
+  const rows = phaseHours(job).filter((r) => r.on || r.minutes);
+  const max = Math.max(1, ...rows.map((r) => Math.max(r.estMinutes, r.minutes)));
+  const entries = [...store.entriesForJob(job.id), ...store.leadEntriesFor(job.id)]
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.start || '').localeCompare(a.start || ''));
+  const lead = store.leadEntriesFor(job.id).reduce((a, t) => a + entryMinutes(t), 0);
+  const guessed = store.entriesForJob(job.id).filter((t) => t.phaseGuessed).length;
+  const shown = timeState.all ? entries : entries.slice(0, 40);
+  const r = store.running();
+  const onThis = r && r.jobId === job.id;
+
+  const byPhase = h('div.card.pad',
+    h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '12px', marginBottom: '10px', flexWrap: 'wrap' } },
+      h('h2.section-title', { style: { flex: 1 } }, 'Hours by phase'),
+      h('span.legend', h('i.est'), 'Est', h('i.act'), 'Actual')),
+    rows.length ? h('div', rows.map((row) => h(`div.ph-row${row.estMinutes && row.minutes > row.estMinutes ? '.over' : ''}`,
+      h('span.num.muted', row.n ?? '–'),
+      h('div', h('div', row.name, row.billable ? null : h('span.muted', ' · overhead')), estActualBars(row, max)),
+      h('span.num', `${hours(row.minutes)}/${row.estMinutes ? hours(row.estMinutes) : '–'} h`,
+        row.overMinutes ? h('span.sub.neg', `+${hours(row.overMinutes)} h`) : null))))
+      : h('p.muted', 'This job has no phases. Hours still count toward profit.'),
+    guessed ? h('p.muted', { style: { fontSize: '13px', margin: '12px 0 0' } }, `${guessed} TSheets entries have a phase guessed from the note. Open one to fix it; money isn't affected.`) : null);
+
+  const table = entries.length ? h('div', { style: { overflowX: 'auto' } }, h('table.table',
+    h('thead', h('tr', h('th', 'Date'), h('th', 'Phase'), h('th', 'Note'), h('th.r', 'Hours'), h('th.r', `At ${money(store.settings().shopRateCents, { whole: true })}`), h('th', h('span.sr-only', 'Actions')))),
+    h('tbody', shown.map((t) => h('tr.link', { onclick: () => openEntrySheet({ id: t.id }), oncontextmenu: (e) => { e.preventDefault(); entryMenu(t, { x: e.clientX, y: e.clientY }); } },
+      h('td.num', { style: { whiteSpace: 'nowrap' } }, shortDate(t.date)),
+      h('td', t.jobId ? (t.phase != null ? clock.phaseLabel(t) : h('span.muted', 'No phase')) : h('span', h(`span.cat-dot.cat-${catOf(t)}`), ' Lead and design'),
+        t.phaseGuessed ? h('span.sub', 'guessed') : null),
+      h('td', h('span.clip2', t.note || '')),
+      h('td.r.num', isRunning(t) ? h('span.chip.st-warn', 'Running') : hm(entryMinutes(t))),
+      h('td.r.num', t.jobId ? money(Math.round((entryMinutes(t) / 60) * store.settings().shopRateCents)) : h('span.muted', 'overhead')),
+      h('td.r', h('button.icon-btn', { type: 'button', 'aria-label': 'Entry actions', onclick: (e) => { e.stopPropagation(); entryMenu(t, { from: e.currentTarget }); } }, icon('more'))))))))
+    : h('p.muted', { style: { margin: 0 } }, 'No time on this job yet.');
+
+  host.append(h('div', { style: { display: 'grid', gap: '20px' } },
+    h('div.card.pad', { style: { display: 'flex', gap: '24px', flexWrap: 'wrap', alignItems: 'center' } },
+      h('div.stat', h('p.eyebrow', 'Job hours'), h('div.val', `${hours(p.minutes)} h`), p.estMinutes ? h('div.note', `of ${hours(p.estMinutes)} h estimated`) : null),
+      h('div.stat', h('p.eyebrow', 'Labor value'), h('div.val', money(p.laborCents))),
+      lead ? h('div.stat', h('p.eyebrow', 'Lead and design'), h('div.val', `${hours(lead)} h`), h('div.note', 'Overhead, not billed')) : null,
+      h('div', { style: { flex: 1 } }),
+      onThis ? h('span.chip.st-warn', icon('time'), 'Clock running on this job')
+        : job.status !== 'closed' ? h('button.btn.primary.lg.clock-go', { type: 'button', onclick: () => openClockSheet({ jobId: job.id }) }, icon('play', { size: 20 }), r ? 'Switch clock here' : 'Start clock') : null,
+      h('button.btn', { type: 'button', onclick: () => openEntrySheet({ jobId: job.id }) }, icon('plus', { size: 18 }), 'Add time'),
+      h('a.btn', { href: `#/profit/${job.id}` }, icon('profit', { size: 18 }), 'Profit detail')),
+    byPhase,
+    h('div.card.pad', { style: { display: 'grid', gap: '12px' } },
+      h('div', { style: { display: 'flex', alignItems: 'baseline' } }, h('h2.section-title', { style: { flex: 1 } }, 'Entries'), h('span.muted.num', `${entries.length}`)),
+      table,
+      entries.length > shown.length ? h('button.btn', { type: 'button', onclick: () => { timeState.all = true; clear(host); timeTab(host, job, client, p); } }, `Show all ${entries.length}`) : null)));
 }
 // Materials (addendum B): "From stock" pulls at the average cost when pulled, plus "Other costs"
 // that never pass through inventory. Both count in running profit.
