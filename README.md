@@ -10,7 +10,7 @@ One private, installable web app (PWA) for running Syzygy Woodworks. It replaces
 | Phase | What | State |
 |---|---|---|
 | 1 | Foundation, clients and jobs: app shell, Firebase sign-in and offline data, Clients, Jobs, Job detail, New job from the 13-phase template, Settings, Airtable import | Done |
-| 2 | Inventory and materials costing (weighted average, landed cost, pull to job, job costs), Equipment | Next |
+| 2 | Inventory and materials costing (weighted average, landed cost, pull to job, job costs) | Done |
 | 3 | Time clock, TSheets history (Settings > Import a TSheets CSV), Profit screens, shop-rate report | **This release (0.2.0)** |
 | 4 | Tasks, Calendar with drag/resize/push-later, finishing schedules, Google Calendar two-way sync, time block starts the clock | Next |
 | 5 | Schedule (Gantt), Today, Equipment | |
