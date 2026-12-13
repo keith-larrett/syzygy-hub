@@ -1,0 +1,92 @@
+// Item purchase/use history and Airtable Job Order label matching: `npm test`.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { purchaseRows, useRows, jobCount, jobMatcher, splitLabel, words, isHistory } from '../app/js/lib/history.js';
+
+const clients = [
+  { id: 'c1', name: 'Walter Katz' },
+  { id: 'c2', name: 'Adona Corporation', contactName: 'Paul Lemanski' },
+  { id: 'c3', name: 'Dale Williams' },
+  { id: 'c4', name: 'Lisa Gardner' },
+  { id: 'c5', name: 'Adam Rote' },
+];
+const jobs = [
+  { id: 'j1', clientId: 'c1', name: 'Pantry', startDate: '2020-07-13' },
+  { id: 'j2', clientId: 'c1', name: 'Craft Room Table/Cubby Organizer', startDate: '2020-11-16' },
+  { id: 'j3', clientId: 'c2', name: 'Platforms', number: 35, startDate: '2019-08-02' },
+  { id: 'j4', clientId: 'c2', name: 'BPO Batch 1', number: 54, startDate: '2021-03-01' },
+  { id: 'j5', clientId: 'c2', name: 'BPO Batch 2', number: 54, startDate: '2021-03-01' },
+  { id: 'j6', clientId: 'c3', name: 'Laundry Cabinets', startDate: '2018-07-13' },
+  { id: 'j7', clientId: 'c4', name: 'Kitchen', startDate: '2024-01-10' },
+  { id: 'j8', clientId: 'c5', name: 'CNC Services 2019', startDate: '2019-01-01' },
+  { id: 'j9', clientId: 'c5', name: 'Stars', startDate: '2018-06-19' },
+];
+const match = jobMatcher(jobs, clients);
+
+test('splitLabel and words', () => {
+  assert.deepEqual(splitLabel('Walter Katz - Pantry'), { who: 'Walter Katz', what: 'Pantry' });
+  assert.deepEqual(splitLabel('Victoria Skripchenko › Job 01 White Oak Vanity (Etsy)'), { who: 'Victoria Skripchenko', what: 'Job 01 White Oak Vanity (Etsy)' });
+  assert.deepEqual(splitLabel('Adona - Job 050 - Batch 1'), { who: 'Adona', what: 'Job 050 Batch 1' });
+  assert.deepEqual(words('Carol & Bill Haley'), ['carol', 'bill', 'haley']);
+  assert.deepEqual(words('Corner Cabinets'), ['corner', 'cabinet']);
+});
+
+test('links a client and job name', () => {
+  assert.equal(match('Walter Katz - Pantry', '2020-10-31T12:00:00Z'), 'j1');
+  assert.equal(match('Walter Katz - Cubby Organizer'), 'j2');
+});
+
+test('links Adona jobs by number and batch', () => {
+  assert.equal(match('Adona - Job 035'), 'j3');
+  assert.equal(match('Adona - Job 054 - Batch 2'), 'j5');
+  assert.equal(match('Adona - Job 099'), null);
+});
+
+test('forgives a small spelling slip in the client name', () => {
+  assert.equal(match('Lisa Gardener - Kitchen'), 'j7');
+  assert.equal(match('Lisa Garden - Kitchen'), null);
+});
+
+test('does not link on a shared surname alone', () => {
+  // Dale Williams has "Laundry Cabinets", but this is a different Williams household.
+  assert.equal(match('Jan and Brady Williams - Corner Cabinets'), null);
+  // Same first name, different family.
+  assert.equal(match('Walter Smith - Pantry'), null);
+});
+
+test('leaves vague labels unlinked', () => {
+  assert.equal(match('Adam Rote - Order 08202019'), null);
+  assert.equal(match('Workshop - Maintenance'), null);
+  assert.equal(match(''), null);
+});
+
+test('purchaseRows mixes hub receipts and Airtable purchases, newest first', () => {
+  const rows = purchaseRows([
+    { id: 'a', kind: 'history-buy', qty: 5, at: '2023-11-12T12:00:00Z', poNumber: '51488', supplier: 'Target Coatings' },
+    { id: 'b', kind: 'receive', qty: 2, at: '2026-12-01T10:00:00Z', poNumber: 'PO-0003', supplier: 'Target Coatings', unitCostCents: 7350 },
+    { id: 'c', kind: 'pull', qty: -1, at: '2026-12-05T10:00:00Z' },
+  ]);
+  assert.deepEqual(rows.map((r) => r.id), ['b', 'a']);
+  assert.equal(rows[0].unitCostCents, 7350);
+  assert.equal(rows[1].unitCostCents, null);
+  assert.equal(rows[1].source, 'airtable');
+});
+
+test('useRows nets returns and links Airtable labels', () => {
+  const rows = useRows([
+    { id: 'p1', kind: 'pull', jobId: 'jX', qty: -5, at: '2026-12-02T10:00:00Z', unitCostCents: 4600 },
+    { id: 'r1', kind: 'return', returnOf: 'p1', jobId: 'jX', qty: 2, at: '2026-12-03T10:00:00Z' },
+    { id: 'p2', kind: 'pull', jobId: 'jY', qty: -1, at: '2026-12-04T10:00:00Z' },
+    { id: 'r2', kind: 'return', returnOf: 'p2', jobId: 'jY', qty: 1, at: '2026-12-04T11:00:00Z' },
+    { id: 'h1', kind: 'history-use', qty: -3, at: '2020-10-31T12:00:00Z', jobLabel: 'Walter Katz - Pantry', note: 'CNC parts' },
+    { id: 'h2', kind: 'history-use', qty: -1, at: '2022-01-01T12:00:00Z', jobLabel: 'Workshop - Maintenance' },
+  ], match);
+  assert.deepEqual(rows.map((r) => [r.id, r.qty, r.jobId]), [['p1', 3, 'jX'], ['h2', 1, null], ['h1', 3, 'j1']]);
+  assert.equal(rows[2].note, 'CNC parts');
+  assert.equal(jobCount(rows), 3);
+});
+
+test('history moves are recognised', () => {
+  assert.equal(isHistory({ kind: 'history-use' }), true);
+  assert.equal(isHistory({ kind: 'pull' }), false);
+});

@@ -10,6 +10,7 @@ import { confirmSheet, openSheet } from '../ui/sheet.js';
 import { openPullSheet, openJobCostSheet, stepper } from '../ui/stock-sheets.js';
 import * as stock from '../data/stock.js';
 import { qtyText, unitInfo } from '../lib/inventory.js';
+import { jobMatcher } from '../lib/history.js';
 import { editSteps } from './job-form.js';
 
 const tabState = { tab: 'overview' };
@@ -221,7 +222,40 @@ function materialsTab(host, job, client, p) {
       'Nothing pulled yet. Use Pull from stock after a CNC run or when you take finish off the shelf.'),
     section('Other costs', otherCents, null,
       costRows.length ? h('div', { style: { overflowX: 'auto' } }, h('table.table', h('thead', h('tr', h('th', 'Date'), h('th', 'Vendor and what for'), h('th.r', 'Amount'), h('th', h('span.sr-only', 'Actions')))), h('tbody', costRows))) : null,
-      'Outsourced finishing (e.g. Roberts Refinishing), one-off purchases, delivery fees and subcontractors go here.')));
+      'Outsourced finishing (e.g. Roberts Refinishing), one-off purchases, delivery fees and subcontractors go here.'),
+    airtableUseSection(job)));
+}
+
+// Airtable Job Orders that name this job: what was used, for repairs and estimating similar work.
+// A record only: Airtable's totals are already in the job's legacy figures, so it never counts in profit.
+function airtableUseSection(job) {
+  const match = jobMatcher(store.jobs(), store.clients());
+  const rows = store.stockMoves()
+    .filter((m) => m.kind === 'history-use' && match(m.jobLabel || '', m.at) === job.id)
+    .sort((a, b) => (a.at || '').localeCompare(b.at || ''));
+  if (!rows.length) return null;
+  let todayCents = 0;
+  const trs = rows.map((m) => {
+    const it = store.item(m.itemId);
+    const q = -(m.qty || 0);
+    const now = it?.avgCostCents != null ? Math.round(q * it.avgCostCents) : null;
+    if (now != null) todayCents += now;
+    return h('tr',
+      h('td.num', shortDate(m.at)),
+      h('td', it ? h('a', { href: `#/inventory/${it.id}` }, it.name) : (m.itemName || 'Deleted item'), m.note ? h('span.sub', m.note) : null),
+      h('td.r.num', `${qtyText(q)} ${m.unit || it?.unit || ''}`),
+      h('td.r.num.muted', now != null ? money(now) : '—'));
+  });
+  const labels = [...new Set(rows.map((m) => m.jobLabel))];
+  return h('div.card.pad', { style: { display: 'grid', gap: '12px' } },
+    h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '12px', flexWrap: 'wrap' } },
+      h('h2.section-title', { style: { flex: 1 } }, 'From Airtable inventory'),
+      h('span.num.muted', `≈ ${money(todayCents)} at today's prices`)),
+    h('p.muted', { style: { margin: 0, fontSize: '13.5px' } },
+      `Airtable Job Orders for “${labels.join('”, “')}”. A record of what was used, for repairs and estimating; not counted in profit above.`),
+    h('div', { style: { overflowX: 'auto' } }, h('table.table',
+      h('thead', h('tr', h('th', 'Date'), h('th', 'Item'), h('th.r', 'Qty'), h('th.r', 'At today\'s avg'))),
+      h('tbody', trs))));
 }
 
 function returnSheet(move, max) {

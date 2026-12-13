@@ -8,6 +8,7 @@ import * as stock from '../data/stock.js';
 import { CATEGORIES, UNITS, isLow, isStale, stockValueCents, suggestedOrderQty, qtyText, unitInfo } from '../lib/inventory.js';
 import { openPullSheet, openCountSheet } from '../ui/stock-sheets.js';
 import { navigate } from '../lib/router.js';
+import { purchaseRows, useRows, jobCount, jobMatcher } from '../lib/history.js';
 import { confirmSheet } from '../ui/sheet.js';
 import { draggable } from '../ui/drag.js';
 import { toast } from '../ui/toast.js';
@@ -196,31 +197,10 @@ function itemDetail(item, { compact = false } = {}) {
   const cat = CATEGORIES.find((c) => c.id === item.category)?.label || '';
   const stat = (label, value, warn) => h('div.stat', h('p.eyebrow', label), h(`div.val${warn ? '.warn-text' : ''}`, value));
 
-  const used = new Map();
-  for (const m of moves) {
-    if (!m.jobId) continue;
-    used.set(m.jobId, (used.get(m.jobId) || 0) - m.qty);
-  }
-  const usedOn = [...used.entries()].filter(([, q]) => q > 0).map(([jid, q]) => {
-    const j = store.job(jid);
-    return j ? h('a', { href: `#/jobs/${jid}` }, `${j.name} (${qtyText(q)} ${item.unit})`) : null;
-  }).filter(Boolean);
-
-  const history = moves.slice(0, compact ? 12 : 50).map((m) => {
-    const j = m.jobId ? store.job(m.jobId) : null;
-    const what = {
-      pull: `Pulled to ${j?.name || 'a job'}`,
-      return: `Returned from ${j?.name || 'a job'}`,
-      receive: `Received ${m.poNumber || ''}${m.supplier ? ` · ${m.supplier}` : ''} at ${cents(m.unitCostCents)}`,
-      count: `Count adjusted${m.note ? ` · ${m.note}` : ''}`,
-      import: 'Imported from Airtable',
-    }[m.kind] || m.kind;
-    return h('div.hist-row',
-      h('span.num.muted', shortMonth(m.at)),
-      h('span', what),
-      h(`span.num${m.qty < 0 ? '.neg' : '.pos'}`, `${m.qty > 0 ? '+' : ''}${qtyText(m.qty)}`));
-  });
-
+  const matchJob = jobMatcher(store.jobs(), store.clients());
+  const buys = purchaseRows(moves);
+  const uses = useRows(moves, matchJob);
+  const other = moves.filter((m) => m.kind === 'count' || m.kind === 'import');
   return h('div', { style: { display: 'grid', gap: '18px' } },
     h('div',
       h('p.eyebrow', [cat, item.kind].filter(Boolean).join(' · ')),
@@ -241,10 +221,70 @@ function itemDetail(item, { compact = false } = {}) {
       h('div.kv', h('span', 'Value on hand'), h('span.num', money(stockValueCents(item)))),
       isStale(item, s.stalePriceDays) ? h('p.muted', { style: { margin: '6px 0 0', fontSize: '13px' } }, icon('time', { size: 16 }), item.lastPurchaseAt ? ` No purchase in ${s.stalePriceDays} days: check the price next time you order.` : ' No purchase date yet: the average is the Airtable cost until you receive a delivery.') : null),
     item.notes ? h('p', { style: { margin: 0 } }, item.notes) : null,
-    h('div',
-      h('h3', { style: { font: '600 15px var(--font-ui)', margin: '0 0 8px' } }, 'Stock history'),
-      history.length ? h('div', history) : h('p.muted', { style: { margin: 0 } }, 'No moves yet.'),
-      usedOn.length ? h('p.muted', { style: { fontSize: '13.5px', marginTop: '12px' } }, 'Used on: ', usedOn.flatMap((a, i) => (i ? [', ', a] : [a]))) : null));
+    purchasesSection(item, buys, compact),
+    usesSection(item, uses, compact),
+    other.length ? otherMovesSection(other) : null);
+}
+
+/** Items whose history lists are showing every row (survives re-renders while you browse). */
+const showAll = new Set();
+const HIST_ROWS = 8;
+
+function histSection(key, title, summary, rows, empty, rerow) {
+  const list = h('div');
+  const draw = () => {
+    clear(list);
+    const shown = showAll.has(key) ? rows : rows.slice(0, HIST_ROWS);
+    list.append(...shown.map(rerow));
+    if (rows.length > HIST_ROWS) list.append(h('button.btn.ghost', { type: 'button', style: { marginTop: '4px' }, 'aria-expanded': String(showAll.has(key)), onclick: () => { showAll.has(key) ? showAll.delete(key) : showAll.add(key); draw(); } },
+      showAll.has(key) ? 'Show fewer' : `Show all ${rows.length}`));
+  };
+  if (rows.length) draw();
+  return h('section',
+    h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' } },
+      h('h3', { style: { font: '600 15px var(--font-ui)', margin: 0, flex: 1 } }, title),
+      summary ? h('span.muted.num', { style: { fontSize: '13px' } }, summary) : null),
+    rows.length ? list : h('p.muted', { style: { margin: '4px 0 0', fontSize: '14px' } }, empty));
+}
+
+function purchasesSection(item, rows, compact) {
+  const total = rows.reduce((n, r) => n + r.qty, 0);
+  const priced = rows.some((r) => r.unitCostCents == null);
+  const anyCost = rows.some((r) => r.unitCostCents != null);
+  return h('div',
+    histSection(`buy:${item.id}`, 'Purchases', rows.length ? `${plural(rows.length, 'order')} · ${qtyText(total)} ${item.unit}` : '', rows,
+      'No purchases recorded yet. Receiving a purchase order adds it here.',
+      (r) => h(`div.hist-row${anyCost ? '.h4' : ''}`,
+        h('span.num.muted', shortMonth(r.at)),
+        h('span', h('span', r.poNumber ? `PO ${r.poNumber}` : (r.note || 'Purchase')), r.supplier ? h('span.muted', ` · ${r.supplier}`) : null),
+        h('span.num', `${qtyText(r.qty)} ${item.unit}`),
+        anyCost ? h('span.num.muted', { style: { minWidth: compact ? '0' : '72px', textAlign: 'right' } }, r.unitCostCents != null ? `${cents(r.unitCostCents)} ea` : '—') : null)),
+    priced ? h('p.muted', { style: { fontSize: '12.5px', margin: '6px 0 0' } }, 'Airtable kept only each item\'s current price, so its older purchases show no cost.') : null);
+}
+
+function usesSection(item, rows, compact) {
+  const total = rows.reduce((n, r) => n + r.qty, 0);
+  return histSection(`use:${item.id}`, 'Used on jobs', rows.length ? `${plural(jobCount(rows), 'job')} · ${qtyText(total)} ${item.unit}` : '', rows,
+    'Not used on a job yet. Pull to job adds it here.',
+    (r) => {
+      const j = r.jobId ? store.job(r.jobId) : null;
+      const c = j ? store.client(j.clientId) : null;
+      const label = r.source === 'airtable' ? r.jobLabel || 'No job named' : [c?.name, j?.name].filter(Boolean).join(' · ') || 'Deleted job';
+      return h('div.hist-row',
+        h('span.num.muted', shortMonth(r.at)),
+        h('span', j ? h('a', { href: `#/jobs/${j.id}` }, label) : h('span', label),
+          r.note ? h('span.muted', { style: { display: 'block', fontSize: '13px' } }, r.note) : null),
+        h('span.num', `${qtyText(r.qty)} ${item.unit}`));
+    });
+}
+
+function otherMovesSection(moves) {
+  return h('details.hist-more',
+    h('summary', `Counts and adjustments (${moves.length})`),
+    moves.map((m) => h('div.hist-row',
+      h('span.num.muted', shortMonth(m.at)),
+      h('span', m.kind === 'import' ? 'Imported from Airtable' : `Count adjusted${m.note ? ` · ${m.note}` : ''}`),
+      h(`span.num${m.qty < 0 ? '.neg' : '.pos'}`, `${m.qty > 0 ? '+' : ''}${qtyText(m.qty)}`))));
 }
 
 // ---------- New / edit item ----------
