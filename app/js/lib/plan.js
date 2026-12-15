@@ -353,8 +353,30 @@ export function blockToEvent(b, { timeZone } = {}) {
 }
 
 /**
+ * A sensible category for an event made outside the hub, from its title (Keith's routine blocks:
+ * "Read", "Row", "Stretch/Mindfulness", "App Development", "Lunch"). Null when nothing fits.
+ */
+const CAT_WORDS = [
+  ['read', /\b(read|reading|stretch|mindful\w*|meditat\w*|journal\w*|career capital|learn\w*)\b/i],
+  ['exer', /\b(row|rowing|run|running|walk|gym|workout|exercise|bike|cycling|swim|yoga|lift\w*)\b/i],
+  ['app', /\b(app|apps|software|coding|code|hub|claude)\b/i],
+  ['design', /\b(design|estimate\w*|sketchup|ecabinets|quote|drawing\w*|rendering\w*|site meeting|measure)\b/i],
+  ['cnc', /\b(cnc|shopbot|aspire|vcarve)\b/i],
+  ['turn', /\b(turning|woodturning|lathe|bowl\w*)\b/i],
+  ['shop', /\b(shop|workshop|jig\w*|maintenance|sharpen\w*)\b/i],
+  ['admin', /\b(email|e-mail|admin|invoice\w*|bookkeeping|backup|approve|plan day|planning|portfolio|marketing|website)\b/i],
+  ['pers', /\b(lunch|breakfast|dinner|get ready|shower|family|church|doctor|dentist|haircut|birthday|personal|errand\w*|investing|nap)\b/i],
+];
+export function guessCategory(title) {
+  const t = String(title || '');
+  for (const [cat, re] of CAT_WORDS) if (re.test(t)) return cat;
+  return null;
+}
+
+/**
  * A Google event as block fields (without id or sync bookkeeping). Hub fields round-trip through
- * the event's private extended properties; events made in Google get the default category.
+ * the event's private extended properties; events made in Google get a category guessed from the
+ * title (catGuess: true), or the default.
  */
 export function eventToBlock(ev, { defaultCat = 'admin' } = {}) {
   const p = ev.extendedProperties?.private || {};
@@ -363,7 +385,8 @@ export function eventToBlock(ev, { defaultCat = 'admin' } = {}) {
   const end = allDay ? null : new Date(ev.end?.dateTime || ev.start.dateTime).toISOString();
   return {
     title: ev.summary || '(no title)',
-    cat: p.cat || defaultCat,
+    cat: p.cat || guessCategory(ev.summary) || defaultCat,
+    catGuess: !p.cat,
     date: allDay ? ev.start.date : localDate(new Date(start)),
     endDate: allDay ? (ev.end?.date || addDays(ev.start.date, 1)) : null,
     allDay,
