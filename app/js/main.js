@@ -115,7 +115,19 @@ function draw({ keepScroll = false } = {}) {
   content.className = 'content';
   if (store.isDenied()) { content.append(notAllowed()); return; }
   if (!store.isLoaded()) { content.append(loading()); return; }
-  currentView.render(content);
+  try {
+    currentView.render(content);
+  } catch (err) {
+    // A screen that fails to draw must never leave a blank page: say so and offer a way out.
+    console.error(err);
+    clear(content);
+    content.append(h('div.card.empty',
+      h('h2', 'This screen hit a problem'),
+      h('p', `Your data is safe. ${err?.message ? `(${err.message})` : ''}`),
+      h('div', { style: { display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' } },
+        h('button.btn.primary', { type: 'button', onclick: () => { for (const k of Object.keys(localStorage)) if (/^hub-/.test(k)) localStorage.removeItem(k); location.reload(); } }, 'Reset view settings and reload'),
+        h('a.btn', { href: '#/today' }, 'Go to Today'))));
+  }
   if (keepScroll) {
     window.scrollTo(0, y);
     content.querySelectorAll('section').forEach((s, i) => { if (inner[i]) s.scrollTop = inner[i]; });
