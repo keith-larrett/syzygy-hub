@@ -11,8 +11,8 @@ One private, installable web app (PWA) for running Syzygy Woodworks. It replaces
 |---|---|---|
 | 1 | Foundation, clients and jobs: app shell, Firebase sign-in and offline data, Clients, Jobs, Job detail, New job from the 13-phase template, Settings, Airtable import | Done |
 | 2 | Inventory and materials costing (weighted average, landed cost, pull to job, job costs) | Done |
-| 3 | Time clock, TSheets history (Settings > Import a TSheets CSV), Profit screens, shop-rate report | **This release (0.2.0)** |
-| 4 | Tasks, Calendar with drag/resize/push-later, finishing schedules, Google Calendar two-way sync, time block starts the clock | Next |
+| 3 | Time clock, TSheets history (Settings > Import a TSheets CSV), Profit screens, shop-rate report | Done |
+| 4 | Tasks, Calendar with drag/resize/push-later, finishing schedules, Google Calendar two-way sync, time block starts the clock, Todoist import | **This release (0.3.0)** |
 | 5 | Schedule (Gantt), Today, Equipment | |
 
 ## Stack
@@ -66,9 +66,18 @@ Profit maths live in `app/js/lib/profit.js` with tests. Later phases add `timeEn
 
 - [docs/FIREBASE-SETUP.md](docs/FIREBASE-SETUP.md): one-time Firebase steps.
 - [docs/DEPLOY.md](docs/DEPLOY.md): release and FileZilla upload.
+- [docs/GOOGLE-CALENDAR-SETUP.md](docs/GOOGLE-CALENDAR-SETUP.md): one-time Google Calendar sync setup (Cloud Functions in `functions/`).
 
 ## Importing the Airtable Job Base
 
 The import file holds client names and addresses, so it is never committed. It is made with `scripts/airtable-to-import.mjs` from an Airtable export and loaded in **Settings → Import**. Importing twice refreshes rather than duplicates, and **Remove imported records** undoes it.
 
 Past purchases and job usage from the Airtable Wood, Finishes and Hardware bases (their Purchase Orders and Job Orders tables) come in the same way, from `scripts/airtable-history-to-import.mjs`. They show on each item (Purchases, Used on jobs) and on the job's Materials tab, but never change counts, average costs or profit. Import the inventory file before the history file.
+
+## Tasks and calendar (Phase 4)
+
+`tasks` (title, jobId/projectId, phase, priority, due, estMinutes, blockId, repeat, checklist, carriedTo) and `blocks` (date, start/end minutes or all-day, cat, jobId/projectId, phase, fixed, startClock, done, plus gId/gCal/gEtag/gSyncedAt for Google). Block maths (push later, first free slot, quick-add parsing, Google event mapping) lives in `app/js/lib/plan.js` with tests in `tests/plan.test.js`.
+
+Google Calendar sync runs in the browser (`app/js/data/gcal.js`); the Cloud Functions in `functions/` only keep the Google refresh token and hand out short-lived access tokens.
+
+Open Todoist tasks import from **Settings → Import** with a `kind: "todoist"` file (never committed). Each Todoist project is mapped to a hub job or project before import; importing again refreshes rather than duplicates.

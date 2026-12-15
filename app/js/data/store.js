@@ -5,7 +5,7 @@ import { newId } from '../lib/ids.js';
 import { jobActuals, jobProfit } from '../lib/profit.js';
 import { isRunning } from '../lib/time.js';
 
-const COLLECTIONS = ['clients', 'jobs', 'settings', 'items', 'stockMoves', 'purchaseOrders', 'jobCosts', 'timeEntries'];
+const COLLECTIONS = ['clients', 'jobs', 'settings', 'items', 'stockMoves', 'purchaseOrders', 'jobCosts', 'timeEntries', 'tasks', 'blocks'];
 
 const state = {
   backend: null,
@@ -17,6 +17,8 @@ const state = {
   purchaseOrders: new Map(),
   jobCosts: new Map(),
   timeEntries: new Map(),
+  tasks: new Map(),
+  blocks: new Map(),
   settingsDoc: {},
   loaded: new Set(),
   pending: 0,
@@ -39,6 +41,8 @@ function notify() {
 
 export function setBackend(backend) { state.backend = backend; }
 export function backendKind() { return state.backend?.kind; }
+export function idToken() { return state.backend?.idToken?.() || Promise.resolve(null); }
+export function projectId() { return state.backend?.projectId || null; }
 export function user() { return state.user; }
 
 let unsubs = [];
@@ -50,6 +54,8 @@ export function startSync(u) {
     else state[coll] = new Map(docs.map((d) => [d.id, d]));
     if (coll === 'stockMoves' || coll === 'jobCosts' || coll === 'timeEntries') byJob.delete(coll);
     if (coll === 'timeEntries') { byDate = null; aboutIdx = null; }
+    if (coll === 'blocks') blocksIdx = null;
+    if (coll === 'tasks') tasksIdx = null;
     state.loaded.add(coll);
     if (!meta.fromCache && !meta.pending && state.pending === 0) state.lastSyncedAt = new Date();
     state.error = null;
@@ -122,6 +128,46 @@ export function leadEntriesFor(jobId) {
   }
   return aboutIdx.get(jobId) || [];
 }
+
+// Tasks and time blocks (Phase 4).
+export function tasks() { return [...state.tasks.values()]; }
+export function task(id) { return state.tasks.get(id) || null; }
+export function blocks() { return [...state.blocks.values()].filter((b) => !b.deleted); }
+export function block(id) { const b = state.blocks.get(id); return b && !b.deleted ? b : null; }
+/** Every block doc, including ones deleted in the hub and waiting for Google (for the sync engine). */
+export function allBlocks() { return [...state.blocks.values()]; }
+let blocksIdx = null;
+/** Blocks on one local day (all-day events on each day they cover), earliest first. */
+export function blocksOn(date) {
+  if (!blocksIdx) {
+    blocksIdx = new Map();
+    const add = (d, b) => { if (!blocksIdx.has(d)) blocksIdx.set(d, []); blocksIdx.get(d).push(b); };
+    for (const b of state.blocks.values()) {
+      if (b.deleted || !b.date) continue;
+      if (b.allDay && b.endDate && b.endDate > b.date) {
+        for (let d = b.date, i = 0; d < b.endDate && i < 60; i++) { add(d, b); const x = new Date(`${d}T12:00:00`); x.setDate(x.getDate() + 1); d = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; }
+      } else add(b.date, b);
+    }
+    for (const l of blocksIdx.values()) l.sort((a, b) => (a.start || '').localeCompare(b.start || ''));
+  }
+  return blocksIdx.get(date) || [];
+}
+let tasksIdx = null;
+function taskIndex() {
+  if (!tasksIdx) {
+    tasksIdx = { byBlock: new Map(), byJob: new Map() };
+    for (const t of state.tasks.values()) {
+      if (t.blockId) { if (!tasksIdx.byBlock.has(t.blockId)) tasksIdx.byBlock.set(t.blockId, []); tasksIdx.byBlock.get(t.blockId).push(t); }
+      if (t.jobId) { if (!tasksIdx.byJob.has(t.jobId)) tasksIdx.byJob.set(t.jobId, []); tasksIdx.byJob.get(t.jobId).push(t); }
+    }
+    const ord = (a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.createdAt || '').localeCompare(b.createdAt || '');
+    for (const l of tasksIdx.byBlock.values()) l.sort(ord);
+    for (const l of tasksIdx.byJob.values()) l.sort(ord);
+  }
+  return tasksIdx;
+}
+export function tasksInBlock(blockId) { return taskIndex().byBlock.get(blockId) || []; }
+export function tasksForJob(jobId) { return taskIndex().byJob.get(jobId) || []; }
 
 // Moves and costs grouped by job, rebuilt only when those collections change.
 const byJob = new Map();
@@ -199,9 +245,30 @@ export function canUndo() { return undoStack.length > 0; }
 export function undo() {
   const entry = undoStack.pop();
   if (!entry) return null;
-  track(state.backend.commit(entry.inverse));
+  const now = new Date().toISOString();
+  const ops = entry.inverse.map((op) => {
+    // A block that reached Google since it was made is deleted there too: mark it, the sync removes it.
+    if (op.type === 'delete' && op.coll === 'blocks' && state.blocks.get(op.id)?.gId) {
+      return { type: 'merge', coll: 'blocks', id: op.id, data: { deleted: true, updatedAt: now } };
+    }
+    // Restored docs count as changed now, so Google gets them back.
+    if (op.type === 'set' && op.coll === 'blocks') {
+      const live = state.blocks.get(op.id);
+      const keep = live ? { gId: live.gId ?? op.data.gId ?? null, gCal: live.gCal ?? op.data.gCal ?? null, gEtag: live.gEtag ?? null, gSyncedAt: live.gSyncedAt ?? null } : {};
+      return { ...op, data: { ...op.data, ...keep, deleted: false, updatedAt: now } };
+    }
+    return op;
+  });
+  track(state.backend.commit(ops));
   return entry.label;
 }
+
+/** Writes from the Google sync: no undo entry and no new updatedAt (so they don't count as hub edits). */
+export function syncWrite(ops) {
+  if (!ops.length) return Promise.resolve();
+  return track(state.backend.commit(ops));
+}
+export function rawBlock(id) { return state.blocks.get(id) || null; }
 
 const stamp = (data, isNew) => {
   const now = new Date().toISOString();

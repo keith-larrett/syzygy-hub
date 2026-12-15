@@ -9,3 +9,6 @@ Thumbs.db
 /dist/
 .env
 .firebase/
+.env.*
+functions/.env*
+.runtimeconfig.json

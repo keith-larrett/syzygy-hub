@@ -4,7 +4,11 @@ import { icon } from '../lib/icons.js';
 
 let open = null;
 
-export function closeMenu() { open?.remove(); open = null; }
+export function closeMenu() {
+  if (!open) return;
+  open.remove(); open = null;
+  window.dispatchEvent(new Event('hub:dragend')); // let a held-back redraw happen
+}
 
 export function openMenu(x, y, items) {
   closeMenu();

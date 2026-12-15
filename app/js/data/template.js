@@ -3,6 +3,7 @@
 // are copied onto each job, so editing the template never changes existing jobs.
 // Phase 0 is overhead (not billed), so its hours never count toward the estimate.
 import { DEFAULT_OVERHEAD } from '../lib/time.js';
+import { DEFAULT_CATEGORIES, DEFAULT_PROJECTS, DEFAULT_FINISHING } from '../lib/plan.js';
 
 export const STARTER_PHASES = [
   { n: 0, name: 'Lead and design', optional: false, billable: false,
@@ -76,4 +77,10 @@ export const DEFAULT_SETTINGS = {
   phaseTemplate: STARTER_PHASES,
   overheadCategories: DEFAULT_OVERHEAD,
   overheadTarget: [0.3, 0.4],
+  // Phase 4: tasks and calendar.
+  workDays: [1, 2, 3, 4, 5],
+  categories: DEFAULT_CATEGORIES,
+  projects: DEFAULT_PROJECTS,
+  finishingTemplates: DEFAULT_FINISHING,
+  google: { calendarId: '', showCalendars: [], importAsBlocks: true },
 };

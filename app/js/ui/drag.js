@@ -19,6 +19,7 @@ export function draggable(el, { data, targets = '[data-drop]', onDrop, canDrop =
     let ghost = null;
     let over = null;
     let timer = null;
+    let last = down;
 
     const begin = () => {
       active = true;
@@ -46,10 +47,11 @@ export function draggable(el, { data, targets = '[data-drop]', onDrop, canDrop =
         begin();
       }
       e.preventDefault();
+      last = e;
       ghost.style.left = `${e.clientX - Number(ghost.dataset.dx)}px`;
       ghost.style.top = `${e.clientY - Number(ghost.dataset.dy)}px`;
       const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest(targets);
-      const target = hit && canDrop(hit, data) ? hit : null;
+      const target = hit && canDrop(hit, data, e) ? hit : null;
       if (target !== over) { over?.classList.remove('drop-over'); over = target; over?.classList.add('drop-over'); }
       autoScroll(e.clientY);
     };
@@ -58,7 +60,8 @@ export function draggable(el, { data, targets = '[data-drop]', onDrop, canDrop =
       const was = active;
       cleanup();
       if (was) { el.dataset.justDragged = '1'; setTimeout(() => delete el.dataset.justDragged, 50); }
-      if (was && target) onDrop(target, data);
+      if (was && target) onDrop(target, data, last);
+      window.dispatchEvent(new Event('hub:dragend'));
     };
     const key = (e) => { if (e.key === 'Escape') cleanup(); };
     const blockTouchScroll = (e) => { if (active) e.preventDefault(); };
@@ -88,6 +91,8 @@ export function draggable(el, { data, targets = '[data-drop]', onDrop, canDrop =
 
 function autoScroll(y) {
   const edge = 60;
-  if (y < edge) window.scrollBy(0, -12);
-  else if (y > window.innerHeight - edge) window.scrollBy(0, 12);
+  const sc = document.querySelector('.cal-scroll');
+  const by = (d) => (sc ? sc.scrollBy(0, d) : window.scrollBy(0, d));
+  if (y < edge + (sc ? sc.getBoundingClientRect().top : 0)) by(-12);
+  else if (y > window.innerHeight - edge) by(12);
 }
