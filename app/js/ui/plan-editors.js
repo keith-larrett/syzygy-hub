@@ -124,7 +124,7 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
 
   return h('div.block-form', { style: { display: 'grid', gap: '14px' } },
     head,
-    ro ? h('p.muted', { style: { margin: 0 } }, b.gCal && b.gCal !== store.settings().google?.calendarId ? 'From a calendar you show alongside yours (Gwen\'s). It can\'t be changed here.' : 'Google won\'t let the hub change this event (an invitation, or "Events made in Google" is switched off in Settings).') : null,
+    ro ? h('p.muted', { style: { margin: 0 } }, b.gCal && b.gCal !== store.settings().google?.calendarId ? 'From a calendar you show alongside yours. It can\'t be changed here. If it\'s yours (an old Todoist calendar), right-click it and choose "Move into my calendar".' : 'Google won\'t let the hub change this event (an invitation, or "Events made in Google" is switched off in Settings).') : null,
     ttl,
     !isNew && !ro && b.jobId ? h('button.btn.primary.lg.clock-go', { type: 'button', disabled: clockOn, onclick: () => { planner.startClockFor(b.id); onDone(); } }, icon('play', { size: 20 }), clockOn ? 'Clock is running on this' : 'Start clock') : null,
     h('label.field', 'Day', date),
@@ -158,6 +158,7 @@ export function blockMenu(b, at) {
     b.address ? { label: 'Directions', icon: 'pin', onClick: () => window.open(mapsUrl(b.address), '_blank', 'noopener') } : null,
     { label: 'Details', icon: 'edit', onClick: () => openBlockSheet(b) },
     { label: 'Duplicate as my block', icon: 'duplicate', onClick: () => planner.duplicateBlock(b.id, { a: blockSpan(b).a }) },
+    canMoveIn(b) ? { label: isRepeating(b) ? 'Move all repeats into my calendar' : 'Move into my calendar', icon: 'calendar', onClick: () => moveIn(b) } : null,
   ] : [
     { label: 'Duplicate', icon: 'duplicate', onClick: () => planner.duplicateBlock(b.id) },
     { label: 'Copy to tomorrow morning', icon: 'undo', onClick: () => planner.copyBlockToTomorrow(b.id) },
@@ -170,6 +171,24 @@ export function blockMenu(b, at) {
     { label: 'Delete', icon: 'trash', danger: true, onClick: () => planner.deleteBlock(b.id) },
   ];
   return at.from ? menuFrom(at.from, items) : openMenu(at.x, at.y, items);
+}
+
+// A read-only event from a calendar Keith shows (an old Todoist calendar): move it into his own.
+const canMoveIn = (b) => !!(b.gCal && b.gId && gcal.isConfigured() && b.gCal !== store.settings().google?.calendarId);
+const isRepeating = (b) => !!(b.gSeries || (b.gId || '').includes('_'));
+async function moveIn(b) {
+  const rep = isRepeating(b);
+  const ok = await confirmSheet({
+    title: rep ? `Move every "${b.title}" into your calendar?` : `Move "${b.title}" into your calendar?`,
+    message: (rep ? 'This moves the repeating event and all its repeats' : 'This moves the event')
+      + ' out of the calendar it is in now and into your hub calendar, in Google too. Then you can drag, resize and edit it here like any block; to change every repeat at once, edit it in Google Calendar. Only for your own events, not Gwen\'s.',
+    confirmLabel: 'Move it', danger: false,
+  });
+  if (!ok) return;
+  try {
+    const { series } = await gcal.moveToMyCalendar(b);
+    toast(series ? `Moved "${b.title}" and its repeats into your calendar` : `Moved "${b.title}" into your calendar`);
+  } catch (e) { toast(e.message || 'Could not move it'); }
 }
 
 function pullSeriesFinishes(b) {

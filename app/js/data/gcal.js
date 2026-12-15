@@ -217,7 +217,7 @@ async function pullCalendar(cal, { own, importAsBlocks }) {
     const fromHub = !!blockIdFromEventId(ev.id) || !!ev.extendedProperties?.private?.hubId;
     const readOnly = !own || (!fromHub && !importAsBlocks);
     const fields = eventToBlock(ev, { defaultCat: own ? 'admin' : 'pers' });
-    const data = { ...fields, gId: ev.id, gCal: cal, gEtag: ev.etag, gSyncedAt: now, updatedAt: now, readOnly, source: fromHub ? 'hub' : 'google', deleted: false };
+    const data = { ...fields, gId: ev.id, gSeries: ev.recurringEventId || null, gCal: cal, gEtag: ev.etag, gSyncedAt: now, updatedAt: now, readOnly, source: fromHub ? 'hub' : 'google', deleted: false };
     if (existing) ops.push({ type: 'merge', coll: 'blocks', id: existing.id, data });
     else ops.push({ type: 'set', coll: 'blocks', id, data: { ...data, createdAt: now, carriedTo: null, seriesId: null } });
   }
@@ -246,6 +246,29 @@ async function syncOnce() {
   const stale = store.allBlocks().filter((b) => b.gCal && !keep.has(b.gCal) && b.readOnly);
   if (stale.length) await store.syncWrite(stale.map((b) => ({ type: 'delete', coll: 'blocks', id: b.id })));
   setStatus({ kind: 'idle', lastSync: new Date(), message: '', connected: true });
+}
+
+/**
+ * Move an event from a calendar Keith only shows (e.g. an old Todoist calendar) into his hub calendar,
+ * in Google itself. A repeating event moves with all its repeats. Afterwards it syncs in as ordinary,
+ * editable hub blocks. Returns { series } (true when it was a repeating event).
+ */
+export async function moveToMyCalendar(b) {
+  const cal = cfg().calendarId;
+  if (!cal || !b.gCal || !b.gId || b.gCal === cal) throw new Error('This event is already in your calendar.');
+  const series = b.gSeries || (b.gId.includes('_') ? b.gId.split('_')[0] : null);
+  const id = series || b.gId;
+  try {
+    await api(`/calendars/${enc(b.gCal)}/events/${enc(id)}/move`, { method: 'POST', query: { destination: cal } });
+  } catch (e) {
+    if (e.status === 403 || e.status === 400) throw new Error('Google won\'t let the hub move this one (it isn\'t your event). You can copy it instead.');
+    throw e;
+  }
+  // The moved instances drop out of the shown calendar on this sync and come in as editable blocks.
+  const drop = store.allBlocks().filter((x) => x.gCal === b.gCal && (x.gId === b.gId || (series && (x.gSeries === series || (x.gId || '').startsWith(`${series}_`)))));
+  if (drop.length) await store.syncWrite(drop.map((x) => ({ type: 'delete', coll: 'blocks', id: x.id })));
+  await syncNow();
+  return { series: !!series };
 }
 
 /** Sync now (or as soon as the running sync finishes). Safe to call often. */
