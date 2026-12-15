@@ -166,7 +166,7 @@ function hash(s) { let x = 0; for (const c of String(s)) x = (x * 31 + c.charCod
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 async function pushOne(b, cal) {
-  const body = blockToEvent(b, { timeZone: tz() });
+  const body = blockToEvent(b, { timeZone: tz(), tasks: store.tasksInBlock(b.id) });
   if (b.deleted) {
     if (b.gId) {
       try { await api(`/calendars/${enc(b.gCal || cal)}/events/${enc(b.gId)}`, { method: 'DELETE' }); } catch (e) { if (![404, 410].includes(e.status)) throw e; }

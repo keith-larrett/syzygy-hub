@@ -8,7 +8,7 @@ import * as planner from '../data/planner.js';
 import * as gcal from '../data/gcal.js';
 import { localDate } from '../lib/time.js';
 import {
-  blockSpan, hhmm, toHHMM, span, parseDuration, REPEATS, mapsUrl, clockLabelAmPm, nextWorkDay,
+  blockSpan, taskSlot, hhmm, toHHMM, span, parseDuration, REPEATS, mapsUrl, clockLabelAmPm, nextWorkDay,
 } from '../lib/plan.js';
 import { openSheet, confirmSheet } from './sheet.js';
 import { openMenu, menuFrom } from './menu.js';
@@ -92,6 +92,7 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
     tasks.map((t) => h('label', { style: { display: 'flex', gap: '10px', alignItems: 'center', minHeight: '36px', fontSize: '14px' } },
       h('input', { type: 'checkbox', checked: !!t.done, style: { width: '18px', height: '18px', accentColor: 'var(--brass)' }, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) }),
       h('span', { style: { flex: 1, textDecoration: t.done ? 'line-through' : 'none' } }, t.title),
+      taskSlot(t, sp) ? h('span.muted.num', { style: { fontSize: '12.5px' } }, `${toHHMM(taskSlot(t, sp).a)}–${toHHMM(taskSlot(t, sp).b)}`) : null,
       h('button.icon-btn', { type: 'button', 'aria-label': `Take "${t.title}" out of the block`, title: 'Take out of block', onclick: () => planner.unscheduleTask(t.id) }, icon('close', { size: 16 })))),
     h('button.linkish', { type: 'button', onclick: () => openTaskSheet({ draft: { jobId: b.jobId || null, projectId: b.projectId || null, phase: b.phase ?? null, due: b.date, blockId: b.id } }) }, '+ Add a task to this block'));
 
@@ -260,7 +261,8 @@ export function taskForm(t, { onClose } = {}) {
   const sched = blk
     ? h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
       h('a.chip.sched-chip', { href: `#/calendar?d=${blk.date}&b=${blk.id}` }, icon('calendar'), `${dayLabel(blk.date)} ${clockLabelAmPm(blockSpan(blk).a)}`),
-      h('button.linkish', { type: 'button', onclick: () => planner.unscheduleTask(id) }, 'Unschedule'))
+      h('button.linkish', { type: 'button', onclick: () => planner.unscheduleTask(id) }, 'Unschedule'),
+      blk.allDay ? null : slotFields(t, blk))
     : h('button.btn.primary', { type: 'button', onclick: () => openScheduleSheet(t) }, icon('calendar', { size: 18 }), 'Schedule into a block');
 
   const carried = t.carriedTo ? h('span.chip.st-warn', icon('undo'), `Carried over to ${dayLabel(t.carriedTo)}`)
@@ -337,6 +339,26 @@ export function openScheduleSheet(t) {
       h('button.btn.primary', { type: 'button', onclick: () => { const a = hhmm(start.value); if (a == null) return; planner.scheduleTask(t.id, date.value, a); close(); } }, 'New block'),
     ],
   });
+}
+
+// Start and end of a task inside its block (Keith splits a morning block into timed tasks).
+function slotFields(t, blk) {
+  const sp = blockSpan(blk);
+  const cur = taskSlot(t, sp);
+  const a = h('input.input.num', { type: 'time', step: 300, value: cur ? toHHMM(cur.a) : '', 'aria-label': 'Starts' });
+  const b = h('input.input.num', { type: 'time', step: 300, value: cur ? toHHMM(cur.b) : '', 'aria-label': 'Ends' });
+  const msg = h('span.muted', { style: { fontSize: '12.5px' } });
+  const apply = () => {
+    const x = hhmm(a.value); const y = hhmm(b.value);
+    if (x == null && y == null) { if (cur) planner.clearTaskSlot(t.id); return; }
+    if (x == null || y == null || y <= x) { msg.textContent = 'End must be after start.'; return; }
+    if (x < sp.a || y > sp.b) { msg.textContent = `Keep it inside the block (${toHHMM(sp.a)}–${toHHMM(sp.b)}).`; return; }
+    msg.textContent = '';
+    planner.setTaskSlot(t.id, x, y);
+  };
+  a.addEventListener('change', apply); b.addEventListener('change', apply);
+  return h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', width: '100%' } },
+    h('span', { style: { fontSize: '13px' } }, 'Time in block'), a, h('span', '–'), b, msg);
 }
 
 export function taskMenu(t, at) {

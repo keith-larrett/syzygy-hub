@@ -331,12 +331,55 @@ export function blockIdFromEventId(eventId) {
   return /^[0-9A-Za-z_-]+$/.test(s) ? s : null;
 }
 
-/** A hub block as a Google Calendar event body. */
-export function blockToEvent(b, { timeZone } = {}) {
+// ---------- Timed tasks inside a block ----------
+// A task in a block may have a slot {a, b}: minutes from the block's start, so it moves with the block.
+
+/** Where a task sits inside its block, as minutes of the day, clamped to the block. Null if untimed. */
+export function taskSlot(t, sp) {
+  if (!t?.slot || t.slot.a == null || t.slot.b == null) return null;
+  const len = sp.b - sp.a;
+  const a = Math.max(0, Math.min(t.slot.a, len));
+  const b = Math.max(a, Math.min(t.slot.b, len));
+  return b > a ? { a: sp.a + a, b: sp.a + b } : null;
+}
+
+/**
+ * A slot for a task added to a block: at `atMin` (a minute of the day) when it was dropped there,
+ * otherwise straight after the last timed task. Its length is the estimate (or an hour), cut at the
+ * block's end. Null when there's no room left.
+ */
+export function placeSlot(sp, tasks, { atMin = null, len = 60, step = 15 } = {}) {
+  const blockLen = sp.b - sp.a;
+  let a;
+  if (atMin != null) a = Math.round((atMin - sp.a) / step) * step;
+  else {
+    a = tasks.reduce((m, t) => (t.slot && t.slot.b != null ? Math.max(m, t.slot.b) : m), 0);
+    if (a >= blockLen) return null;
+  }
+  a = Math.max(0, Math.min(a, blockLen - step));
+  return { a, b: Math.min(blockLen, a + Math.max(step, len)) };
+}
+
+const TASKS_HEAD = '— Tasks in this block —';
+
+/** The block's tasks as lines for the Google event description. */
+export function tasksText(b, tasks) {
+  if (!tasks?.length) return '';
+  const sp = blockSpan(b);
+  const lines = tasks.map((t) => {
+    const s = taskSlot(t, sp);
+    return `${t.done ? '☑' : '☐'} ${s ? `${clockLabel(s.a)}–${clockLabel(s.b)} ` : ''}${t.title}`;
+  });
+  return `${TASKS_HEAD}\n${lines.join('\n')}`;
+}
+
+/** A hub block as a Google Calendar event body (its tasks listed under the notes). */
+export function blockToEvent(b, { timeZone, tasks = [] } = {}) {
+  const list = tasksText(b, tasks);
   const ev = {
     summary: b.title || '(untitled)',
     location: b.address || '',
-    description: b.notes || '',
+    description: [b.notes || '', list].filter(Boolean).join('\n\n'),
     extendedProperties: { private: {
       hubId: b.id || '', cat: b.cat || '', jobId: b.jobId || '', phase: b.phase == null ? '' : String(b.phase),
       projectId: b.projectId || '', fixed: b.fixed ? '1' : '', startClock: b.startClock ? '1' : '', done: b.done ? '1' : '',
@@ -369,7 +412,7 @@ export function eventToBlock(ev, { defaultCat = 'admin' } = {}) {
     allDay,
     start, end,
     address: ev.location || '',
-    notes: ev.description || '',
+    notes: stripTasks(ev.description),
     jobId: p.jobId || null,
     phase: p.phase === '' || p.phase == null ? null : Number(p.phase),
     projectId: p.projectId || null,
@@ -378,6 +421,13 @@ export function eventToBlock(ev, { defaultCat = 'admin' } = {}) {
     done: p.done === '1',
     gRecurring: !!ev.recurringEventId,
   };
+}
+
+/** An event description without the task list the hub writes under it. */
+export function stripTasks(desc) {
+  const s = String(desc || '');
+  const i = s.indexOf(TASKS_HEAD);
+  return (i < 0 ? s : s.slice(0, i)).replace(/\s+$/, '');
 }
 
 /** Do the fields Google holds differ between a block and what an event says? */

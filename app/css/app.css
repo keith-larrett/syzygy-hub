@@ -620,3 +620,26 @@ code { font-family: var(--font-data); font-size: 12.5px; background: var(--surfa
   .app.rail .nav .foot .sync-label { display: none; }
 }
 .cal-layout.with-tray.with-panel .cal-grid, .cal-layout.with-tray.with-panel .cal-body { grid-template-columns: 52px repeat(var(--days), minmax(96px, 1fr)); }
+
+/* Timed tasks inside a block: block details on the left, each task at its own time on the right. */
+.cal-block.has-slots > :not(.cb-slots):not(.edge) { max-width: 40%; }
+.cal-block.has-slots .cb-title { -webkit-line-clamp: 3; }
+.cb-slots { position: absolute; top: 0; bottom: 0; left: 42%; right: 3px; }
+.cb-slot {
+  position: absolute; left: 0; right: 0; margin-top: 1px; display: flex; gap: 6px; align-items: flex-start;
+  background: var(--surface); border: 1px solid var(--c-edge); border-left-width: 3px; border-radius: 6px;
+  padding: 3px 6px; font-size: 12px; line-height: 1.2; overflow: hidden; cursor: grab; z-index: 2;
+}
+.cb-slot:hover { box-shadow: var(--elev-1, 0 1px 3px rgba(44,36,22,.12)); }
+.cb-slot:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.cb-slot.moving { box-shadow: 0 4px 12px rgba(44,36,22,.2); z-index: 5; cursor: grabbing; }
+.cb-slot.done .cbs-title { text-decoration: line-through; color: var(--muted); }
+.cb-slot.thin { align-items: center; padding-top: 0; padding-bottom: 0; }
+.cbs-check { display: flex; flex: none; padding-top: 1px; cursor: pointer; }
+.cbs-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--brass); }
+.cbs-body { min-width: 0; flex: 1; }
+.cbs-title { font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.cb-slot.thin .cbs-title { -webkit-line-clamp: 1; }
+.cbs-time { font-size: 10.5px; color: var(--secondary); margin-top: 1px; }
+.cb-slot .sedge { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
+.cb-slot .sedge:hover { background: var(--c-edge); opacity: .25; }

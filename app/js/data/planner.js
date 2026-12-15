@@ -6,7 +6,7 @@ import * as clock from './clock.js';
 import { newId } from '../lib/ids.js';
 import { localDate, addDays } from '../lib/time.js';
 import {
-  blockSpan, isoAt, nextWorkDay, firstFreeSlot, hhmm, nextRepeat, pushLater, clockLabelAmPm, scheduleSteps, DAY,
+  blockSpan, isoAt, nextWorkDay, placeSlot, clockLabel, firstFreeSlot, hhmm, nextRepeat, pushLater, clockLabelAmPm, scheduleSteps, DAY,
 } from '../lib/plan.js';
 
 const s = () => store.settings();
@@ -57,7 +57,13 @@ export function quickAddTargets() {
 // ---------- Tasks ----------
 export function createTask(data, label) {
   const t = { title: '', jobId: null, projectId: null, phase: null, estMinutes: null, due: null, priority: 4, repeat: '', notes: '', checklist: [], blockId: null, done: false, doneAt: null, carriedTo: null, carriedFrom: null, order: Date.now(), source: 'hub', ...data };
-  return store.create('tasks', t, label || `Task added: ${t.title}`);
+  const blk = t.blockId && store.block(t.blockId);
+  if (blk && !blk.allDay && t.slot === undefined) {
+    t.slot = placeSlot(blockSpan(blk), store.tasksInBlock(blk.id), { len: t.estMinutes || 60, step: s().snapMinutes || 15 });
+    t.order = store.tasksInBlock(blk.id).length;
+  }
+  const [id] = store.batch([{ type: 'create', coll: 'tasks', data: t }, ...touch(blk && blk.id)], label || `Task added: ${t.title}`);
+  return id;
 }
 export function updateTask(id, patch, label) {
   const t = store.task(id);
@@ -77,6 +83,7 @@ export function setTaskDone(id, done = true) {
     ops[0].data.nextId = nextId;
     repeated = true;
   }
+  ops.push(...touch(t.blockId));
   store.batch(ops, done ? `Done: ${t.title}${repeated ? ' (next one added)' : ''}` : `Not done: ${t.title}`);
 }
 export function deleteTask(id) {
@@ -102,15 +109,41 @@ export function copyTaskToTomorrow(id) {
   ], `Copied "${t.title}" to ${dayWord(date)}`);
   return ids[0];
 }
-/** Put a task into an existing block. */
-export function addTaskToBlock(taskId, blockId) {
+// Touching the block makes it sync again, so its Google event lists the tasks as they are now.
+const touch = (blockId) => (blockId && store.block(blockId) && !store.block(blockId).readOnly ? [{ type: 'merge', coll: 'blocks', id: blockId, data: {} }] : []);
+
+/**
+ * Put a task into an existing block. It gets its own time inside the block: where it was dropped
+ * (atMin, a minute of the day), or straight after the block's last timed task.
+ */
+export function addTaskToBlock(taskId, blockId, { atMin = null } = {}) {
   const t = store.task(taskId); const b = store.block(blockId);
   if (!t || !b) return;
-  store.update('tasks', taskId, { blockId, due: b.date, ...(b.jobId && !t.jobId && !t.projectId ? { jobId: b.jobId, phase: b.phase ?? null } : {}) }, `"${t.title}" added to ${b.title}`);
+  const others = store.tasksInBlock(blockId).filter((x) => x.id !== taskId);
+  const slot = b.allDay ? null : placeSlot(blockSpan(b), others, { atMin, len: t.estMinutes || 60, step: s().snapMinutes || 15 });
+  store.batch([
+    { type: 'merge', coll: 'tasks', id: taskId, data: { blockId, due: b.date, slot, order: others.length, ...(b.jobId && !t.jobId && !t.projectId ? { jobId: b.jobId, phase: b.phase ?? null } : {}) } },
+    ...touch(t.blockId !== blockId ? t.blockId : null), ...touch(blockId),
+  ], `"${t.title}" added to ${b.title}${slot ? ` at ${clockLabel(blockSpan(b).a + slot.a)}` : ''}`);
+}
+/** Set a task's time inside its block (minutes of the day). */
+export function setTaskSlot(taskId, a, b) {
+  const t = store.task(taskId); const blk = t && store.block(t.blockId);
+  if (!blk) return;
+  const sp = blockSpan(blk);
+  const lo = Math.max(sp.a, Math.min(a, sp.b - 5)); const hi = Math.max(lo + 5, Math.min(b, sp.b));
+  store.batch([{ type: 'merge', coll: 'tasks', id: taskId, data: { slot: { a: lo - sp.a, b: hi - sp.a }, estMinutes: hi - lo } }, ...touch(blk.id)],
+    `"${t.title}" now ${clockLabel(lo)}–${clockLabel(hi)}`);
+}
+/** Clear a task's time: it stays in the block as a plain checklist item. */
+export function clearTaskSlot(taskId) {
+  const t = store.task(taskId);
+  if (!t) return;
+  store.batch([{ type: 'merge', coll: 'tasks', id: taskId, data: { slot: null } }, ...touch(t.blockId)], `"${t.title}" has no set time`);
 }
 export function unscheduleTask(taskId) {
   const t = store.task(taskId);
-  store.update('tasks', taskId, { blockId: null }, `Unscheduled "${t.title}"`);
+  store.batch([{ type: 'merge', coll: 'tasks', id: taskId, data: { blockId: null, slot: null } }, ...touch(t.blockId)], `Unscheduled "${t.title}"`);
 }
 /** Drop a task on empty time: it becomes a block of its own (spec 7, Move). */
 export function scheduleTask(taskId, date, startMin) {
