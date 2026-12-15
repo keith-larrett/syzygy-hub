@@ -13,6 +13,7 @@ import { openTsheetsImport } from './tsheets-import.js';
 import { slug } from '../lib/tsheets.js';
 import { calendarSection, googleSection, projectsSection, finishingSection } from './settings-plan.js';
 import { isTodoistFile, openTodoistImport } from './todoist-import.js';
+import { isGanttBackup, openGanttSheet } from './gantt-import.js';
 
 export function renderSettings(root) {
   const s = store.settings();
@@ -44,6 +45,12 @@ export function renderSettings(root) {
     if (d > 0 && d !== s.stalePriceDays) store.saveSettings({ stalePriceDays: d }, 'Stale price days changed');
   });
 
+  // ---- Today and Schedule ----
+  const weekIn = h('input.input.num', { inputmode: 'decimal', value: String(s.weekTargetHours ?? 38), style: { maxWidth: '120px' } });
+  weekIn.addEventListener('change', () => { const v = parseFloat(weekIn.value); if (v > 0 && v !== s.weekTargetHours) store.saveSettings({ weekTargetHours: v }, 'Week target changed'); });
+  const dayIn = h('input.input.num', { inputmode: 'decimal', value: String(s.scheduleHoursPerDay ?? 6), style: { maxWidth: '120px' } });
+  dayIn.addEventListener('change', () => { const v = parseFloat(dayIn.value); if (v > 0 && v <= 24 && v !== s.scheduleHoursPerDay) store.saveSettings({ scheduleHoursPerDay: v }, 'Schedule hours a day changed'); });
+
   // ---- Job types ----
   const typesInput = h('textarea.input', { rows: 8 }, s.jobTypes.join('\n'));
   typesInput.addEventListener('change', () => {
@@ -74,6 +81,8 @@ export function renderSettings(root) {
     calendarSection(section, s),
     projectsSection(section, s),
     finishingSection(section, s),
+    section('Today and Schedule', 'Today shows your week so far against the target. The Schedule sizes a job from its estimate at this many shop hours a working day.',
+      h('div', { style: { display: 'flex', gap: '20px', flexWrap: 'wrap' } }, h('label.field', 'Week target (hours)', weekIn), h('label.field', 'Shop hours a day on jobs', dayIn))),
     section('Inventory', 'A price is stale when an item hasn\'t been bought for this many days, so you know to check it before quoting.',
       h('label.field', 'Stale price after (days)', staleInput)),
     section('Job types', 'One per line. Used on the New job form.', typesInput),
@@ -138,12 +147,13 @@ function importSection(section) {
     if (!f) return;
     let data;
     const text = await f.text();
-    if (!text.trimStart().startsWith('{')) {
+    if (!/^[[{]/.test(text.trimStart())) {
       file.value = '';
       if (!openTsheetsImport(text)) clear(status).append(h('p.err', 'That CSV isn\'t a TSheets timesheet export. In TSheets, export Timesheet details as CSV.'));
       return;
     }
     try { data = JSON.parse(text); } catch { clear(status).append(h('p.err', 'That file is not valid JSON.')); return; }
+    if (isGanttBackup(data)) { file.value = ''; openGanttSheet(data); return; }
     if (isTodoistFile(data)) { file.value = ''; openTodoistImport(data); return; }
     if (data?.format !== 'syzygy-hub-import' || ![data.clients, data.jobs, data.items, data.stockMoves].some(Array.isArray)) {
       clear(status).append(h('p.err', 'That is not a hub import file.')); return;
@@ -211,7 +221,7 @@ function importSection(section) {
     toast('TSheets time removed');
   } }, icon('trash', { size: 18 }), 'Remove TSheets time') : null;
 
-  return section('Import', 'Load clients, jobs, stock, stock history, TSheets time or Todoist tasks from an import file: your Airtable and Todoist files (.json) or a TSheets timesheet export (.csv). Importing the same file twice never duplicates.',
+  return section('Import', 'Load clients, jobs, stock, stock history, TSheets time, Todoist tasks or old Gantt projects from an import file: your Airtable and Todoist files (.json), an old Gantt Backup (.json) or a TSheets timesheet export (.csv). Importing the same file twice never duplicates.',
     h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' } },
       file,
       h('label.btn.primary', { for: 'import-file', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, icon('upload', { size: 18 }), 'Choose import file'),
@@ -226,7 +236,7 @@ function exportBackup() {
     format: 'syzygy-hub-backup', version: 1, exportedAt: new Date().toISOString(),
     settings: store.settings(), clients: store.clients(), jobs: store.jobs(),
     items: store.items(), stockMoves: store.stockMoves(), purchaseOrders: store.purchaseOrders(), jobCosts: store.jobCosts(), timeEntries: store.timeEntries(),
-    tasks: store.tasks(), blocks: store.blocks(),
+    tasks: store.tasks(), blocks: store.blocks(), equipment: store.equipment(),
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');

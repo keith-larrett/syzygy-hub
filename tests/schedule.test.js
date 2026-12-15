@@ -1,0 +1,119 @@
+// Gantt schedule maths: `npm test`.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  workdaysBetween, addWorkdays, workdayDelta, endFor, onOrAfterWorkday, jobSpan, spreadPhases, shiftJob, setJobDates,
+  setPhaseDates, cascade, makesLoop, barState, jobState, resolveOldGantt, daysFromEstimate, followerStart, joinPhases,
+} from '../app/js/lib/schedule.js';
+
+// 2026-12-14 is a Monday.
+const job = (id, extra = {}) => ({ id, status: 'in-progress', phases: [
+  { n: 0, name: 'Lead and design', on: true, billable: false, estMinutes: 600 },
+  { n: 1, name: 'Preliminaries', on: true, estMinutes: 360 },
+  { n: 2, name: 'Cabinet boxes', on: true, estMinutes: 1440 },
+  { n: 3, name: 'Shelves', on: false, estMinutes: 0 },
+  { n: 10, name: 'Finishing', on: true, estMinutes: 720 },
+], ...extra });
+
+test('working days', () => {
+  assert.equal(workdaysBetween('2026-12-14', '2026-12-18'), 5);
+  assert.equal(workdaysBetween('2026-12-14', '2026-12-21'), 6);
+  assert.equal(workdaysBetween('2026-12-19', '2026-12-20'), 0);
+  assert.equal(addWorkdays('2026-12-18', 1), '2026-12-21');
+  assert.equal(addWorkdays('2026-12-21', -1), '2026-12-18');
+  assert.equal(workdayDelta('2026-12-18', '2026-12-22'), 2);
+  assert.equal(workdayDelta('2026-12-22', '2026-12-18'), -2);
+  assert.equal(endFor('2026-12-19', 3), '2026-12-23'); // a Saturday start rolls to Monday
+  assert.equal(onOrAfterWorkday('2026-12-20'), '2026-12-21');
+  assert.equal(workdaysBetween('2026-12-14', '2026-12-19', [1, 2, 3, 4, 5, 6]), 6);
+});
+
+test('spread phases by estimate, skipping lead and design and switched-off phases', () => {
+  const ph = spreadPhases(job('a'), '2026-12-14', '2026-12-25'); // 10 working days, 42 h est: 6 / 24 / 12
+  const by = Object.fromEntries(ph.map((p) => [p.n, p]));
+  assert.equal(by[0].start, undefined);
+  assert.equal(by[3].start, undefined);
+  assert.deepEqual([by[1].start, by[1].end], ['2026-12-14', '2026-12-14']);
+  assert.deepEqual([by[2].start, by[2].end], ['2026-12-15', '2026-12-22']);
+  assert.deepEqual([by[10].start, by[10].end], ['2026-12-23', '2026-12-25']);
+  // No estimates: equal shares; more phases than days still gives each one a day.
+  const none = job('b'); none.phases.forEach((p) => { p.estMinutes = 0; });
+  const two = spreadPhases(none, '2026-12-14', '2026-12-15');
+  assert.ok(two.filter((p) => p.start).every((p) => p.start >= '2026-12-14' && p.end <= '2026-12-15' && p.start <= p.end));
+  assert.deepEqual(jobSpan({ ...none, phases: two }), { start: '2026-12-14', end: '2026-12-15' });
+});
+
+test('job span, estimate days, shift and set dates', () => {
+  const j = job('a', { plan: { start: '2026-12-14', end: '2026-12-18' } });
+  assert.deepEqual(jobSpan(j), { start: '2026-12-14', end: '2026-12-18' });
+  assert.equal(jobSpan(job('x')), null);
+  assert.equal(daysFromEstimate(j, 6), 7); // 42 billable hours at 6 a day
+  const sh = shiftJob(j, 2);
+  assert.deepEqual([sh.plan.start, sh.plan.end], ['2026-12-16', '2026-12-22']);
+  const split = { ...j, phases: spreadPhases(j, '2026-12-14', '2026-12-18') };
+  const sh2 = shiftJob(split, 5);
+  assert.deepEqual([sh2.plan.start, sh2.plan.end], ['2026-12-21', '2026-12-25']);
+  assert.equal(sh2.phases.find((p) => p.n === 1).start, '2026-12-21');
+  const set = setJobDates(split, '2027-01-04', '2027-01-15');
+  assert.deepEqual([set.plan.start, set.plan.end], ['2027-01-04', '2027-01-15']);
+  assert.equal(set.phases.find((p) => p.n === 10).end, '2027-01-15');
+  const joined = joinPhases(split);
+  assert.equal(joined.phases.some((p) => p.start), false);
+  assert.deepEqual([joined.plan.start, joined.plan.end], ['2026-12-14', '2026-12-18']);
+});
+
+test('phase move, stretch and push later', () => {
+  const j = job('a'); j.phases = spreadPhases(j, '2026-12-14', '2026-12-25');
+  // Stretch boxes by 2 days without push: finishing stays, the job span stays.
+  let r = setPhaseDates(j, 2, '2026-12-15', '2026-12-24');
+  assert.equal(r.phases.find((p) => p.n === 10).start, '2026-12-23');
+  assert.equal(r.plan.end, '2026-12-25');
+  // With push: finishing moves 2 working days later, over the weekend.
+  r = setPhaseDates(j, 2, '2026-12-15', '2026-12-24', { push: true });
+  assert.deepEqual([r.phases.find((p) => p.n === 10).start, r.phases.find((p) => p.n === 10).end], ['2026-12-25', '2026-12-29']);
+  assert.equal(r.phases.find((p) => p.n === 1).start, '2026-12-14');
+  assert.equal(r.plan.end, '2026-12-29');
+});
+
+test('dependent jobs follow, down a chain, keeping their length', () => {
+  const a = job('a', { plan: { start: '2026-12-14', end: '2026-12-18' } });
+  const b = job('b', { plan: { start: '2026-12-21', end: '2026-12-23', after: 'a', afterType: 'finish' } });
+  const c = job('c', { plan: { start: '2026-12-24', end: '2026-12-24', after: 'b', afterType: 'finish' } });
+  const d = job('d', { plan: { start: '2026-12-14', end: '2026-12-15', after: 'a', afterType: 'start' } });
+  const done = job('e', { status: 'closed', plan: { start: '2026-12-21', end: '2026-12-22', after: 'a' } });
+  const all = [a, b, c, d, done];
+  const out = cascade(all, new Map([['a', shiftJob(a, 3)]]));
+  assert.deepEqual([out.get('a').plan.start, out.get('a').plan.end], ['2026-12-17', '2026-12-23']);
+  assert.deepEqual([out.get('b').plan.start, out.get('b').plan.end], ['2026-12-24', '2026-12-28']);
+  assert.deepEqual([out.get('c').plan.start, out.get('c').plan.end], ['2026-12-29', '2026-12-29']);
+  assert.deepEqual([out.get('d').plan.start, out.get('d').plan.end], ['2026-12-17', '2026-12-18']);
+  assert.equal(out.has('e'), false);
+  assert.equal(makesLoop(all, 'a', 'c'), true);
+  assert.equal(makesLoop(all, 'c', 'd'), false);
+  assert.equal(followerStart({ start: '2026-12-14', end: '2026-12-18' }), '2026-12-21');
+});
+
+test('bar and row states', () => {
+  const t = '2026-12-16';
+  assert.equal(barState(job('a', { status: 'closed', plan: { start: '2026-12-01', end: '2026-12-05' } }), null, t), 'complete');
+  assert.equal(barState(job('a', { status: 'on-hold' }), null, t), 'hold');
+  assert.equal(barState(job('a'), null, t), 'new');
+  assert.equal(barState(job('a', { plan: { start: '2026-12-14', end: '2026-12-18' } }), null, t), 'progress');
+  assert.equal(barState(job('a', { status: 'quoted', plan: { start: '2026-12-21', end: '2026-12-28' } }), null, t), 'notstarted');
+  assert.equal(barState(job('a'), { start: '2026-12-01', end: '2026-12-10' }, t), 'complete');
+  assert.equal(barState(job('a'), { start: '2026-12-17', end: '2026-12-18', done: true }, t), 'complete');
+  assert.equal(jobState(job('a', { status: 'quoted', plan: { start: '2027-01-04', end: '2027-01-08' } }), t), 'notstarted');
+  assert.equal(jobState(job('a', { status: 'quoted' }), t), 'new');
+});
+
+test('old Gantt app projects resolve like the old app drew them', () => {
+  const old = [
+    { id: 1, start: '2026-10-08', end: '2026-10-27', status: 'Not Started', dependsOn: null },
+    { id: 2, start: '2026-10-08', end: '2026-10-09', status: 'Not Started', dependsOn: 1, dependsOnType: 'finish' }, // stale dates
+    { id: 3, start: '2026-01-01', end: '2026-01-02', status: 'Not Started', dependsOn: 2, dependsOnType: 'finish' },
+  ];
+  const r = resolveOldGantt(old);
+  assert.deepEqual([r[0].start, r[0].end], ['2026-10-08', '2026-10-27']);
+  assert.deepEqual([r[1].start, r[1].end], ['2026-10-28', '2026-10-29']);
+  assert.deepEqual([r[2].start, r[2].end], ['2026-10-30', '2026-11-02']); // 2 working days, over a weekend
+});
