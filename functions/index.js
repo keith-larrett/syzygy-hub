@@ -10,18 +10,27 @@
 //   firebase functions:secrets:set GOOGLE_CLIENT_SECRET
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { defineSecret, defineString } = require('firebase-functions/params');
-const { initializeApp } = require('firebase-admin/app');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 
-initializeApp();
-const db = getFirestore();
+// firebase-admin is loaded on first use, not at load time: the deploy tool loads this file to see
+// what to deploy and gives up after 10 seconds, and loading Firestore can take longer than that on
+// Windows.
+let admin;
+function fs() {
+  if (!admin) {
+    const { initializeApp } = require('firebase-admin/app');
+    const firestore = require('firebase-admin/firestore');
+    initializeApp();
+    admin = { db: firestore.getFirestore(), FieldValue: firestore.FieldValue };
+  }
+  return admin;
+}
 
 const OWNER_EMAIL = defineString('OWNER_EMAIL', { description: 'The Google address you sign in to the hub with' });
 const GOOGLE_CLIENT_ID = defineString('GOOGLE_CLIENT_ID', { description: 'OAuth client ID: Google Cloud console > Google Auth Platform > Clients > Web client (auto created by Google Service)' });
 const GOOGLE_CLIENT_SECRET = defineSecret('GOOGLE_CLIENT_SECRET');
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
-const ref = () => db.doc('private/google');
+const ref = () => fs().db.doc('private/google');
 const opts = { secrets: [GOOGLE_CLIENT_SECRET], cors: true, region: 'us-central1', maxInstances: 2 };
 
 function owner(req) {
@@ -66,7 +75,7 @@ exports.googleConnect = onCall(opts, async (req) => {
   if (!refreshToken) throw new HttpsError('failed-precondition', 'Google did not give a refresh token. Remove the hub at myaccount.google.com/permissions and connect again.');
   let email = null;
   if (t.id_token) { try { email = JSON.parse(Buffer.from(t.id_token.split('.')[1], 'base64url').toString()).email || null; } catch { /* ignore */ } }
-  await ref().set({ refreshToken, scope: t.scope || '', email: email || req.auth.token.email, connectedAt: FieldValue.serverTimestamp() });
+  await ref().set({ refreshToken, scope: t.scope || '', email: email || req.auth.token.email, connectedAt: fs().FieldValue.serverTimestamp() });
   return { accessToken: t.access_token, expiresIn: t.expires_in, email: email || req.auth.token.email };
 });
 
