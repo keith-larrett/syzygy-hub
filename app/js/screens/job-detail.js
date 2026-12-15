@@ -17,6 +17,10 @@ import { entryMinutes, isRunning, hm } from '../lib/time.js';
 import { openClockSheet, openEntrySheet } from '../ui/time-sheets.js';
 import { entryMenu, catOf } from './time.js';
 import * as clock from '../data/clock.js';
+import * as planner from '../data/planner.js';
+import { jobTasksPanel } from './tasks.js';
+import { openTaskSheet, openFinishingSheet } from '../ui/plan-editors.js';
+import { toast } from '../ui/toast.js';
 
 const tabState = { tab: 'overview' };
 
@@ -73,13 +77,13 @@ export function renderJobDetail(root, { id }) {
     h('div', { id: 'job-tab' }));
 
   function tabsBar() {
-    const tabs = [['overview', 'Overview'], ['phases', 'Phases'], ['time', 'Time'], ['materials', 'Materials'], ['notes', 'Notes']];
+    const tabs = [['overview', 'Overview'], ['tasks', 'Tasks'], ['phases', 'Phases'], ['time', 'Time'], ['materials', 'Materials'], ['notes', 'Notes']];
     return h('div.tabs', { role: 'tablist' }, tabs.map(([tid, label]) =>
       h('button', { type: 'button', role: 'tab', 'aria-selected': String(tabState.tab === tid), onclick: () => { tabState.tab = tid; clear(root); renderJobDetail(root, { id }); } }, label)));
   }
 
   const host = root.querySelector('#job-tab');
-  ({ overview: overviewTab, phases: phasesTab, time: timeTab, materials: materialsTab, notes: notesTab })[tabState.tab](host, job, client, p);
+  ({ overview: overviewTab, tasks: tasksTab, phases: phasesTab, time: timeTab, materials: materialsTab, notes: notesTab })[tabState.tab](host, job, client, p);
 }
 
 function statsCard(job, p, s) {
@@ -343,6 +347,19 @@ function returnSheet(move, max) {
       h('button.btn.primary', { type: 'button', onclick: () => { if (q > 0) stock.returnToStock(move, q); close(); } }, 'Return'),
     ],
   });
+}
+
+function tasksTab(host, job) {
+  const hasTemplate = (job.phases || []).some((p) => p.on !== false && p.steps?.length);
+  host.append(h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '16px' } },
+    h('button.btn.primary', { type: 'button', onclick: () => openTaskSheet({ draft: { jobId: job.id } }) }, icon('plus', { size: 18 }), 'Add task'),
+    hasTemplate ? h('button.btn', { type: 'button', title: 'One task for each step of the phases switched on. Steps that already have a task are skipped.', onclick: () => {
+      const n = planner.addStarterTasks(job.id);
+      if (!n) toast('Every phase step already has a task');
+    } }, icon('tasks', { size: 18 }), 'Add starter tasks from phases') : null,
+    h('button.btn', { type: 'button', onclick: () => openFinishingSheet(job.id) }, icon('calendar', { size: 18 }), 'Add finishing schedule'),
+    h('a.btn.ghost', { href: '#/tasks' }, 'All tasks')),
+  jobTasksPanel(job));
 }
 
 function notesTab(host, job) {

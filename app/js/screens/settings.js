@@ -11,6 +11,8 @@ import { APP_VERSION } from '../version.js';
 import { isHistory } from '../lib/history.js';
 import { openTsheetsImport } from './tsheets-import.js';
 import { slug } from '../lib/tsheets.js';
+import { calendarSection, googleSection, projectsSection, finishingSection } from './settings-plan.js';
+import { isTodoistFile, openTodoistImport } from './todoist-import.js';
 
 export function renderSettings(root) {
   const s = store.settings();
@@ -68,6 +70,10 @@ export function renderSettings(root) {
         h('p.muted', { style: { margin: '0 0 10px' } }, `Good at ${money(s.shopRateCents)}/h and above. Close from ${money(Math.round(s.shopRateCents * (1 - s.amberBand)))}/h.`)),
       moneyErr),
     overheadSection(section, s),
+    googleSection(section, s),
+    calendarSection(section, s),
+    projectsSection(section, s),
+    finishingSection(section, s),
     section('Inventory', 'A price is stale when an item hasn\'t been bought for this many days, so you know to check it before quoting.',
       h('label.field', 'Stale price after (days)', staleInput)),
     section('Job types', 'One per line. Used on the New job form.', typesInput),
@@ -138,6 +144,7 @@ function importSection(section) {
       return;
     }
     try { data = JSON.parse(text); } catch { clear(status).append(h('p.err', 'That file is not valid JSON.')); return; }
+    if (isTodoistFile(data)) { file.value = ''; openTodoistImport(data); return; }
     if (data?.format !== 'syzygy-hub-import' || ![data.clients, data.jobs, data.items, data.stockMoves].some(Array.isArray)) {
       clear(status).append(h('p.err', 'That is not a hub import file.')); return;
     }
@@ -204,7 +211,7 @@ function importSection(section) {
     toast('TSheets time removed');
   } }, icon('trash', { size: 18 }), 'Remove TSheets time') : null;
 
-  return section('Import', 'Load clients, jobs, stock, stock history or TSheets time from an import file: your Airtable files (.json) or a TSheets timesheet export (.csv). Importing the same file twice never duplicates.',
+  return section('Import', 'Load clients, jobs, stock, stock history, TSheets time or Todoist tasks from an import file: your Airtable and Todoist files (.json) or a TSheets timesheet export (.csv). Importing the same file twice never duplicates.',
     h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' } },
       file,
       h('label.btn.primary', { for: 'import-file', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, icon('upload', { size: 18 }), 'Choose import file'),
@@ -219,6 +226,7 @@ function exportBackup() {
     format: 'syzygy-hub-backup', version: 1, exportedAt: new Date().toISOString(),
     settings: store.settings(), clients: store.clients(), jobs: store.jobs(),
     items: store.items(), stockMoves: store.stockMoves(), purchaseOrders: store.purchaseOrders(), jobCosts: store.jobCosts(), timeEntries: store.timeEntries(),
+    tasks: store.tasks(), blocks: store.blocks(),
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');

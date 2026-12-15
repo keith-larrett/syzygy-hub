@@ -39,6 +39,9 @@ export function createFirestoreBackend(config) {
       }
     },
     signOut() { return fbSignOut(auth); },
+    /** Firebase ID token, for calling the hub's Cloud Functions (Google Calendar). */
+    idToken() { return auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve(null); },
+    projectId: config.projectId,
 
     // ---- Data ----
     subscribe(coll, cb, onError) {

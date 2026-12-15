@@ -17,6 +17,10 @@ import { renderPlaceholder, renderMore } from './screens/placeholder.js';
 import { renderTime } from './screens/time.js';
 import { renderProfit, renderJobProfit } from './screens/profit.js';
 import { renderReports } from './screens/reports.js';
+import { renderCalendar } from './screens/calendar.js';
+import { renderTasks } from './screens/tasks.js';
+import * as gcal from './data/gcal.js';
+import { startBlockWatch } from './ui/block-watch.js';
 
 const appRoot = document.getElementById('app');
 let content = null;
@@ -59,6 +63,9 @@ function mountApp(demo) {
   defineRoutes();
   store.onChange(onDataChange);
   startRouter();
+  gcal.startAutoSync();
+  gcal.onStatus(() => { if (currentView?.section === 'calendar' || currentView?.section === 'settings') onDataChange(); });
+  startBlockWatch();
 }
 
 function defineRoutes() {
@@ -82,12 +89,14 @@ function defineRoutes() {
   route('/profit/:id', ({ id }) => view('profit', store.job(id)?.name || 'Profit', (r) => renderJobProfit(r, { id })));
   route('/reports', () => view('reports', 'Shop rate', renderReports));
   route('/settings', () => view('settings', 'Settings', renderSettings));
+  route('/calendar', () => view('calendar', 'Calendar', renderCalendar));
+  route('/tasks', () => view('tasks', 'Tasks', renderTasks));
   route('/more', () => view('more', 'More', renderMore));
   for (const s of SECTIONS) {
-    if (s.sep || ['jobs', 'clients', 'settings', 'inventory', 'time', 'profit', 'reports'].includes(s.id)) continue;
+    if (s.sep || ['jobs', 'clients', 'settings', 'inventory', 'time', 'profit', 'reports', 'calendar', 'tasks'].includes(s.id)) continue;
     route(`/${s.id}`, () => view(s.id, s.label, (r) => renderPlaceholder(r, s.id)));
   }
-  fallback(() => navigate('/jobs', { replace: true }));
+  fallback(() => navigate('/calendar', { replace: true }));
 }
 
 function draw({ keepScroll = false } = {}) {
@@ -114,8 +123,10 @@ function onDataChange() {
   const a = document.activeElement;
   if (a && content?.contains(a) && a.matches('input, textarea, select')) { dirty = true; return; }
   if (document.querySelector('dialog[open]')) { dirty = true; return; }
+  if (document.body.classList.contains('dragging') || document.querySelector('.ctx-menu')) { dirty = true; return; }
   draw({ keepScroll: true });
 }
+window.addEventListener('hub:dragend', () => setTimeout(() => { if (dirty && !document.body.classList.contains('dragging')) draw({ keepScroll: true }); }, 0));
 document.addEventListener('focusout', () => setTimeout(() => {
   const a = document.activeElement;
   if (dirty && !(a && content?.contains(a) && a.matches('input, textarea, select')) && !document.querySelector('dialog[open]')) draw({ keepScroll: true });

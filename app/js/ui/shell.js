@@ -9,7 +9,10 @@ import { openSheet } from './sheet.js';
 import { openPullSheet, openJobCostSheet } from './stock-sheets.js';
 import { openClockSheet, openRunningSheet, openEntrySheet } from './time-sheets.js';
 import * as clock from '../data/clock.js';
-import { stopwatch } from '../lib/time.js';
+import { stopwatch, localDate } from '../lib/time.js';
+import * as gcal from '../data/gcal.js';
+import { openTaskSheet, openBlockSheet } from './plan-editors.js';
+import { dayStartMin } from '../data/planner.js';
 
 /** The job on screen, if any, so quick add fills it in. */
 function currentJobId() {
@@ -19,8 +22,8 @@ function currentJobId() {
 
 export const SECTIONS = [
   { id: 'today', label: 'Today', icon: 'today', phase: 5 },
-  { id: 'calendar', label: 'Calendar', icon: 'calendar', phase: 4 },
-  { id: 'tasks', label: 'Tasks', icon: 'tasks', phase: 4 },
+  { id: 'calendar', label: 'Calendar', icon: 'calendar' },
+  { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'jobs', label: 'Jobs', icon: 'jobs' },
   { id: 'clients', label: 'Clients', icon: 'clients' },
   { id: 'inventory', label: 'Inventory', icon: 'inventory' },
@@ -43,8 +46,12 @@ export function mountShell(root) {
     : h('a.item', { href: `#/${s.id}`, 'data-section': s.id, title: s.label },
         icon(s.icon), h('span.label', s.label), s.later ? h('span.later', 'Later') : null));
 
-  els.sync = h('button.sync', { type: 'button', onclick: () => { if (store.syncState().kind === 'error') location.reload(); } });
-  els.syncPhone = h('button.sync.only-phone', { type: 'button', 'aria-label': 'Sync status' });
+  const syncClick = () => {
+    if (store.syncState().kind === 'error') location.reload();
+    else if (['error', 'needs-setup'].includes(gcal.getStatus().kind)) { if (gcal.getStatus().connected === false) navigate('/settings'); else gcal.syncNow(); }
+  };
+  els.sync = h('button.sync', { type: 'button', onclick: syncClick });
+  els.syncPhone = h('button.sync.only-phone', { type: 'button', 'aria-label': 'Sync status', onclick: syncClick });
   els.nav = h('nav.nav', { 'aria-label': 'Main' },
     h('a.brand', { href: '#/today', 'aria-label': 'Syzygy Woodworks Hub, Today' },
       h('img', { src: 'img/logo-mark.svg', alt: '', width: 42, height: 42 }),
@@ -75,6 +82,7 @@ export function mountShell(root) {
 
   root.append(h('div.app', els.nav, h('div.main', els.banner, topbar, els.content), els.clockPhone, els.tabbar));
   store.onChange(updateSync);
+  gcal.onStatus(updateSync);
   store.onChange(updateClock);
   updateSync();
   updateClock();
@@ -94,6 +102,8 @@ export function setDemoBanner(on, onReset) {
 }
 
 export function setActive(sectionId, title) {
+  // The calendar wants the width: the sidebar folds to the icon rail there (screen 09).
+  els.nav.parentElement?.classList.toggle('rail', sectionId === 'calendar');
   const phoneSection = PHONE_TABS.includes(sectionId) ? sectionId : 'more';
   for (const a of els.nav.querySelectorAll('a.item')) {
     if (a.dataset.section === sectionId) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -106,7 +116,10 @@ export function setActive(sectionId, title) {
 }
 
 function updateSync() {
-  const s = store.syncState();
+  let s = store.syncState();
+  const g = gcal.getStatus();
+  // Spec 8: the fourth state, "Google Calendar sync error · Retry", when the hub itself is fine.
+  if (s.kind === 'synced' && gcal.isConfigured() && g.kind === 'error') s = { kind: 'error', label: 'Google Calendar sync error · Retry', detail: g.message };
   const ic = { synced: 'cloudOk', syncing: 'sync', offline: 'cloudOff', error: 'warn' }[s.kind];
   for (const el of [els.sync, els.syncPhone]) {
     el.className = `sync ${s.kind}${el === els.syncPhone ? ' only-phone' : ''}`;
@@ -197,7 +210,8 @@ function addButton() {
   const menu = h('div.menu.card', { hidden: true },
     h('button', { type: 'button', onclick: () => go('/jobs/new') }, icon('jobs', { size: 20 }), 'New job'),
     h('button', { type: 'button', onclick: () => go('/clients/new') }, icon('clients', { size: 20 }), 'New client'),
-    h('button', { type: 'button', disabled: true }, icon('tasks', { size: 20 }), 'Task', h('span.note', 'Phase 4')),
+    h('button', { type: 'button', onclick: () => { menu.hidden = true; openTaskSheet({ draft: { jobId: currentJobId() } }); } }, icon('tasks', { size: 20 }), 'Task'),
+    h('button', { type: 'button', onclick: () => { menu.hidden = true; const now = new Date(); const m = Math.max(dayStartMin(), Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15); const jobId = currentJobId(); openBlockSheet({ date: localDate(), a: m, b: m + 60, cat: 'job', jobId }); } }, icon('calendar', { size: 20 }), 'Block'),
     h('button', { type: 'button', onclick: () => { menu.hidden = true; if (store.running()) openRunningSheet(); else openClockSheet({ jobId: currentJobId() }); } }, icon('play', { size: 20 }), 'Clock in or switch'),
     h('button', { type: 'button', onclick: () => { menu.hidden = true; openEntrySheet({ jobId: currentJobId() }); } }, icon('time', { size: 20 }), 'Time entry'),
     h('button', { type: 'button', onclick: () => { menu.hidden = true; openPullSheet({ jobId: currentJobId() }); } }, icon('box', { size: 20 }), 'Stock pull'),

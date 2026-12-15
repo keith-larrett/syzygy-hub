@@ -1,6 +1,6 @@
 // Service worker: the hub opens and works with no signal.
 // `npm run release` rewrites VERSION and PRECACHE. A new VERSION makes a new cache and deletes old ones.
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const CACHE = `syzygy-hub-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -24,6 +24,8 @@ const PRECACHE = [
   "./js/data/backend-demo.js",
   "./js/data/backend-firestore.js",
   "./js/data/clock.js",
+  "./js/data/gcal.js",
+  "./js/data/planner.js",
   "./js/data/seed-demo.js",
   "./js/data/stock.js",
   "./js/data/store.js",
@@ -34,11 +36,13 @@ const PRECACHE = [
   "./js/lib/icons.js",
   "./js/lib/ids.js",
   "./js/lib/inventory.js",
+  "./js/lib/plan.js",
   "./js/lib/profit.js",
   "./js/lib/router.js",
   "./js/lib/time.js",
   "./js/lib/tsheets.js",
   "./js/main.js",
+  "./js/screens/calendar.js",
   "./js/screens/clients.js",
   "./js/screens/inventory.js",
   "./js/screens/job-detail.js",
@@ -48,12 +52,17 @@ const PRECACHE = [
   "./js/screens/profit.js",
   "./js/screens/purchasing.js",
   "./js/screens/reports.js",
+  "./js/screens/settings-plan.js",
   "./js/screens/settings.js",
+  "./js/screens/tasks.js",
   "./js/screens/time.js",
+  "./js/screens/todoist-import.js",
   "./js/screens/tsheets-import.js",
   "./js/ui/bits.js",
+  "./js/ui/block-watch.js",
   "./js/ui/drag.js",
   "./js/ui/menu.js",
+  "./js/ui/plan-editors.js",
   "./js/ui/sheet.js",
   "./js/ui/shell.js",
   "./js/ui/stock-sheets.js",

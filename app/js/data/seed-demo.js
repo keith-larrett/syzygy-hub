@@ -113,7 +113,48 @@ export function demoSeed() {
   }
   te(4, '15:30', '16:30', null, null, 'shallow-work', 'Design and estimate', { aboutJobId: 'pantry' });
 
+  // Tasks and blocks for this week (Phase 4), as on screens 09 and 17.
+  const dayOf = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const monday = (() => { const d = new Date(); return -((d.getDay() + 6) % 7); })();
+  const atMin = (n, min) => { const d = new Date(`${dayOf(n)}T00:00:00`); d.setMinutes(min); return d.toISOString(); };
+  const blk = (n, a, b, title, extra = {}) => ({ title, cat: 'job', date: dayOf(n), start: atMin(n, a), end: atMin(n, b), allDay: false, jobId: null, phase: null, projectId: null, address: '', notes: '', fixed: false, startClock: false, done: false, carriedTo: null, seriesId: null, seriesStep: null, source: 'hub', readOnly: false, deleted: false, createdAt: now, updatedAt: now, ...extra });
+  const m = monday;
+  const blocks = {
+    b1: blk(m, 450, 480, 'Plan day, approve time', { cat: 'admin' }),
+    b2: blk(m, 480, 660, 'Araujo Mudroom: cut parts on CNC', { jobId: 'mudroom', phase: 2 }),
+    b3: blk(m, 660, 810, 'Adona – Job 101', { jobId: 'job101', phase: 2, startClock: true }),
+    b4: blk(m, 810, 840, 'Lunch', { cat: 'pers' }),
+    b5: blk(m, 840, 1020, 'Vandenbord: ceiling tray install', { jobId: 'tg', phase: 11, address: '48 Bird of Paradise Dr, Palm Coast, FL' }),
+    b6: blk(m + 1, 480, 720, 'Vandenbord Bedroom Built-In: face frames', { jobId: 'bedroom', phase: 4 }),
+    b7: blk(m + 1, 780, 960, 'Fireplace drawings, rev B', { cat: 'design' }),
+    b8: blk(m + 2, 450, 480, 'Admin and email', { cat: 'admin' }),
+    b9: blk(m + 2, 510, 600, 'Site visit · Amandio Araujo', { cat: 'design', fixed: true, address: '22 Belle Terre Pkwy, Palm Coast, FL' }),
+    b10: blk(m + 2, 630, 780, 'Araujo Fireplace: install mantel', { jobId: 'fireplace', phase: 11, address: '22 Belle Terre Pkwy, Palm Coast, FL' }),
+    b11: blk(m + 2, 900, 960, 'Gwen – dentist', { cat: 'pers', readOnly: true, source: 'google', gCal: 'gwen@example.com' }),
+    b12: blk(m + 3, 480, 720, 'Adona – Job 101: doors', { jobId: 'job101', phase: 4 }),
+    b13: blk(m + 3, 780, 900, 'Hub: Google sync errors', { cat: 'app', projectId: 'software' }),
+    b14: blk(m + 4, 480, 690, 'Vandenbord Nightstands: glue-up', { jobId: 'nightstands', phase: 2 }),
+    b15: blk(m + 4, 780, 960, 'Shop: outfeed table', { cat: 'shop', projectId: 'workshop' }),
+  };
+  const tk = (title, extra = {}) => ({ title, jobId: null, projectId: null, phase: null, estMinutes: null, due: null, priority: 4, repeat: '', notes: '', checklist: [], blockId: null, done: false, doneAt: null, carriedTo: null, carriedFrom: null, order: 0, source: 'hub', createdAt: now, updatedAt: now, ...extra });
+  const tasks = {
+    t1: tk('Call Certainly Wood re: oak veneer', { estMinutes: 10, priority: 3 }),
+    t2: tk('Photo of Fireplace for portfolio', { estMinutes: 15, due: dayOf(m + 4) }),
+    t3: tk('Sand fireplace doors to 220', { jobId: 'fireplace', phase: 10, estMinutes: 45, due: dayOf(-1), priority: 1, notes: 'Two doors still show 150 scratches on the rails. Check under raking light.', checklist: [{ text: 'Doors 1 and 2', done: true }, { text: 'Doors 3 and 4', done: false }, { text: 'Blow off, tack cloth', done: false }] }),
+    t4: tk('Fill nail holes, mantel', { jobId: 'fireplace', phase: 10, estMinutes: 20, due: dayOf(0), priority: 2 }),
+    t5: tk('Edge-band uppers', { jobId: 'mudroom', phase: 2, estMinutes: 40, due: dayOf(0), priority: 2, blockId: 'b3', order: 1 }),
+    t6: tk('Drill hinge cups', { jobId: 'mudroom', phase: 4, estMinutes: 30, due: dayOf(0), priority: 2, blockId: 'b3', order: 2 }),
+    t7: tk('Order bench seat cushion', { jobId: 'mudroom', phase: 1, estMinutes: 10, due: dayOf(3), priority: 3 }),
+    t8: tk('Order Hafele hinges, 110°', { jobId: 'bedroom', phase: 1, estMinutes: 10, due: dayOf(-2), priority: 1 }),
+    t9: tk('Send drawings rev B to Nikki', { jobId: 'bedroom', phase: 0, estMinutes: 20, due: dayOf(-1), priority: 2 }),
+    t10: tk('Cut door rails and stiles', { jobId: 'job101', phase: 4, estMinutes: 90 }),
+    t11: tk('Empty shop vac and clean filters', { projectId: 'workshop', estMinutes: 15, due: dayOf(0), repeat: 'monthly', priority: 1 }),
+    t12: tk('Revisit cutting dovetails on the CNC', { projectId: 'cnc' }),
+  };
+
   return {
+    tasks,
+    blocks,
     timeEntries,
     clients,
     jobs,
