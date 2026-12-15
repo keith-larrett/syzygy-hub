@@ -4,6 +4,7 @@ import { newId } from '../lib/ids.js';
 import { localDate } from '../lib/time.js';
 import { STARTER_EQUIPMENT, nextDue } from '../lib/equipment.js';
 import { money } from '../lib/format.js';
+import { putFile, preparePhoto, newFileId } from './files.js';
 
 export const list = () => store.equipment().filter((e) => !e.archived).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name));
 
@@ -76,4 +77,54 @@ export function taskFor(eqId, taskId) {
   if (!t) return null;
   const due = nextDue(t, e).date || localDate();
   return store.create('tasks', { title: `${e.name}: ${t.name}`, jobId: null, projectId: 'workshop', phase: null, estMinutes: 30, due: due < localDate() ? localDate() : due, priority: 3, repeat: '', notes: '', checklist: [], blockId: null, done: false, doneAt: null, carriedTo: null, carriedFrom: null, order: Date.now(), source: 'equipment', equipmentId: eqId, maintenanceId: taskId }, `Task added: ${e.name}: ${t.name}`);
+}
+
+// ---------- Photos and receipts (file storage) ----------
+// The record keeps { id, path, thumb, w, h, name } per photo and { id, path, name, type, size } per
+// receipt. Removing one from the record can be undone; the stored file stays until "Remove
+// imported equipment" or until the machine is deleted for good.
+export async function addPhotos(eqId, fileList) {
+  const e = store.equipmentItem(eqId);
+  const added = [];
+  for (const f of fileList) {
+    const { blob, thumb, w, h } = await preparePhoto(f);
+    const id = newFileId();
+    const path = `equipment/${eqId}/photo-${id}.jpg`;
+    await putFile(path, blob, 'image/jpeg');
+    added.push({ id, path, thumb, w, h, name: f.name || 'Photo' });
+  }
+  const now = store.equipmentItem(eqId) || e;
+  const photos = [...(now.photos || []), ...added];
+  save(eqId, { photos, photo: photos[0]?.thumb || now.photo || null }, `${added.length === 1 ? 'Photo' : `${added.length} photos`} added to ${e.name}`);
+}
+export function removePhoto(eqId, photoId) {
+  const e = store.equipmentItem(eqId);
+  const photos = (e.photos || []).filter((p) => p.id !== photoId);
+  save(eqId, { photos, photo: photos[0]?.thumb || null }, `Photo removed from ${e.name}`);
+}
+export function makeCover(eqId, photoId) {
+  const e = store.equipmentItem(eqId);
+  const p = (e.photos || []).find((x) => x.id === photoId);
+  if (!p) return;
+  const photos = [p, ...(e.photos || []).filter((x) => x.id !== photoId)];
+  save(eqId, { photos, photo: p.thumb }, `Main photo changed on ${e.name}`);
+}
+export async function addReceipts(eqId, fileList) {
+  const e = store.equipmentItem(eqId);
+  const added = [];
+  for (const f of fileList) {
+    const id = newFileId();
+    const isImg = (f.type || '').startsWith('image/');
+    let blob = f; let type = f.type || 'application/octet-stream'; let ext = (f.name.match(/\.([a-z0-9]{2,5})$/i)?.[1] || 'bin').toLowerCase();
+    if (isImg) { blob = (await preparePhoto(f, 2400)).blob; type = 'image/jpeg'; ext = 'jpg'; }
+    const path = `equipment/${eqId}/receipt-${id}.${ext}`;
+    await putFile(path, blob, type);
+    added.push({ id, path, name: f.name || 'Receipt', type, size: blob.size });
+  }
+  const now = store.equipmentItem(eqId) || e;
+  save(eqId, { receipts: [...(now.receipts || []), ...added] }, `${added.length === 1 ? 'Receipt' : `${added.length} receipts`} added to ${e.name}`);
+}
+export function removeReceipt(eqId, receiptId) {
+  const e = store.equipmentItem(eqId);
+  save(eqId, { receipts: (e.receipts || []).filter((r) => r.id !== receiptId) }, `Receipt removed from ${e.name}`);
 }

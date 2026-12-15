@@ -44,6 +44,8 @@ export function setBackend(backend) { state.backend = backend; }
 export function backendKind() { return state.backend?.kind; }
 export function idToken() { return state.backend?.idToken?.() || Promise.resolve(null); }
 export function projectId() { return state.backend?.projectId || null; }
+/** File storage (photos, receipts): { put(path, blob, type), url(path), remove(path) }. */
+export function files() { return state.backend?.files || null; }
 export function user() { return state.user; }
 
 let unsubs = [];

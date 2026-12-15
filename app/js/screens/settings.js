@@ -14,6 +14,8 @@ import { slug } from '../lib/tsheets.js';
 import { calendarSection, googleSection, projectsSection, finishingSection } from './settings-plan.js';
 import { isTodoistFile, openTodoistImport } from './todoist-import.js';
 import { isGanttBackup, openGanttSheet } from './gantt-import.js';
+import { isZip } from '../lib/zip.js';
+import { readEquipmentBundle, openEquipmentImport, removeImportedEquipment } from './equipment-import.js';
 
 export function renderSettings(root) {
   const s = store.settings();
@@ -139,13 +141,22 @@ function overheadSection(section, s) {
 
 function importSection(section) {
   const status = h('div');
-  const file = h('input', { type: 'file', accept: '.json,.csv,application/json,text/csv', class: 'sr-only', id: 'import-file' });
+  const file = h('input', { type: 'file', accept: '.json,.csv,.zip,application/json,text/csv,application/zip', class: 'sr-only', id: 'import-file' });
   const imported = { clients: store.clients().filter((c) => c.source === 'airtable').length, jobs: store.jobs().filter((j) => j.legacy?.source === 'airtable').length, items: store.items().filter((i) => i.source === 'airtable').length, history: store.stockMoves().filter(isHistory).length };
 
   file.addEventListener('change', async () => {
     const f = file.files[0];
     if (!f) return;
     let data;
+    if (await isZip(f)) {
+      file.value = '';
+      try {
+        const bundle = await readEquipmentBundle(f);
+        if (bundle) openEquipmentImport(f, bundle);
+        else clear(status).append(h('p.err', 'That zip file isn\'t a hub equipment import.'));
+      } catch (err) { clear(status).append(h('p.err', `That zip file couldn't be read: ${err.message}`)); }
+      return;
+    }
     const text = await f.text();
     if (!/^[[{]/.test(text.trimStart())) {
       file.value = '';
@@ -221,12 +232,14 @@ function importSection(section) {
     toast('TSheets time removed');
   } }, icon('trash', { size: 18 }), 'Remove TSheets time') : null;
 
-  return section('Import', 'Load clients, jobs, stock, stock history, TSheets time, Todoist tasks or old Gantt projects from an import file: your Airtable and Todoist files (.json), an old Gantt Backup (.json) or a TSheets timesheet export (.csv). Importing the same file twice never duplicates.',
+  const eqImported = store.equipment().filter((e) => e.source === 'airtable').length;
+  return section('Import', 'Load clients, jobs, stock, stock history, equipment, TSheets time, Todoist tasks or old Gantt projects from an import file: your Airtable and Todoist files (.json), the equipment file (.zip), an old Gantt Backup (.json) or a TSheets timesheet export (.csv). Importing the same file twice never duplicates.',
     h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' } },
       file,
       h('label.btn.primary', { for: 'import-file', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, icon('upload', { size: 18 }), 'Choose import file'),
       h('span.muted', imported.jobs + imported.items + imported.history ? `From Airtable in the hub now: ${plural(imported.jobs, 'job')}, ${plural(imported.clients, 'client')}, ${plural(imported.items, 'stock item')}, ${plural(imported.history, 'past purchase or job use', 'past purchases and job uses')}.` : 'Nothing imported yet.'),
       removeBtn),
+    eqImported ? h('p.muted', { style: { margin: '10px 0 0' } }, `From Airtable Workshop Contents: ${plural(eqImported, 'machine')}.`, ' ', h('button.linkish', { type: 'button', onclick: () => removeImportedEquipment() }, 'Remove imported equipment')) : null,
     ts.length ? h('p.muted', { style: { margin: '10px 0 0' } }, `From TSheets: ${plural(ts.length, 'time entry', 'time entries')}, ${plural(tsJobs.length, 'job')} made by the import.`, ' ', removeTs) : null,
     status);
 }

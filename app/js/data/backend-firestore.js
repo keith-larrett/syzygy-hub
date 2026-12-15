@@ -12,6 +12,8 @@ import {
 
 export function createFirestoreBackend(config) {
   const app = initializeApp(config);
+  let storageP = null;
+  const storage = () => (storageP ||= import('../../vendor/firebase/firebase-storage.js').then((m) => ({ ...m, bucket: m.getStorage(app) })));
   const auth = getAuth(app);
   const db = initializeFirestore(app, {
     localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
@@ -42,6 +44,20 @@ export function createFirestoreBackend(config) {
     /** Firebase ID token, for calling the hub's Cloud Functions (Google Calendar). */
     idToken() { return auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve(null); },
     projectId: config.projectId,
+
+    // ---- Files (Firebase Storage: equipment photos and receipts) ----
+    // Loaded on first use so the app starts without it.
+    files: {
+      async put(path, blob, contentType) {
+        const st = await storage();
+        await st.uploadBytes(st.ref(st.bucket, path), blob, { contentType: contentType || blob.type || 'application/octet-stream', cacheControl: 'private, max-age=31536000' });
+      },
+      async url(path) { const st = await storage(); return st.getDownloadURL(st.ref(st.bucket, path)); },
+      async remove(path) {
+        const st = await storage();
+        try { await st.deleteObject(st.ref(st.bucket, path)); } catch (err) { if (err?.code !== 'storage/object-not-found') throw err; }
+      },
+    },
 
     // ---- Data ----
     subscribe(coll, cb, onError) {

@@ -22,6 +22,7 @@ import { renderTasks } from './screens/tasks.js';
 import { renderToday } from './screens/today.js';
 import { renderSchedule } from './screens/schedule.js';
 import { renderEquipment } from './screens/equipment.js';
+import { renderInsurance } from './screens/insurance.js';
 import * as gcal from './data/gcal.js';
 import { startBlockWatch } from './ui/block-watch.js';
 
@@ -97,6 +98,7 @@ function defineRoutes() {
   route('/today', () => view('today', 'Today', renderToday));
   route('/schedule', () => view('schedule', 'Schedule', renderSchedule));
   route('/equipment', () => view('equipment', 'Equipment', (r) => renderEquipment(r, {})));
+  route('/equipment/insurance', () => view('equipment', 'Insurance list', renderInsurance));
   route('/equipment/:id', ({ id }) => view('equipment', store.equipmentItem(id)?.name || 'Equipment', (r) => renderEquipment(r, { id })));
   route('/more', () => view('more', 'More', renderMore));
   for (const s of SECTIONS) {

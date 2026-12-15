@@ -1,0 +1,18 @@
+rules_version = '2';
+// Syzygy Hub file storage (equipment photos and receipts). Only the owner's Google account can
+// read or write. Before publishing: replace OWNER_EMAIL with the Google address Keith signs in with.
+// Paste into Firebase console > Storage > Rules > Publish (or: firebase deploy --only storage).
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email == 'OWNER_EMAIL'
+        && request.auth.token.email_verified == true;
+    }
+    match /{allPaths=**} {
+      allow read, delete: if isOwner();
+      // Photos, PDFs and other receipts, up to 25 MB each.
+      allow write: if isOwner() && request.resource.size < 25 * 1024 * 1024;
+    }
+  }
+}

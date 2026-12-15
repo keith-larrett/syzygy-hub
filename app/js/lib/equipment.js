@@ -110,3 +110,74 @@ export const STARTER_EQUIPMENT = [
   { name: 'Dust collector', kind: 'Dust', schedule: [{ name: 'Empty bin and clean filter', every: 1, unit: 'months' }] },
   { name: 'Edge bander', kind: 'Edge bander', schedule: [{ name: 'Clean glue pot', every: 1, unit: 'months' }] },
 ];
+
+// ---------- Insurance list ----------
+/** The value an item is insured for: replacement value if set, else what was paid. */
+export const insuredCents = (e) => (e.replacementCents != null ? e.replacementCents : e.priceCents) ?? 0;
+
+/** Machines grouped by kind (biggest total first), with group and grand totals. Archived ones are left out. */
+export function insuranceGroups(list) {
+  const groups = new Map();
+  for (const e of list) {
+    if (e.archived) continue;
+    const k = e.kind || 'Other';
+    if (!groups.has(k)) groups.set(k, { kind: k, items: [], paidCents: 0, insuredCents: 0 });
+    const g = groups.get(k);
+    g.items.push(e);
+    g.paidCents += e.priceCents ?? 0;
+    g.insuredCents += insuredCents(e);
+  }
+  const out = [...groups.values()];
+  for (const g of out) g.items.sort((a, b) => insuredCents(b) - insuredCents(a) || a.name.localeCompare(b.name));
+  out.sort((a, b) => b.insuredCents - a.insuredCents || a.kind.localeCompare(b.kind));
+  const total = out.reduce((t, g) => ({ count: t.count + g.items.length, paidCents: t.paidCents + g.paidCents, insuredCents: t.insuredCents + g.insuredCents }), { count: 0, paidCents: 0, insuredCents: 0 });
+  const missing = {
+    price: out.flatMap((g) => g.items).filter((e) => e.priceCents == null && e.replacementCents == null).length,
+    photo: out.flatMap((g) => g.items).filter((e) => !(e.photos?.length || e.photo)).length,
+    receipt: out.flatMap((g) => g.items).filter((e) => !e.receipts?.length).length,
+    serial: out.flatMap((g) => g.items).filter((e) => !e.serial).length,
+  };
+  return { groups: out, total, missing };
+}
+
+const csvCell = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const dollars = (c) => (c == null ? '' : (c / 100).toFixed(2));
+
+/** The insurance list as CSV text (opens in Excel or Google Sheets). */
+export function insuranceCsv(list) {
+  const { groups } = insuranceGroups(list);
+  const rows = [['Kind', 'Item', 'Maker', 'Model', 'Serial number', 'Bought', 'Price paid', 'Replacement value', 'Photos', 'Receipt', 'Notes']];
+  for (const g of groups) for (const e of g.items) {
+    rows.push([g.kind, e.name, e.maker, e.model, e.serial, e.boughtAt, dollars(e.priceCents), dollars(e.replacementCents), e.photos?.length || (e.photo ? 1 : 0), e.receipts?.length ? 'Yes' : 'No', e.notes]);
+  }
+  return rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+}
+
+/** A web address that opens: adds https:// when missing. */
+export function webUrl(s) {
+  const t = (s || '').trim();
+  if (!t) return '';
+  return /^https?:\/\//i.test(t) ? t : `https://${t}`;
+}
+
+// ---------- Moving starter-list schedules onto real machines ----------
+const STARTER_WORDS = {
+  'CNC router': ['cnc'], 'Table saw': ['table saw', 'sliding table'], Jointer: ['jointer'], Planer: ['planer'],
+  'Laser engraver': ['laser'], 'Dust collector': ['dust collector'], 'Edge bander': ['edge bander', 'edgebander', 'conturo'],
+};
+/**
+ * Best guess at which real machine a starter-list machine stands for, by name words.
+ * Prefers heavy, then stationary machines, then the more expensive, when several match. Returns an id or null.
+ */
+export function matchStarter(starter, machines) {
+  const words = STARTER_WORDS[starter.name] || [starter.name.toLowerCase()];
+  const hits = machines.filter((m) => {
+    const n = `${m.name} ${m.model || ''}`.toLowerCase();
+    return words.some((w) => n.includes(w)) && !/lipping|blade|cutter|guide|fence|insert/.test(n);
+  });
+  const weight = (m) => ({ 'Heavy Machinery': 2, 'Stationary Equipment': 1 }[m.kind] || 0);
+  hits.sort((a, b) => weight(b) - weight(a) || (b.priceCents ?? 0) - (a.priceCents ?? 0));
+  return hits[0]?.id ?? null;
+}
+/** Is this machine an untouched starter-list entry (made by "Add the starter list")? */
+export const isStarter = (e) => !e.source && STARTER_EQUIPMENT.some((s) => s.name === e.name) && !e.maker && !e.model && !e.priceCents;

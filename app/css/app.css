@@ -743,7 +743,8 @@ body.dragging .gantt { cursor: grabbing; }
 /* ---------- Phase 5: Equipment (screen 26) ---------- */
 .eq-split { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; align-items: start; }
 .eq-list { display: grid; gap: 4px; }
-.eq-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.eq-list-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
+.eq-list-head > :last-child { display: flex; gap: 8px; margin-left: auto; }
 .eq-list-head h1 { font: var(--type-display-xl); }
 .eq-item { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 12px; border-radius: 10px; text-decoration: none; color: var(--ink); }
 .eq-item:hover { background: var(--surface-2); }
@@ -779,3 +780,50 @@ body.dragging .gantt { cursor: grabbing; }
 .eq-task .grow { min-width: 0; }
 .eq-task .muted.small { font-size: 12.5px; }
 .look-btns { display: inline-flex; gap: 6px; margin-left: auto; }
+
+/* ---------- Equipment photos, receipts, search (v0.5) ---------- */
+.eq-search { margin: 0 0 8px; }
+.eq-group { margin: 14px 12px 2px; }
+.eq-photo { position: relative; border: 0; padding: 0; }
+.eq-count { position: absolute; right: 8px; bottom: 8px; display: inline-flex; gap: 4px; align-items: center; background: rgba(44, 36, 22, 0.72); color: #fff; font-size: 12px; padding: 2px 8px; border-radius: 99px; }
+.eq-check { margin-left: 6px; font-size: 11.5px; padding: 1px 8px; vertical-align: middle; }
+.eq-contact { margin: 10px 0 0; font-size: 13.5px; }
+.eq-contact a { color: var(--ink); }
+.eq-files { display: grid; gap: 10px; }
+.eq-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.eq-tile { flex: none; width: 84px; height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: var(--surface-2); padding: 0; cursor: pointer; display: grid; place-items: center; color: var(--secondary); font-size: 12px; }
+.eq-tile img { width: 100%; height: 100%; object-fit: cover; }
+.eq-add { gap: 0; align-content: center; justify-items: center; }
+.eq-receipts { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; }
+.eq-receipt { display: inline-flex; align-items: center; gap: 2px; }
+.eq-receipt .linkish { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+dialog.sheet.sheet-wide { width: min(1100px, 96vw); max-width: 96vw; }
+.eq-stage { display: grid; place-items: center; background: var(--surface-2); border-radius: 10px; min-height: 300px; }
+.eq-stage img { max-width: 100%; max-height: 70vh; object-fit: contain; display: block; }
+
+/* ---------- Insurance list ---------- */
+.ins-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 18px 0; }
+.ins-summary .eyebrow { margin: 0 0 4px; }
+.ins-big { font: 500 28px/34px var(--font-data); color: var(--heading); margin: 0; }
+.ins { display: grid; gap: 18px; }
+.ins-group caption { text-align: left; padding: 12px 14px; font: var(--type-display-m); }
+.ins-cap { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.ins-group td.num, .ins-group td:nth-child(5) { white-space: nowrap; }
+.ins-group caption .num { font: 500 14px/20px var(--font-data); color: var(--secondary); align-self: center; }
+.ins-ph { width: 64px; }
+.ins-ph img { width: 56px; height: 42px; object-fit: cover; border-radius: 6px; display: block; }
+.ins.no-photos .ins-ph { display: none; }
+.ins-total { display: flex; gap: 24px; justify-content: flex-end; align-items: baseline; margin-top: 18px; flex-wrap: wrap; }
+.ins-total strong { font: 600 18px/24px var(--font-data); }
+.small { font-size: 12.5px; }
+
+@media print {
+  .nav, .tabbar, .topbar, .demo-banner, .clock-float, .toast, .no-print { display: none !important; }
+  .content { padding: 0; max-width: none; }
+  body, .app, .main { background: #fff; display: block; }
+  .card { box-shadow: none; border: 1px solid #ccc; }
+  .ins-group { break-inside: auto; }
+  .ins-group tr { break-inside: avoid; }
+  .table-wrap { overflow: visible; }
+  a { color: inherit; text-decoration: none; }
+}

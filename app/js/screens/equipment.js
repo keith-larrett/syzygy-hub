@@ -8,7 +8,8 @@ import * as eqx from '../data/equip.js';
 import { navigate } from '../lib/router.js';
 import { localDate } from '../lib/time.js';
 import { money, parseMoney, moneyInput, plural } from '../lib/format.js';
-import { UNITS, LOG_TYPES, nextDue, machineStatus, everyText, logTotals, sortedLog } from '../lib/equipment.js';
+import { UNITS, LOG_TYPES, nextDue, machineStatus, everyText, logTotals, sortedLog, webUrl } from '../lib/equipment.js';
+import { fileUrl } from '../data/files.js';
 import { openSheet, confirmSheet } from '../ui/sheet.js';
 import { openMenu, menuFrom } from '../ui/menu.js';
 import { toast } from '../ui/toast.js';
@@ -26,7 +27,10 @@ export function dueChip(due) {
   return null;
 }
 
+let query = '';
+
 export function renderEquipment(root, { id } = {}) {
+  const redraw = () => { clear(root); renderEquipment(root, { id }); };
   const list = eqx.list();
   const today = localDate();
   if (!list.length) {
@@ -43,16 +47,29 @@ export function renderEquipment(root, { id } = {}) {
   const sel = (id && store.equipmentItem(id)) || (phone() ? null : list.find((e) => ['overdue', 'due'].includes(machineStatus(e, today))) || list[0]);
   root.classList.add('wide');
 
+  const q = query.trim().toLowerCase();
+  const shown = q ? list.filter((e) => [e.name, e.kind, e.maker, e.model, e.serial].join(' ').toLowerCase().includes(q)) : list;
+  const byKind = new Map();
+  for (const e of shown) { const k = e.kind || 'Other'; if (!byKind.has(k)) byKind.set(k, []); byKind.get(k).push(e); }
+  const grouped = list.length > 12 && byKind.size > 1;
+  const row = (e) => {
+    const st = machineStatus(e, today);
+    const sub = [e.maker || e.model ? (e.maker && e.model?.toLowerCase().startsWith(e.maker.toLowerCase()) ? e.model : [e.maker, e.model].filter(Boolean).join(' ')) : e.kind, e.boughtAt ? `since ${e.boughtAt.slice(0, 4)}` : ''].filter(Boolean).join(' · ');
+    return h(`a.eq-item${sel?.id === e.id ? '.on' : ''}`, { href: `#/equipment/${e.id}`, 'aria-current': sel?.id === e.id ? 'page' : null },
+      e.photo ? h('img.eq-thumb', { src: e.photo, alt: '', loading: 'lazy' }) : h('span.eq-thumb', icon('equipment', { size: 20 })),
+      h('span.grow', h('strong', e.name), sub ? h('span.muted', sub) : null),
+      st === 'overdue' ? h('span.chip.st-bad', icon('warn'), 'Overdue') : st === 'due' ? h('span.chip.st-warn', icon('warn'), 'Due') : st === 'soon' ? h('span.chip.st-warn', icon('time'), 'Soon') : null);
+  };
+  const search = list.length > 8 ? h('input.input.eq-search', { type: 'search', placeholder: 'Find a machine, maker, serial…', 'aria-label': 'Find equipment', value: query,
+    oninput: (ev) => { query = ev.target.value; const pos = ev.target.selectionStart; redraw(); const again = document.querySelector('.eq-search'); again?.focus(); again?.setSelectionRange(pos, pos); } }) : null;
   const listPane = h('div.eq-list',
-    h('div.eq-list-head', h('h1.disp', 'Equipment'), h('button.btn.primary', { type: 'button', onclick: () => openMachineSheet() }, icon('plus', { size: 18 }), 'Add')),
-    list.map((e) => {
-      const st = machineStatus(e, today);
-      const sub = [e.maker || e.model ? [e.maker, e.model].filter(Boolean).join(' ') : e.kind, e.boughtAt ? `since ${e.boughtAt.slice(0, 4)}` : ''].filter(Boolean).join(' · ');
-      return h(`a.eq-item${sel?.id === e.id ? '.on' : ''}`, { href: `#/equipment/${e.id}`, 'aria-current': sel?.id === e.id ? 'page' : null },
-        e.photo ? h('img.eq-thumb', { src: e.photo, alt: '' }) : h('span.eq-thumb', icon('equipment', { size: 20 })),
-        h('span.grow', h('strong', e.name), sub ? h('span.muted', sub) : null),
-        st === 'overdue' ? h('span.chip.st-bad', icon('warn'), 'Overdue') : st === 'due' ? h('span.chip.st-warn', icon('warn'), 'Due') : st === 'soon' ? h('span.chip.st-warn', icon('time'), 'Soon') : null);
-    }));
+    h('div.eq-list-head', h('h1.disp', 'Equipment'),
+      h('div', { style: { display: 'flex', gap: '8px' } },
+        h('a.btn', { href: '#/equipment/insurance', title: 'Insurance list: values, serials, photos and receipts' }, icon('download', { size: 18 }), 'Insurance'),
+        h('button.btn.primary', { type: 'button', onclick: () => openMachineSheet() }, icon('plus', { size: 18 }), 'Add'))),
+    search,
+    !shown.length ? h('p.muted', 'Nothing matches.') : null,
+    grouped ? [...byKind.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, items]) => [h('p.eyebrow.eq-group', `${k} · ${items.length}`), items.map(row)]) : shown.map(row));
 
   if (phone() && sel) { root.append(h('a.linkish', { href: '#/equipment', style: { display: 'inline-flex', alignItems: 'center', minHeight: '44px' } }, icon('chevronLeft', { size: 18 }), 'All equipment'), detail(sel, today)); return; }
   if (phone()) { root.append(listPane); return; }
@@ -60,21 +77,35 @@ export function renderEquipment(root, { id } = {}) {
 }
 
 function detail(e, today) {
+  const photos = e.photos || [];
   const facts = [
-    ['Maker', e.maker || '—'], ['Model', e.model || '—'], ['Bought', e.boughtAt ? fmtDate(e.boughtAt) : '—'], ['Price', e.priceCents != null ? money(e.priceCents, { whole: e.priceCents % 100 === 0 }) : '—'],
+    ['Maker', e.maker || '—'], ['Model', e.model || '—'],
+    ['Serial', e.serial ? h('span', e.serial, e.serialFromPhoto ? h('span.chip.st-warn.eq-check', { title: 'Read from a nameplate photo. Check it, then save in Edit details.' }, icon('camera', { size: 14 }), 'from photo') : null) : '—'],
+    ['Bought', e.boughtAt ? fmtDate(e.boughtAt) : '—'], ['Price', e.priceCents != null ? money(e.priceCents, { whole: e.priceCents % 100 === 0 }) : '—'],
+    e.replacementCents != null ? ['Replacement', money(e.replacementCents, { whole: e.replacementCents % 100 === 0 })] : null,
     e.meterLabel ? [e.meterLabel, e.meter != null ? `${num(e.meter)} h` : '—'] : null,
   ].filter(Boolean);
-  const photo = h('label.eq-photo', { title: e.photo ? 'Change photo' : 'Add a photo', tabindex: '0' },
-    e.photo ? h('img', { src: e.photo, alt: `${e.name}` }) : h('span', icon('camera', { size: 28 }), 'Add photo'),
-    h('input.sr-only', { type: 'file', accept: 'image/*', capture: 'environment', onchange: async (ev) => {
-      const f = ev.target.files[0];
-      if (!f) return;
-      try { eqx.save(e.id, { photo: await shrink(f) }, `Photo changed on ${e.name}`); } catch { toast('That photo couldn\'t be read.'); }
-    } }));
+  const picker = (label, multiple = true) => h('input.sr-only', { type: 'file', accept: 'image/*', multiple, 'aria-label': label, onchange: async (ev) => {
+    const files = [...ev.target.files];
+    if (!files.length) return;
+    if (!store.files()) { // No file storage: keep one small photo in the record, as before.
+      try { eqx.save(e.id, { photo: await shrink(files[0]) }, `Photo changed on ${e.name}`); } catch { toast('That photo couldn\'t be read.'); }
+      return;
+    }
+    toast(`Uploading ${plural(files.length, 'photo')}…`);
+    try { await eqx.addPhotos(e.id, files); } catch (err) { console.error(err); toast(`The photo didn't upload: ${err.message || err}`); }
+  } });
+  const cover = photos[0];
+  const photo = cover
+    ? h('button.eq-photo', { type: 'button', title: `Open photos of ${e.name}`, onclick: () => openGallery(e, 0) },
+      fullImg(cover, e.name), photos.length > 1 ? h('span.eq-count', icon('camera', { size: 14 }), photos.length) : null)
+    : h('label.eq-photo', { title: e.photo ? 'Change photo' : 'Add a photo', tabindex: '0' },
+      e.photo ? h('img', { src: e.photo, alt: `${e.name}` }) : h('span', icon('camera', { size: 28 }), 'Add photo'),
+      picker('Add photos'));
   const more = h('button.icon-btn', { type: 'button', 'aria-label': `More for ${e.name}`, onclick: (ev) => menuFrom(ev.currentTarget, [
     { label: 'Edit details', icon: 'edit', onClick: () => openMachineSheet(e) },
     e.meterLabel ? { label: `Update ${e.meterLabel.toLowerCase()}`, icon: 'time', onClick: () => openMeterSheet(e) } : null,
-    e.photo ? { label: 'Remove photo', icon: 'close', onClick: () => eqx.save(e.id, { photo: null }, `Photo removed from ${e.name}`) } : null,
+    !photos.length && e.photo ? { label: 'Remove photo', icon: 'close', onClick: () => eqx.save(e.id, { photo: null }, `Photo removed from ${e.name}`) } : null,
     { label: 'Archive', icon: 'download', onClick: () => { eqx.save(e.id, { archived: true }, `Archived ${e.name}`); navigate('/equipment'); } },
     { label: 'Delete', icon: 'trash', danger: true, onClick: async () => { if (await confirmSheet({ title: `Delete ${e.name}?`, message: 'Its maintenance schedule and log go too. You can undo from the toast.' })) { eqx.remove(e.id); navigate('/equipment'); } } },
   ]) }, icon('more'));
@@ -83,7 +114,11 @@ function detail(e, today) {
     h('div.grow',
       e.kind ? h('p.eyebrow', e.kind) : null,
       h('h2.disp.eq-name', e.name),
-      h('dl.eq-facts', facts.map(([k, v]) => h('div', h('dt.eyebrow', k), h('dd.num', k === e.meterLabel ? h('button.linkish.num', { type: 'button', onclick: () => openMeterSheet(e), title: 'Update the reading' }, v) : v))))),
+      h('dl.eq-facts', facts.map(([k, v]) => h('div', h('dt.eyebrow', k), h('dd.num', k === e.meterLabel ? h('button.linkish.num', { type: 'button', onclick: () => openMeterSheet(e), title: 'Update the reading' }, v) : v)))),
+      e.makerUrl || e.makerPhone ? h('p.eq-contact.muted',
+        e.makerUrl ? h('a', { href: webUrl(e.makerUrl), target: '_blank', rel: 'noopener' }, e.makerUrl.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')) : null,
+        e.makerUrl && e.makerPhone ? ' · ' : null,
+        e.makerPhone ? h('a', { href: `tel:${e.makerPhone.replace(/[^\d+]/g, '')}` }, e.makerPhone) : null) : null),
     h('div.eq-actions',
       h('button.btn.primary', { type: 'button', onclick: () => openLogSheet(e) }, icon('plus', { size: 18 }), 'Log service'),
       h('button.btn', { type: 'button', onclick: () => openTaskSheet(e) }, icon('switch', { size: 18 }), 'Add recurring task'),
@@ -125,7 +160,80 @@ function detail(e, today) {
       })),
       h('tfoot', h('tr', h('td.num', yr), h('td'), h('td', `${plural(tot.count, 'entry', 'entries')} this year${all.count > tot.count ? ` · ${money(all.costCents)} all time` : ''}`), h('td.num', h('strong', money(tot.costCents))))))) : h('div.card.pad', h('p.muted', { style: { margin: 0 } }, 'No entries yet. "Log service" records what you did, what it cost and the hours.')));
 
-  return h('div.eq-detail', head, h('div.eq-cols', schedCard, logCard), e.notes ? h('p.muted', { style: { whiteSpace: 'pre-line' } }, e.notes) : null);
+  // Photos and receipts.
+  const strip = photos.length > 1 || store.files() ? h('section.eq-files',
+    h('div.eq-strip', photos.map((p, i) => h('button.eq-tile', { type: 'button', title: p.name || `Photo ${i + 1}`, onclick: () => openGallery(e, i) },
+      p.thumb ? h('img', { src: p.thumb, alt: `${e.name}, photo ${i + 1}`, loading: 'lazy' }) : lazyImg(p, `${e.name}, photo ${i + 1}`))),
+    store.files() ? h('label.eq-tile.eq-add', { tabindex: '0', title: 'Add photos' }, icon('plus', { size: 20 }), h('span', 'Photo'), picker('Add photos')) : null),
+    receiptsBlock(e)) : null;
+
+  return h('div.eq-detail', head, strip, h('div.eq-cols', schedCard, logCard), e.notes ? h('p.muted', { style: { whiteSpace: 'pre-line' } }, e.notes) : null);
+}
+
+/** Show a stored photo: the thumbnail at once, then the full picture when it arrives. */
+function fullImg(p, alt) {
+  const img = h('img', { src: p.thumb || '', alt, decoding: 'async' });
+  if (p.path) fileUrl(p.path).then((u) => { const pre = new Image(); pre.onload = () => { img.src = u; }; pre.src = u; }).catch(() => {});
+  return img;
+}
+function lazyImg(p, alt) {
+  const img = h('img', { alt, loading: 'lazy' });
+  if (p.path) fileUrl(p.path).then((u) => { img.src = u; }).catch(() => {});
+  return img;
+}
+
+function receiptsBlock(e) {
+  const list = e.receipts || [];
+  if (!list.length && !store.files()) return null;
+  const add = h('input.sr-only', { type: 'file', accept: 'application/pdf,image/*', multiple: true, 'aria-label': 'Add receipts', onchange: async (ev) => {
+    const files = [...ev.target.files];
+    if (!files.length) return;
+    toast(`Uploading ${plural(files.length, 'receipt')}…`);
+    try { await eqx.addReceipts(e.id, files); } catch (err) { console.error(err); toast(`The receipt didn't upload: ${err.message || err}`); }
+  } });
+  return h('div.eq-receipts',
+    h('span.eyebrow', 'Receipts'),
+    list.length ? list.map((r) => h('span.eq-receipt',
+      h('button.linkish', { type: 'button', title: `Open ${r.name}`, onclick: () => openFile(r) }, icon('attach', { size: 16 }), r.name),
+      h('button.icon-btn.small', { type: 'button', 'aria-label': `Remove ${r.name}`, onclick: () => eqx.removeReceipt(e.id, r.id) }, icon('close', { size: 14 })))) : h('span.muted', 'None yet'),
+    store.files() ? h('label.linkish', { tabindex: '0' }, '+ Add receipt', add) : null);
+}
+
+/** Open a stored file in a new tab. The tab opens first so pop-up blockers allow it. */
+async function openFile(f) {
+  const w = window.open('', '_blank');
+  try { const u = await fileUrl(f.path); if (w) w.location = u; else location.href = u; } catch (err) { w?.close(); toast(`That file couldn't be opened: ${err.message || err}`); }
+}
+
+function openGallery(e, start) {
+  let i = start;
+  const stage = h('div.eq-stage');
+  const cap = h('p.muted', { style: { margin: 0 } });
+  const show = () => {
+    const now = store.equipmentItem(e.id) || e;
+    const photos = now.photos || [];
+    if (!photos.length) { close(); return; }
+    i = (i + photos.length) % photos.length;
+    const p = photos[i];
+    clear(stage).append(fullImg(p, `${e.name}, photo ${i + 1} of ${photos.length}`));
+    cap.textContent = `${i + 1} of ${photos.length}${p.name ? ` · ${p.name}` : ''}`;
+  };
+  const keys = (ev) => { if (ev.key === 'ArrowRight') { i++; show(); } else if (ev.key === 'ArrowLeft') { i--; show(); } };
+  const { close, el } = openSheet({
+    title: e.name,
+    body: h('div', { style: { display: 'grid', gap: '10px' } }, stage, cap),
+    actions: [
+      h('button.btn.ghost.danger', { type: 'button', onclick: () => { const p = (store.equipmentItem(e.id)?.photos || [])[i]; if (p) { eqx.removePhoto(e.id, p.id); setTimeout(show, 0); } } }, icon('trash', { size: 16 }), 'Remove'),
+      h('button.btn', { type: 'button', onclick: () => { const p = (store.equipmentItem(e.id)?.photos || [])[i]; if (p) { eqx.makeCover(e.id, p.id); i = 0; setTimeout(show, 0); } } }, 'Make main photo'),
+      h('button.btn', { type: 'button', onclick: () => { const p = (store.equipmentItem(e.id)?.photos || [])[i]; if (p) openFile(p); } }, 'Full size'),
+      h('button.btn', { type: 'button', 'aria-label': 'Previous photo', onclick: () => { i--; show(); } }, icon('chevronLeft', { size: 18 })),
+      h('button.btn.primary', { type: 'button', 'aria-label': 'Next photo', onclick: () => { i++; show(); } }, icon('chevronRight', { size: 18 })),
+    ],
+    onClose: () => document.removeEventListener('keydown', keys),
+  });
+  el.classList.add('sheet-wide');
+  document.addEventListener('keydown', keys);
+  show();
 }
 
 /** Shrink a photo to 640 px JPEG so it fits in the machine's record. */
@@ -152,18 +260,24 @@ export function openMachineSheet(e = null) {
   const [fSerial, serial] = input('Serial number', { value: e?.serial || '' });
   const [fBought, bought] = input('Bought', { type: 'date', value: e?.boughtAt || '' });
   const [fPrice, price] = input('Purchase price', { value: e?.priceCents != null ? moneyInput(e.priceCents) : '', inputmode: 'decimal', class: 'num', placeholder: '$0.00' });
+  const [fRepl, repl] = input('Replacement value (for insurance)', { value: e?.replacementCents != null ? moneyInput(e.replacementCents) : '', inputmode: 'decimal', class: 'num', placeholder: 'Same as price' });
+  const [fUrl, url] = input('Maker website', { value: e?.makerUrl || '', placeholder: 'www.festoolusa.com' });
+  const [fPhone, tel] = input('Maker phone', { value: e?.makerPhone || '', type: 'tel' });
   const [fMeterL, meterL] = input('Hour meter (optional)', { value: e?.meterLabel || '', placeholder: 'Spindle hours' });
   const notes = h('textarea.input', { rows: 2 }, e?.notes || '');
   const { close } = openSheet({
     title: e ? `Edit ${e.name}` : 'Add a machine',
     body: h('div.form-grid', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' } },
-      fName, fKind, fMaker, fModel, fBought, fPrice, fSerial, fMeterL, h('label.field', { style: { gridColumn: '1 / -1' } }, 'Notes', notes)),
+      fName, fKind, fMaker, fModel, fSerial, fBought, fPrice, fRepl, fUrl, fPhone, fMeterL, h('label.field', { style: { gridColumn: '1 / -1' } }, 'Notes', notes)),
     actions: [
       h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'),
       h('button.btn.primary', { type: 'button', onclick: () => {
         if (!name.value.trim()) { name.focus(); return; }
         if (Number.isNaN(parseMoney(price.value))) { price.focus(); return; }
-        const data = { name: name.value.trim(), kind: kind.value.trim(), maker: maker.value.trim(), model: model.value.trim(), serial: serial.value.trim(), boughtAt: bought.value || null, priceCents: price.value.trim() ? parseMoney(price.value) : null, meterLabel: meterL.value.trim(), notes: notes.value };
+        if (repl.value.trim() && Number.isNaN(parseMoney(repl.value))) { repl.focus(); return; }
+        const data = { name: name.value.trim(), kind: kind.value.trim(), maker: maker.value.trim(), model: model.value.trim(), serial: serial.value.trim(), boughtAt: bought.value || null, priceCents: price.value.trim() ? parseMoney(price.value) : null, replacementCents: repl.value.trim() ? parseMoney(repl.value) : null, makerUrl: url.value.trim(), makerPhone: tel.value.trim(), meterLabel: meterL.value.trim(), notes: notes.value };
+        // Saving here means Keith has looked at the serial, so it's no longer just "read from a photo".
+        if (e?.serialFromPhoto) data.serialFromPhoto = false;
         if (e) eqx.save(e.id, data, `Saved ${data.name}`);
         else { const id = eqx.create(data); navigate(`/equipment/${id}`); }
         close();
