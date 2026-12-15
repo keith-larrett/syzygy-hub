@@ -152,7 +152,51 @@ export function demoSeed() {
     t12: tk('Revisit cutting dovetails on the CNC', { projectId: 'cnc' }),
   };
 
+  // The schedule (Phase 5), as on screen 25: dates on the jobs and their phases.
+  const spreadDemo = (j, start, end) => {
+    const wd = [1, 2, 3, 4, 5];
+    const isWd = (d) => wd.includes(new Date(`${d}T12:00:00`).getDay());
+    const add = (d, n) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+    const days = []; for (let d = start; d <= end; d = add(d, 1)) if (isWd(d)) days.push(d);
+    const bars = j.phases.filter((p) => p.on !== false && p.n !== 0);
+    const w = bars.map((p) => p.estMinutes || 1); const sum = w.reduce((a, b) => a + b, 0);
+    let cum = 0; const edge = [0]; for (const x of w) { cum += x; edge.push(Math.round((cum / sum) * days.length)); }
+    bars.forEach((p, i) => { const a = Math.min(days.length - 1, edge[i]); const b = Math.max(a, Math.min(days.length - 1, edge[i + 1] - 1)); p.start = days[a]; p.end = days[b]; });
+    j.plan = { start: days[0], end: days.at(-1), after: null, afterType: 'finish', order: 0 };
+  };
+  spreadDemo(jobs.mudroom, dayOf(m - 21), dayOf(m + 32));
+  spreadDemo(jobs.fireplace, dayOf(m - 56), dayOf(m + 3));
+  jobs.tg.plan = { start: dayOf(m - 7), end: dayOf(m + 1), after: null, afterType: 'finish', order: 1 };
+  spreadDemo(jobs.bedroom, dayOf(m - 14), dayOf(m + 23));
+  jobs.nightstands.plan = { start: dayOf(m + 2), end: dayOf(m + 18), after: null, afterType: 'finish', order: 2 };
+  jobs.job101.plan = { start: dayOf(m - 10), end: dayOf(m + 19), after: null, afterType: 'finish', order: 3 };
+  jobs.pantry.plan = { start: dayOf(m + 24), end: dayOf(m + 53), after: 'bedroom', afterType: 'finish', order: 4 };
+  jobs.nightstands.status = 'on-hold'; jobs.nightstands.notes = 'Waiting on walnut veneer';
+  jobs.bookcase.plan = { start: '2025-04-07', end: '2025-05-30', after: null, afterType: 'finish', order: 9 };
+
+  // Equipment (Phase 5), as on screen 26.
+  const equipment = {
+    cnc: { name: 'ShopBot CNC router', kind: 'CNC', maker: 'ShopBot', model: 'PRSalpha 4×8', serial: '', boughtAt: '2019-03-12', priceCents: 2450000, photo: null, meterLabel: 'Spindle hours', meter: 1642, notes: '', archived: false, order: 0, createdAt: now, updatedAt: now,
+      schedule: [
+        { id: 's1', name: 'Lube linear rails and racks', every: 1, unit: 'months', lastDone: dayOf(-30), lastMeter: 1610, notes: '' },
+        { id: 's2', name: 'Check spindle runout', every: 3, unit: 'months', lastDone: dayOf(-40), lastMeter: null, notes: '' },
+        { id: 's3', name: 'Replace spoilboard', every: 400, unit: 'hours', lastDone: '2026-08-12', lastMeter: 1420, notes: '' },
+        { id: 's4', name: 'Clean VFD filter', every: 6, unit: 'months', lastDone: dayOf(-60), lastMeter: null, notes: '' },
+      ],
+      log: [
+        { id: 'l1', date: dayOf(-30), type: 'Service', notes: 'Lubed rails, tensioned belts', costCents: 0, meter: 1610 },
+        { id: 'l2', date: '2026-10-02', type: 'Repair', notes: 'Replaced Z-axis prox switch', costCents: 4680, meter: 1560 },
+        { id: 'l3', date: '2026-08-12', type: 'Upgrade', notes: 'New spoilboard, surfaced', costCents: 8820, meter: 1420 },
+        { id: 'l4', date: '2026-06-03', type: 'Repair', notes: 'Spindle collet and nut', costCents: 6495, meter: 1310 },
+      ] },
+    saw: { name: 'Table saw, 3 HP', kind: 'Saw', maker: 'SawStop', model: 'PCS', boughtAt: '2016-05-01', priceCents: 329900, photo: null, meterLabel: '', meter: null, notes: '', archived: false, order: 1, createdAt: now, updatedAt: now,
+      schedule: [{ id: 's5', name: 'Clean and wax the top, check alignment', every: 3, unit: 'months', lastDone: dayOf(-80), lastMeter: null, notes: '' }], log: [] },
+    dust: { name: 'Dust collector, 3 HP', kind: 'Dust', maker: 'Oneida', model: 'Cyclone', boughtAt: '2020-02-01', priceCents: 289500, photo: null, meterLabel: '', meter: null, notes: '', archived: false, order: 2, createdAt: now, updatedAt: now,
+      schedule: [{ id: 's6', name: 'Empty bin and clean filter', every: 1, unit: 'months', lastDone: dayOf(-35), lastMeter: null, notes: '' }], log: [] },
+  };
+
   return {
+    equipment,
     tasks,
     blocks,
     timeEntries,

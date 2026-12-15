@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   layoutColumns, pushLater, nextWorkDay, firstFreeSlot, nextRepeat, parseDay, parseDuration, parseQuickAdd,
-  scheduleSteps, eventIdFor, blockIdFromEventId, blockToEvent, eventToBlock, differsFromEvent, span, clockLabel,
+  scheduleSteps, eventIdFor, blockIdFromEventId, blockToEvent, eventToBlock, differsFromEvent, guessCategory, span, clockLabel,
   minuteOn, isoAt, blockSpan, mapsUrl, taskSlot, placeSlot, stripTasks,
 } from '../app/js/lib/plan.js';
 
@@ -138,7 +138,16 @@ test('block to event and back keeps the hub fields', () => {
   const gwen = eventToBlock({ summary: 'Gwen – dentist', start: { date: '2026-12-17' }, end: { date: '2026-12-18' } });
   assert.equal(gwen.allDay, true);
   assert.equal(gwen.date, '2026-12-17');
-  assert.equal(gwen.cat, 'admin');
+  assert.equal(gwen.cat, 'pers'); // "dentist" reads as personal
+  assert.equal(gwen.catGuess, true);
+  assert.equal(back.catGuess, false);
+  assert.equal(eventToBlock({ summary: 'Kennedy Space Center', start: { date: '2026-12-17' } }).cat, 'admin');
+});
+
+test('category guessed from routine block titles', () => {
+  const cases = { 'Read': 'read', 'Stretch/Mindfulness': 'read', 'Row': 'exer', 'Row 5k': 'exer', 'App Development': 'app',
+    'Get ready for work': 'pers', 'Lunch': 'pers', 'Email and admin': 'admin', 'Order hardware': null, 'Shop: dust collection': 'shop' };
+  for (const [t, cat] of Object.entries(cases)) assert.equal(guessCategory(t), cat, t);
 });
 
 test('maps link', () => {

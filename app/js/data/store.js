@@ -5,7 +5,7 @@ import { newId } from '../lib/ids.js';
 import { jobActuals, jobProfit } from '../lib/profit.js';
 import { isRunning } from '../lib/time.js';
 
-const COLLECTIONS = ['clients', 'jobs', 'settings', 'items', 'stockMoves', 'purchaseOrders', 'jobCosts', 'timeEntries', 'tasks', 'blocks'];
+const COLLECTIONS = ['clients', 'jobs', 'settings', 'items', 'stockMoves', 'purchaseOrders', 'jobCosts', 'timeEntries', 'tasks', 'blocks', 'equipment'];
 
 const state = {
   backend: null,
@@ -19,6 +19,7 @@ const state = {
   timeEntries: new Map(),
   tasks: new Map(),
   blocks: new Map(),
+  equipment: new Map(),
   settingsDoc: {},
   loaded: new Set(),
   pending: 0,
@@ -43,6 +44,8 @@ export function setBackend(backend) { state.backend = backend; }
 export function backendKind() { return state.backend?.kind; }
 export function idToken() { return state.backend?.idToken?.() || Promise.resolve(null); }
 export function projectId() { return state.backend?.projectId || null; }
+/** File storage (photos, receipts): { put(path, blob, type), url(path), remove(path) }. */
+export function files() { return state.backend?.files || null; }
 export function user() { return state.user; }
 
 let unsubs = [];
@@ -168,6 +171,10 @@ function taskIndex() {
 }
 export function tasksInBlock(blockId) { return taskIndex().byBlock.get(blockId) || []; }
 export function tasksForJob(jobId) { return taskIndex().byJob.get(jobId) || []; }
+
+// Equipment (Phase 5).
+export function equipment() { return [...state.equipment.values()]; }
+export function equipmentItem(id) { return state.equipment.get(id) || null; }
 
 // Moves and costs grouped by job, rebuilt only when those collections change.
 const byJob = new Map();

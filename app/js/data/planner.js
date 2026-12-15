@@ -102,11 +102,16 @@ export function copyTaskToTomorrow(id) {
   const t = store.task(id);
   if (!t) return null;
   const from = t.due && t.due >= localDate() ? t.due : localDate();
-  const date = nextWorkDay(from, s().workDays);
+  return copyTaskTo(id, nextWorkDay(from, s().workDays));
+}
+/** Copy an unfinished task to a day (Today's "Today" button): same rule, the original stays, carried over. */
+export function copyTaskTo(id, date) {
+  const t = store.task(id);
+  if (!t) return null;
   const ids = store.batch([
     { type: 'create', coll: 'tasks', data: { ...strip(t), done: false, doneAt: null, due: date, blockId: null, carriedTo: null, carriedFrom: id, nextId: null, checklist: (t.checklist || []).filter((c) => !c.done) } },
     { type: 'merge', coll: 'tasks', id, data: { carriedTo: date } },
-  ], `Copied "${t.title}" to ${dayWord(date)}`);
+  ], `Copied "${t.title}" to ${date === localDate() ? 'today' : dayWord(date)}`);
   return ids[0];
 }
 // Touching the block makes it sync again, so its Google event lists the tasks as they are now.

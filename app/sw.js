@@ -1,6 +1,6 @@
 // Service worker: the hub opens and works with no signal.
 // `npm run release` rewrites VERSION and PRECACHE. A new VERSION makes a new cache and deletes old ones.
-const VERSION = '0.3.2';
+const VERSION = '0.5.1';
 const CACHE = `syzygy-hub-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -24,12 +24,16 @@ const PRECACHE = [
   "./js/data/backend-demo.js",
   "./js/data/backend-firestore.js",
   "./js/data/clock.js",
+  "./js/data/equip.js",
+  "./js/data/files.js",
   "./js/data/gcal.js",
   "./js/data/planner.js",
+  "./js/data/scheduler.js",
   "./js/data/seed-demo.js",
   "./js/data/stock.js",
   "./js/data/store.js",
   "./js/data/template.js",
+  "./js/lib/equipment.js",
   "./js/lib/format.js",
   "./js/lib/h.js",
   "./js/lib/history.js",
@@ -39,11 +43,17 @@ const PRECACHE = [
   "./js/lib/plan.js",
   "./js/lib/profit.js",
   "./js/lib/router.js",
+  "./js/lib/schedule.js",
   "./js/lib/time.js",
   "./js/lib/tsheets.js",
+  "./js/lib/zip.js",
   "./js/main.js",
   "./js/screens/calendar.js",
   "./js/screens/clients.js",
+  "./js/screens/equipment-import.js",
+  "./js/screens/equipment.js",
+  "./js/screens/gantt-import.js",
+  "./js/screens/insurance.js",
   "./js/screens/inventory.js",
   "./js/screens/job-detail.js",
   "./js/screens/job-form.js",
@@ -52,10 +62,12 @@ const PRECACHE = [
   "./js/screens/profit.js",
   "./js/screens/purchasing.js",
   "./js/screens/reports.js",
+  "./js/screens/schedule.js",
   "./js/screens/settings-plan.js",
   "./js/screens/settings.js",
   "./js/screens/tasks.js",
   "./js/screens/time.js",
+  "./js/screens/today.js",
   "./js/screens/todoist-import.js",
   "./js/screens/tsheets-import.js",
   "./js/ui/bits.js",
@@ -72,7 +84,8 @@ const PRECACHE = [
   "./manifest.webmanifest",
   "./vendor/firebase/firebase-app.js",
   "./vendor/firebase/firebase-auth.js",
-  "./vendor/firebase/firebase-firestore.js"
+  "./vendor/firebase/firebase-firestore.js",
+  "./vendor/firebase/firebase-storage.js"
 ];
 
 self.addEventListener('install', (event) => {

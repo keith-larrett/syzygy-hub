@@ -83,4 +83,7 @@ export const DEFAULT_SETTINGS = {
   projects: DEFAULT_PROJECTS,
   finishingTemplates: DEFAULT_FINISHING,
   google: { calendarId: '', showCalendars: [], importAsBlocks: true },
+  // Phase 5: Today and Schedule.
+  weekTargetHours: 38,
+  scheduleHoursPerDay: 6,
 };

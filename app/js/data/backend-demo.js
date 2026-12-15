@@ -2,11 +2,12 @@
 // or with ?demo in the address, so the app can be tried and tested without an account.
 import { demoSeed } from './seed-demo.js';
 
-const KEY = 'syzygy-hub-demo-v5';
+const KEY = 'syzygy-hub-demo-v6';
 
 export function createDemoBackend() {
   let data = load();
   const subs = new Map(); // coll -> Set(cb)
+  const files = new Map(); // path -> object URL
 
   function load() {
     try {
@@ -45,6 +46,12 @@ export function createDemoBackend() {
       }
       save();
       touched.forEach(emit);
+    },
+    // Files live only for this browser session in demo mode.
+    files: {
+      async put(path, blob) { files.set(path, URL.createObjectURL(blob)); },
+      async url(path) { if (!files.has(path)) throw Object.assign(new Error('File not found'), { code: 'storage/object-not-found' }); return files.get(path); },
+      async remove(path) { files.delete(path); },
     },
     reset() { localStorage.removeItem(KEY); data = load(); Object.keys(data).forEach(emit); },
   };

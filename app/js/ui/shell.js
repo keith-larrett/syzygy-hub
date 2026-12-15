@@ -21,17 +21,17 @@ function currentJobId() {
 }
 
 export const SECTIONS = [
-  { id: 'today', label: 'Today', icon: 'today', phase: 5 },
+  { id: 'today', label: 'Today', icon: 'today' },
   { id: 'calendar', label: 'Calendar', icon: 'calendar' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'jobs', label: 'Jobs', icon: 'jobs' },
   { id: 'clients', label: 'Clients', icon: 'clients' },
   { id: 'inventory', label: 'Inventory', icon: 'inventory' },
-  { id: 'schedule', label: 'Schedule', icon: 'schedule', phase: 5 },
+  { id: 'schedule', label: 'Schedule', icon: 'schedule' },
   { id: 'profit', label: 'Profit', icon: 'profit' },
   { sep: true },
   { id: 'time', label: 'Time', icon: 'time' },
-  { id: 'equipment', label: 'Equipment', icon: 'equipment', phase: 5 },
+  { id: 'equipment', label: 'Equipment', icon: 'equipment' },
   { id: 'reports', label: 'Reports', icon: 'reports' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
   { id: 'estimates', label: 'Estimates', icon: 'estimates', later: true },
@@ -103,7 +103,8 @@ export function setDemoBanner(on, onReset) {
 
 export function setActive(sectionId, title) {
   // The calendar wants the width: the sidebar folds to the icon rail there (screen 09).
-  els.nav.parentElement?.classList.toggle('rail', sectionId === 'calendar');
+  els.nav.parentElement?.classList.toggle('rail', sectionId === 'calendar' || sectionId === 'schedule');
+  if (sectionId !== 'today') document.body.classList.remove('today-clock');
   const phoneSection = PHONE_TABS.includes(sectionId) ? sectionId : 'more';
   for (const a of els.nav.querySelectorAll('a.item')) {
     if (a.dataset.section === sectionId) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');

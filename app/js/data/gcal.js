@@ -13,7 +13,7 @@
 // Nothing here creates undo entries: Google's changes arrive as data, like another device's.
 import * as store from './store.js';
 import { localDate, addDays } from '../lib/time.js';
-import { eventIdFor, blockIdFromEventId, blockToEvent, eventToBlock } from '../lib/plan.js';
+import { eventIdFor, blockIdFromEventId, blockToEvent, eventToBlock, guessCategory } from '../lib/plan.js';
 
 const API = 'https://www.googleapis.com/calendar/v3';
 const SCOPES = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly';
@@ -213,7 +213,16 @@ async function pullCalendar(cal, { own, importAsBlocks }) {
     const id = docIdFor(cal, ev.id);
     const existing = byGid.get(ev.id) || store.rawBlock(id);
     if (existing && isDirty(existing)) continue; // hub edits since the last sync win; pushed next round
-    if (existing && existing.gEtag === ev.etag) continue;
+    if (existing && existing.gEtag === ev.etag) {
+      // One-off repair: events synced before categories were guessed all came in as the default
+      // ("Admin and email"). Give them the guessed category, unless Keith set one himself.
+      const p = ev.extendedProperties?.private || {};
+      if (existing.catGuess === undefined && !p.cat && !existing.readOnly) {
+        const cat = guessCategory(ev.summary);
+        ops.push({ type: 'merge', coll: 'blocks', id: existing.id, data: { catGuess: true, ...(cat && existing.cat === (own ? 'admin' : 'pers') ? { cat } : {}) } });
+      }
+      continue;
+    }
     const fromHub = !!blockIdFromEventId(ev.id) || !!ev.extendedProperties?.private?.hubId;
     const readOnly = !own || (!fromHub && !importAsBlocks);
     const fields = eventToBlock(ev, { defaultCat: own ? 'admin' : 'pers' });

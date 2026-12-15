@@ -19,6 +19,10 @@ import { renderProfit, renderJobProfit } from './screens/profit.js';
 import { renderReports } from './screens/reports.js';
 import { renderCalendar } from './screens/calendar.js';
 import { renderTasks } from './screens/tasks.js';
+import { renderToday } from './screens/today.js';
+import { renderSchedule } from './screens/schedule.js';
+import { renderEquipment } from './screens/equipment.js';
+import { renderInsurance } from './screens/insurance.js';
 import * as gcal from './data/gcal.js';
 import { startBlockWatch } from './ui/block-watch.js';
 
@@ -64,7 +68,7 @@ function mountApp(demo) {
   store.onChange(onDataChange);
   startRouter();
   gcal.startAutoSync();
-  gcal.onStatus(() => { if (currentView?.section === 'calendar' || currentView?.section === 'settings') onDataChange(); });
+  gcal.onStatus(() => { if (['calendar', 'settings', 'today'].includes(currentView?.section)) onDataChange(); });
   startBlockWatch();
 }
 
@@ -91,12 +95,17 @@ function defineRoutes() {
   route('/settings', () => view('settings', 'Settings', renderSettings));
   route('/calendar', () => view('calendar', 'Calendar', renderCalendar));
   route('/tasks', () => view('tasks', 'Tasks', renderTasks));
+  route('/today', () => view('today', 'Today', renderToday));
+  route('/schedule', () => view('schedule', 'Schedule', renderSchedule));
+  route('/equipment', () => view('equipment', 'Equipment', (r) => renderEquipment(r, {})));
+  route('/equipment/insurance', () => view('equipment', 'Insurance list', renderInsurance));
+  route('/equipment/:id', ({ id }) => view('equipment', store.equipmentItem(id)?.name || 'Equipment', (r) => renderEquipment(r, { id })));
   route('/more', () => view('more', 'More', renderMore));
   for (const s of SECTIONS) {
-    if (s.sep || ['jobs', 'clients', 'settings', 'inventory', 'time', 'profit', 'reports', 'calendar', 'tasks'].includes(s.id)) continue;
+    if (s.sep || ['jobs', 'clients', 'settings', 'inventory', 'time', 'profit', 'reports', 'calendar', 'tasks', 'today', 'schedule', 'equipment'].includes(s.id)) continue;
     route(`/${s.id}`, () => view(s.id, s.label, (r) => renderPlaceholder(r, s.id)));
   }
-  fallback(() => navigate('/calendar', { replace: true }));
+  fallback(() => navigate('/today', { replace: true }));
 }
 
 function draw({ keepScroll = false } = {}) {
@@ -108,7 +117,19 @@ function draw({ keepScroll = false } = {}) {
   content.className = 'content';
   if (store.isDenied()) { content.append(notAllowed()); return; }
   if (!store.isLoaded()) { content.append(loading()); return; }
-  currentView.render(content);
+  try {
+    currentView.render(content);
+  } catch (err) {
+    // A screen that fails to draw must never leave a blank page: say so and offer a way out.
+    console.error(err);
+    clear(content);
+    content.append(h('div.card.empty',
+      h('h2', 'This screen hit a problem'),
+      h('p', `Your data is safe. ${err?.message ? `(${err.message})` : ''}`),
+      h('div', { style: { display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' } },
+        h('button.btn.primary', { type: 'button', onclick: () => { for (const k of Object.keys(localStorage)) if (/^hub-/.test(k)) localStorage.removeItem(k); location.reload(); } }, 'Reset view settings and reload'),
+        h('a.btn', { href: '#/today' }, 'Go to Today'))));
+  }
   if (keepScroll) {
     window.scrollTo(0, y);
     content.querySelectorAll('section').forEach((s, i) => { if (inner[i]) s.scrollTop = inner[i]; });
