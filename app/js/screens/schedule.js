@@ -67,6 +67,8 @@ export function renderSchedule(r) {
     if (st === 'new') { if (j.status !== 'closed') unplaced.push(j); continue; }
     if (!view.filters.has(st)) continue;
     const sp = jobSpan(j);
+    // Closed jobs that were never on the schedule (Airtable history) have no dates: nothing to draw.
+    if (!sp) continue;
     if (st === 'complete' && (sp.end < from || sp.start > to)) continue;
     placed.push({ j, sp, st });
   }
