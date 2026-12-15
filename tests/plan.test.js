@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   layoutColumns, pushLater, nextWorkDay, firstFreeSlot, nextRepeat, parseDay, parseDuration, parseQuickAdd,
   scheduleSteps, eventIdFor, blockIdFromEventId, blockToEvent, eventToBlock, differsFromEvent, guessCategory, span, clockLabel,
-  minuteOn, isoAt, blockSpan, mapsUrl,
+  minuteOn, isoAt, blockSpan, mapsUrl, taskSlot, placeSlot, stripTasks,
 } from '../app/js/lib/plan.js';
 
 test('overlapping blocks sit side by side', () => {
@@ -152,4 +152,28 @@ test('category guessed from routine block titles', () => {
 
 test('maps link', () => {
   assert.equal(mapsUrl('22 Belle Terre Pkwy\nPalm Coast'), 'https://www.google.com/maps/dir/?api=1&destination=22%20Belle%20Terre%20Pkwy%20Palm%20Coast');
+});
+
+test('timed tasks inside a block: slots, placement and the Google description', () => {
+  const b = { id: 'b1', title: 'Adona', date: '2026-12-16', start: isoAt('2026-12-16', 8 * 60), end: isoAt('2026-12-16', 12 * 60 + 30), notes: 'Bring clamps' };
+  const sp = blockSpan(b);
+  assert.deepEqual(sp, { a: 480, b: 750 });
+  // Keith's example: Edgeband 8:00–10:30, then Sand straight after.
+  const edge = { title: 'Edgeband panels', slot: placeSlot(sp, [], { atMin: 480, len: 150 }) };
+  assert.deepEqual(edge.slot, { a: 0, b: 150 });
+  const sand = { title: 'Sand panels', done: true, slot: placeSlot(sp, [edge], { len: 120 }) };
+  assert.deepEqual(sand.slot, { a: 150, b: 270 });
+  assert.deepEqual(taskSlot(sand, sp), { a: 630, b: 750 });
+  // Full block: no room for another; a drop near the end snaps inside.
+  assert.equal(placeSlot(sp, [edge, sand], { len: 60 }), null);
+  assert.deepEqual(placeSlot(sp, [], { atMin: 748, len: 60 }), { a: 255, b: 270 });
+  // The slot moves with the block (offsets), and is cut if the block shrinks.
+  assert.deepEqual(taskSlot(sand, { a: 540, b: 700 }), { a: 690, b: 700 });
+  assert.equal(taskSlot({ title: 'x' }, sp), null);
+  // Google gets the tasks under the notes; pulling back keeps only the notes.
+  const ev = blockToEvent(b, { tasks: [edge, sand] });
+  assert.match(ev.description, /^Bring clamps\n\n— Tasks in this block —\n☐ 8:00–10:30 Edgeband panels\n☑ 10:30–12:30 Sand panels$/);
+  assert.equal(stripTasks(ev.description), 'Bring clamps');
+  assert.equal(eventToBlock({ ...ev, start: { dateTime: b.start }, end: { dateTime: b.end } }).notes, 'Bring clamps');
+  assert.equal(blockToEvent({ ...b, notes: '' }, { tasks: [] }).description, '');
 });

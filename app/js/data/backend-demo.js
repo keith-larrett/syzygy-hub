@@ -2,7 +2,7 @@
 // or with ?demo in the address, so the app can be tried and tested without an account.
 import { demoSeed } from './seed-demo.js';
 
-const KEY = 'syzygy-hub-demo-v5';
+const KEY = 'syzygy-hub-demo-v6';
 
 export function createDemoBackend() {
   let data = load();

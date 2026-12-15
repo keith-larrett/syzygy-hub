@@ -14,7 +14,7 @@ import * as gcal from '../data/gcal.js';
 import { draggable } from '../ui/drag.js';
 import { localDate, addDays, weekStart } from '../lib/time.js';
 import { currentQuery } from '../lib/router.js';
-import { blockSpan, layoutColumns, clockLabel, span, isWorkDay, DAY } from '../lib/plan.js';
+import { blockSpan, layoutColumns, clockLabel, span, isWorkDay, DAY, taskSlot } from '../lib/plan.js';
 import { snap as snapTo } from '../lib/time.js';
 import {
   blockForm, openBlockSheet, blockMenu, taskMenu, openTaskSheet, isWide,
@@ -143,12 +143,14 @@ export function renderCalendar(root) {
   function blockEl(b, d, pos) {
     const sp = blockSpan(b);
     const height = Math.max(15, (Math.min(sp.b, to) - sp.a) * PX);
-    const tasks = store.tasksInBlock(b.id);
+    const allTasks = store.tasksInBlock(b.id);
+    const timed = b.allDay ? [] : allTasks.map((t) => ({ t, s: taskSlot(t, sp) })).filter((x) => x.s);
+    const tasks = allTasks.filter((t) => !timed.some((x) => x.t === t));
     const pending = gcal.isConfigured() && !b.readOnly && (!b.gSyncedAt || (b.updatedAt || '') > b.gSyncedAt);
     const sub = b.jobId ? [b.phase != null ? `Ph ${b.phase}${planner.phaseName(b.jobId, b.phase) ? ` ${planner.phaseName(b.jobId, b.phase)}` : ''}` : planner.jobName(b.jobId, { short: true })]
       : b.projectId ? [planner.project(b.projectId)?.name || ''] : [planner.categoryLabel(b.cat)];
     if (b.address && height >= 60) sub.push(b.address.split('\n')[0]);
-    const cls = [`cat-${b.cat || 'job'}`, b.readOnly ? 'ro' : '', b.done ? 'done' : '', b.carriedTo ? 'carried' : '', b.id === view.selected ? 'sel' : '', b.fixed ? 'fixed' : '', height < 34 ? 'tiny' : ''].filter(Boolean).join('.');
+    const cls = [`cat-${b.cat || 'job'}`, timed.length ? 'has-slots' : '', b.readOnly ? 'ro' : '', b.done ? 'done' : '', b.carriedTo ? 'carried' : '', b.id === view.selected ? 'sel' : '', b.fixed ? 'fixed' : '', height < 34 ? 'tiny' : ''].filter(Boolean).join('.');
     const el = h(`div.cal-block.${cls}`, {
       'data-id': b.id, 'data-drop': b.readOnly ? null : 'block', tabindex: '0', role: 'button',
       'aria-label': `${b.title || 'Block'}, ${clockLabel(sp.a)} to ${clockLabel(sp.b)}${b.readOnly ? ', read only' : ''}`,
@@ -167,6 +169,7 @@ export function renderCalendar(root) {
         b.carriedTo ? h('span.cb-badge', 'Carried over') : null,
         b.seriesId ? h('span.cb-badge', `Step ${(b.seriesStep ?? 0) + 1}`) : null,
         pending ? h('span.cb-sync', { title: 'Waiting to reach Google Calendar' }, icon('sync', { size: 12 })) : null),
+      timed.length ? h('div.cb-slots', timed.map(({ t, s: ts }) => slotEl(b, sp, t, ts))) : null,
       b.readOnly ? null : h('span.edge.b', { 'aria-hidden': 'true' }));
     el.addEventListener('click', (e) => {
       if (el.dataset.justDragged) return;
@@ -177,6 +180,63 @@ export function renderCalendar(root) {
     el.addEventListener('keydown', (e) => blockKeys(e, b, d));
     if (!b.readOnly) dragBlock(el, b, d);
     else longPressMenu(el, b);
+    return el;
+  }
+
+  // ---------- Timed tasks inside a block ----------
+  // Each sits at its own time in the right-hand part of the block. Drag to move it, drag its bottom
+  // edge to change its length, click to open it, right-click for the task menu.
+  function slotEl(b, sp, t, ts) {
+    const hgt = Math.max(14, (Math.min(ts.b, to) - ts.a) * PX - 2);
+    const el = h(`div.cb-slot${t.done ? '.done' : ''}${hgt < 30 ? '.thin' : ''}`, {
+      'data-task': t.id, tabindex: '0', role: 'button',
+      'aria-label': `${t.title}, ${clockLabel(ts.a)} to ${clockLabel(ts.b)}${t.done ? ', done' : ''}`,
+      style: { top: `${(ts.a - sp.a) * PX}px`, height: `${hgt}px` },
+    },
+      h('label.cbs-check', { onclick: (e) => e.stopPropagation() },
+        h('input', { type: 'checkbox', checked: !!t.done, 'aria-label': `Done: ${t.title}`, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) })),
+      h('div.cbs-body', h('div.cbs-title', t.title), hgt >= 40 ? h('div.cbs-time.num', `${clockLabel(ts.a)}–${clockLabel(ts.b)}`) : null),
+      b.readOnly ? null : h('span.sedge', { 'aria-hidden': 'true' }));
+    el.addEventListener('click', (e) => { e.stopPropagation(); if (el.dataset.justDragged) return; openTaskSheet({ id: t.id }); });
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); taskMenu(t, { x: e.clientX, y: e.clientY }); });
+    el.addEventListener('keydown', (e) => {
+      if (e.target !== el) return;
+      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); openTaskSheet({ id: t.id }); }
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault(); e.stopPropagation();
+        const dm = e.key === 'ArrowUp' ? -step : step;
+        if (e.shiftKey) planner.setTaskSlot(t.id, ts.a, ts.b + dm);
+        else if (ts.a + dm >= sp.a && ts.b + dm <= sp.b) planner.setTaskSlot(t.id, ts.a + dm, ts.b + dm);
+        setTimeout(() => document.querySelector(`.cb-slot[data-task="${t.id}"]`)?.focus({ preventScroll: true }), 30);
+      }
+    });
+    el.addEventListener('pointerdown', (down) => {
+      if (down.button !== 0 || b.readOnly || down.pointerType === 'touch' || down.target.closest('input, label')) return;
+      down.stopPropagation();
+      const resize = down.target.classList.contains('sedge');
+      const y0 = down.clientY; const len = ts.b - ts.a;
+      let cur = { a: ts.a, b: ts.b }; let active = false;
+      const move = (e) => {
+        const dm = Math.round((e.clientY - y0) / PX / step) * step;
+        if (!active && Math.abs(e.clientY - y0) < 4) return;
+        if (!active) { active = true; try { el.setPointerCapture(down.pointerId); } catch { /* ignore */ } document.body.classList.add('dragging'); el.classList.add('moving'); }
+        if (resize) cur = { a: ts.a, b: Math.max(ts.a + step, Math.min(sp.b, ts.b + dm)) };
+        else { const a = Math.max(sp.a, Math.min(sp.b - len, ts.a + dm)); cur = { a, b: a + len }; }
+        el.style.top = `${(cur.a - sp.a) * PX}px`;
+        el.style.height = `${Math.max(14, (cur.b - cur.a) * PX - 2)}px`;
+        const tm = el.querySelector('.cbs-time'); if (tm) tm.textContent = `${clockLabel(cur.a)}–${clockLabel(cur.b)}`;
+      };
+      const up = () => {
+        el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+        if (!active) return;
+        document.body.classList.remove('dragging');
+        el.dataset.justDragged = '1'; setTimeout(() => { delete el.dataset.justDragged; }, 50);
+        if (cur.a !== ts.a || cur.b !== ts.b) planner.setTaskSlot(t.id, cur.a, cur.b);
+        else el.classList.remove('moving');
+        window.dispatchEvent(new Event('hub:dragend'));
+      };
+      el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    });
     return el;
   }
 
@@ -425,7 +485,7 @@ export function renderCalendar(root) {
         h('button.icon-btn', { type: 'button', 'aria-label': 'New task', title: 'New task', onclick: () => openTaskSheet({ draft: {} }) }, icon('plus'))),
       h('div.chips', { style: { marginBottom: '12px' } }, [['job', 'By job'], ['inbox', `Inbox${count('inbox') ? ` ${count('inbox')}` : ''}`], ['project', 'Projects']].map(([k, l]) =>
         h('button.filter', { type: 'button', 'aria-pressed': String(view.tray === k), onclick: () => { view.tray = k; redraw(); } }, l))),
-      h('p.muted', { style: { fontSize: '12.5px', margin: '0 0 8px' } }, 'Drag a task onto empty time to make a block, or onto a block to add it.'),
+      h('p.muted', { style: { fontSize: '12.5px', margin: '0 0 8px' } }, 'Drag a task onto empty time to make a block, or onto a block to give it a time inside that block.'),
       groups.length ? groups.map(([label, list]) => [h('p.eyebrow.tray-group', label), list.map((t) => trayTask(t))]) : h('p.muted', 'Nothing unscheduled here.'));
   }
   function trayTask(t) {
@@ -440,7 +500,7 @@ export function renderCalendar(root) {
       data: t.id,
       targets: '[data-drop="block"], [data-drop="day"]',
       onDrop: (target, id, e) => {
-        if (target.dataset.drop === 'block') planner.addTaskToBlock(id, target.dataset.id);
+        if (target.dataset.drop === 'block') planner.addTaskToBlock(id, target.dataset.id, { atMin: minuteAt(target.parentElement, e.clientY) - 15 });
         else planner.scheduleTask(id, target.dataset.day, clamp(snapTo(minuteAt(target, e.clientY) - 15, step), 0, DAY - 15));
       },
     });
