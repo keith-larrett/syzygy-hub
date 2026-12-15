@@ -1,6 +1,6 @@
 // Service worker: the hub opens and works with no signal.
 // `npm run release` rewrites VERSION and PRECACHE. A new VERSION makes a new cache and deletes old ones.
-const VERSION = '0.4.1';
+const VERSION = '0.5.0';
 const CACHE = `syzygy-hub-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -25,6 +25,7 @@ const PRECACHE = [
   "./js/data/backend-firestore.js",
   "./js/data/clock.js",
   "./js/data/equip.js",
+  "./js/data/files.js",
   "./js/data/gcal.js",
   "./js/data/planner.js",
   "./js/data/scheduler.js",
@@ -45,11 +46,14 @@ const PRECACHE = [
   "./js/lib/schedule.js",
   "./js/lib/time.js",
   "./js/lib/tsheets.js",
+  "./js/lib/zip.js",
   "./js/main.js",
   "./js/screens/calendar.js",
   "./js/screens/clients.js",
+  "./js/screens/equipment-import.js",
   "./js/screens/equipment.js",
   "./js/screens/gantt-import.js",
+  "./js/screens/insurance.js",
   "./js/screens/inventory.js",
   "./js/screens/job-detail.js",
   "./js/screens/job-form.js",
@@ -80,7 +84,8 @@ const PRECACHE = [
   "./manifest.webmanifest",
   "./vendor/firebase/firebase-app.js",
   "./vendor/firebase/firebase-auth.js",
-  "./vendor/firebase/firebase-firestore.js"
+  "./vendor/firebase/firebase-firestore.js",
+  "./vendor/firebase/firebase-storage.js"
 ];
 
 self.addEventListener('install', (event) => {
