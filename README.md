@@ -67,6 +67,7 @@ Profit maths live in `app/js/lib/profit.js` with tests. Later phases add `timeEn
 - [docs/FIREBASE-SETUP.md](docs/FIREBASE-SETUP.md): one-time Firebase steps.
 - [docs/DEPLOY.md](docs/DEPLOY.md): release and FileZilla upload.
 - [docs/GOOGLE-CALENDAR-SETUP.md](docs/GOOGLE-CALENDAR-SETUP.md): one-time Google Calendar sync setup (Cloud Functions in `functions/`).
+- [docs/ASK-CLAUDE-SETUP.md](docs/ASK-CLAUDE-SETUP.md): Ask Claude (Anthropic API key as a Firebase secret, `functions/claude.js`). Claude reads hub data through tools in `app/js/lib/claude-tools.js` and only proposes changes; Keith approves each one.
 
 ## Importing the Airtable Job Base
 

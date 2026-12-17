@@ -10,6 +10,8 @@ import { navigate } from '../lib/router.js';
 import { openSheet, confirmSheet } from '../ui/sheet.js';
 import { draggable } from '../ui/drag.js';
 import { toast } from '../ui/toast.js';
+import { fileUrl } from '../data/files.js';
+import { snapReceipt } from '../ui/claude-panel.js';
 
 const STATUS = { list: 'Shopping list', ordered: 'Ordered', part: 'Part received', received: 'Received' };
 const cents = (c) => (c == null ? '—' : money(Math.round(c)));
@@ -25,7 +27,7 @@ export function renderPurchasing(root, { id } = {}) {
 
   const head = h('div.page-head',
     h('div.grow', h('p.eyebrow', 'Shopping list and purchase orders'), h('h1', 'Purchasing')),
-    h('button.btn', { type: 'button', disabled: true, title: 'Coming with Ask Claude' }, icon('camera', { size: 18 }), 'Snap receipt', h('span.note', 'later')),
+    h('button.btn', { type: 'button', onclick: snapReceipt, title: 'Photograph a receipt or attach a PDF; Claude proposes the lines' }, icon('camera', { size: 18 }), 'Snap receipt'),
     h('button.btn.primary', { type: 'button', onclick: startPurchase }, icon('plus', { size: 18 }), 'New purchase'));
 
   const column = h('div', { style: { display: 'grid', gap: '12px', alignContent: 'start' } },
@@ -155,10 +157,22 @@ function receivePanel(p) {
   const lines = structuredClone(p.lines || []);
   // What's arriving now, per line: defaults to everything still outstanding at the PO price.
   const got = lines.map((l) => ({ qty: qtyRound(Math.max(0, l.qty - (l.received || 0))), invoiceUnitCents: l.invoiceUnitCents ?? l.poPriceCents ?? 0 }));
-  const tax = h('input.input.num', { inputmode: 'decimal', placeholder: '0.00', style: { width: '120px', minHeight: '40px' }, 'aria-label': 'Tax' });
-  const freight = h('input.input.num', { inputmode: 'decimal', placeholder: '0.00', style: { width: '120px', minHeight: '40px' }, 'aria-label': 'Freight and delivery' });
-  const invoiceNo = h('input.input', { placeholder: 'e.g. 88213', style: { maxWidth: '180px' } });
-  const date = h('input.input', { type: 'date', value: todayIso(), style: { maxWidth: '180px' } });
+  // Filled in by Claude from a receipt (Ask Claude): what arrived, at what price, plus tax and freight.
+  const draft = p.draftReceipt || null;
+  if (draft) {
+    const left = [...(draft.lines || [])];
+    lines.forEach((l, i) => {
+      const k = left.findIndex((d) => d.itemId === l.itemId);
+      if (l.qty - (l.received || 0) <= 0) return;
+      if (k < 0) { got[i].qty = 0; return; }
+      const [d] = left.splice(k, 1);
+      got[i] = { qty: qtyRound(Math.min(d.qty, l.qty - (l.received || 0))), invoiceUnitCents: d.unitCents };
+    });
+  }
+  const tax = h('input.input.num', { inputmode: 'decimal', placeholder: '0.00', value: draft?.taxCents ? moneyInput(draft.taxCents) : '', style: { width: '120px', minHeight: '40px' }, 'aria-label': 'Tax' });
+  const freight = h('input.input.num', { inputmode: 'decimal', placeholder: '0.00', value: draft?.freightCents ? moneyInput(draft.freightCents) : '', style: { width: '120px', minHeight: '40px' }, 'aria-label': 'Freight and delivery' });
+  const invoiceNo = h('input.input', { placeholder: 'e.g. 88213', value: draft?.invoiceNo || '', style: { maxWidth: '180px' } });
+  const date = h('input.input', { type: 'date', value: draft?.date || todayIso(), style: { maxWidth: '180px' } });
   const sup = h('input.input', { value: p.supplier || '', 'aria-label': 'Supplier', style: { maxWidth: '240px', minHeight: '36px' }, list: 'po-suppliers' });
   sup.addEventListener('change', () => store.update('purchaseOrders', p.id, { supplier: sup.value.trim() }, 'Supplier changed'));
   const body = h('tbody');
@@ -224,6 +238,7 @@ function receivePanel(p) {
       p.orderedAt ? h('span.muted.num', { style: { fontSize: '13px' } }, `ordered ${shortDate(p.orderedAt)}`) : null),
     h('datalist', { id: 'po-suppliers' }, suppliers.map((s) => h('option', { value: s }))),
     p.status === 'part' ? h('div.notice', icon('warn', { size: 18 }), 'Part received. Enter what came in this time; tax and freight here are for this delivery only.') : null,
+    draft ? h('div.notice.claude-filled', icon('spark', { size: 18 }), h('span', { style: { flex: 1 } }, 'Lines filled by Claude from the receipt. Check the quantities and unit prices, then press Mark received.'), attachmentLinks(p)) : (p.attachments?.length ? h('div', attachmentLinks(p)) : null),
     lines.length ? h('div', { style: { overflowX: 'auto' } }, h('table.table.recv-table',
       h('thead', h('tr', h('th', 'Item'), h('th.r', 'Due'), h('th.r', 'Arrived'), h('th.r', 'PO price'), h('th.r', 'Invoice price'), h('th.r', 'Line'), h('th.r', 'Landed'), h('th', 'Check'), h('th', h('span.sr-only', 'Remove')))),
       body, foot)) : h('p.muted', { style: { margin: 0 } }, 'Add what you bought below.'),
@@ -248,9 +263,18 @@ function receivedPanel(p) {
   return h('div.card.pad', { style: { display: 'grid', gap: '16px' } },
     h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '12px', flexWrap: 'wrap' } },
       h('h2.section-title', `${p.number || 'Purchase'}`), h('span.muted.num', `${supplierName(p)} · received ${shortDate(p.receivedAt)}`)),
+    p.attachments?.length ? h('div', attachmentLinks(p)) : null,
     h('table.table',
       h('thead', h('tr', h('th', 'Item'), h('th.r', 'Qty'), h('th.r', 'Invoice price'), h('th.r', 'Landed'))),
       h('tbody', lines.map((l) => { const it = store.item(l.itemId); return h('tr', h('td', it ? h('a', { href: `#/inventory/${it.id}` }, it.name) : 'Deleted item'), h('td.r.num', `${qtyText(l.received || 0)} ${it ? unitInfo(it.unit).id : ''}`), h('td.r.num', cents(l.invoiceUnitCents)), h('td.r.num', cents(l.landedUnitCents))); }))),
     h('div', receipts.map((r) => h('p.muted.num', { style: { margin: '2px 0', fontSize: '13.5px' } }, `${shortDate(r.date)}${r.invoiceNo ? ` · invoice ${r.invoiceNo}` : ''} · tax ${money(r.taxCents)} · freight ${money(r.freightCents)}`))),
     h('p.muted', { style: { margin: 0, fontSize: '13px' } }, 'To correct a receipt, undo it right away (Ctrl-Z), or use Count on the item.'));
+}
+
+/** Links to receipt photos or PDFs kept with a purchase (attached through Ask Claude). */
+function attachmentLinks(p) {
+  return (p.attachments || []).map((a) => h('button.btn', { type: 'button', style: { minHeight: '36px' }, onclick: async () => {
+    const w = window.open('', '_blank');
+    try { const url = await fileUrl(a.path); if (w) w.location = url; else location.href = url; } catch { w?.close(); toast('That receipt is still uploading or could not be found.'); }
+  } }, icon('attach', { size: 16 }), a.type === 'application/pdf' ? 'Receipt PDF' : 'Receipt photo'));
 }

@@ -58,6 +58,10 @@ export const JOB_STATUSES = [
 ];
 export const OPEN_STATUSES = new Set(['lead', 'quoted', 'in-progress', 'finishing', 'installing', 'on-hold']);
 export const ACTIVE_STATUSES = new Set(['in-progress', 'finishing', 'installing']);
+/** The phases a new job of this type starts from: its type template, else the starter template. */
+export function templateFor(settings, type) {
+  return (settings.typeTemplates || []).find((t) => t.type === type)?.phases || settings.phaseTemplate;
+}
 export function statusLabel(id) {
   return JOB_STATUSES.find((s) => s.id === id)?.label || id || '—';
 }
@@ -75,6 +79,8 @@ export const DEFAULT_SETTINGS = {
   stalePriceDays: 90,
   jobTypes: DEFAULT_JOB_TYPES,
   phaseTemplate: STARTER_PHASES,
+  // Per job type: phases with estimated hours, built with Ask Claude from past jobs. [{ type, phases, basis }]
+  typeTemplates: [],
   overheadCategories: DEFAULT_OVERHEAD,
   overheadTarget: [0.3, 0.4],
   // Phase 4: tasks and calendar.
