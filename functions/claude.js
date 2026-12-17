@@ -12,14 +12,20 @@ const { defineSecret } = require('firebase-functions/params');
 
 const ANTHROPIC_API_KEY = defineSecret('ANTHROPIC_API_KEY');
 
-const MODEL = 'claude-opus-5-5';
+// THE MODEL. To upgrade to the top model, change this to 'claude-opus-5-5' and run
+// `firebase deploy --only functions`. Nothing else needs to change.
+const MODEL = 'claude-sonnet-5-5';
 const EFFORT = 'medium';
 const MAX_TOKENS = 32000;
 const MAX_BODY_CHARS = 9_000_000; // callable requests are capped at 10 MB; photos are resized first
 
-// US dollars per million tokens for Claude Opus 5.5 (December 2026). Only used for the
-// "about 4¢" line in the panel: the Console's billing is the real figure.
-const PRICE = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 };
+// US dollars per million tokens (December 2026). Only used for the cost shown in the panel:
+// the Console's billing is the real figure.
+const PRICES = {
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
+  'claude-opus-5-5': { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
+};
+const PRICE = PRICES[MODEL] || PRICES['claude-opus-5-5'];
 
 let sdk = null; // loaded on first use: the deploy tool times out if loading this file is slow
 function client() {

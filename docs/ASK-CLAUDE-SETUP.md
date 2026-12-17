@@ -16,7 +16,9 @@ About 15 minutes. You need a paid Anthropic API key (separate from your Claude s
 
 **Settings → Limits** ([direct link](https://platform.claude.com/settings/spend-limits)) → set a monthly spend limit, for example **$20**. If the hub ever hits it, Ask Claude stops with a clear message until the next month or until you raise it. Nothing else in the hub is affected.
 
-What to expect: Ask Claude uses Claude Opus 5.5, Anthropic's current top model for this kind of work. A question about your numbers usually costs **5 to 15 cents**; a receipt photo about **3 to 8 cents**; a job template or estimate that reads many past jobs **15 to 50 cents**. A few questions a day comes to roughly **$5 to $15 a month**. Follow-up questions in the same chat cost less because Anthropic caches the conversation for a few minutes. The panel shows what this month has cost so far, next to the Claude name.
+What to expect: Ask Claude uses **Claude Sonnet 5.5**, Anthropic's mid-priced model, which is plenty for questions about your numbers and reading receipts. A question usually costs **2 to 8 cents**; a receipt photo about **1 to 4 cents**; a job template or estimate that reads many past jobs **8 to 25 cents**. A few questions a day comes to roughly **$2 to $8 a month**. Follow-up questions in the same chat cost less because Anthropic caches the conversation for a few minutes. The panel shows what this month has cost so far, next to the Claude name.
+
+**Upgrading later:** to switch to the top model (Claude Opus 5.5, about twice the price), change the `MODEL` line near the top of `functions/claude.js` to `'claude-opus-5-5'` and run `firebase deploy --only functions`. No app upload needed.
 
 ## 4. Store the key as a secret and deploy
 
@@ -52,7 +54,7 @@ If you see *"Claude's helper isn't deployed yet"*, step 4 didn't finish. If you 
 
 ## How it works
 
-- The panel and Claude's tools run in the browser, against the hub data already on your device. The Cloud Function `claudeAsk` adds the API key and forwards each turn to Anthropic. It only answers your Google account, and it fixes the model (Claude Opus 5.5), effort and length so the cost can't drift.
+- The panel and Claude's tools run in the browser, against the hub data already on your device. The Cloud Function `claudeAsk` adds the API key and forwards each turn to Anthropic. It only answers your Google account, and it fixes the model (the `MODEL` line), effort and length so the cost can't drift.
 - Claude can only **read** hub data and **propose** changes. Every change comes as a card with Approve and Reject; Approve saves it like any other edit (with Undo), Reject does nothing.
 - What Claude can propose: recording a receipt (it fills a purchase order and opens the receive screen, where you press Mark received), an outside job cost, a job template for a job type (Settings → Job type templates), an estimate (a new Lead job, or new figures on an unstarted job), and a new shop rate.
 - Receipt photos you send are kept with the purchase order in Firebase Storage (under `receipts/`).
