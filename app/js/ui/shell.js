@@ -5,7 +5,6 @@ import * as store from '../data/store.js';
 import { navigate } from '../lib/router.js';
 import { initials } from '../lib/format.js';
 import { statusLabel } from '../data/template.js';
-import { openSheet } from './sheet.js';
 import { openPullSheet, openJobCostSheet } from './stock-sheets.js';
 import { openClockSheet, openRunningSheet, openEntrySheet } from './time-sheets.js';
 import * as clock from '../data/clock.js';
@@ -13,6 +12,7 @@ import { stopwatch, localDate } from '../lib/time.js';
 import * as gcal from '../data/gcal.js';
 import { openTaskSheet, openBlockSheet } from './plan-editors.js';
 import { dayStartMin } from '../data/planner.js';
+import { toggleClaude } from './claude-panel.js';
 
 /** The job on screen, if any, so quick add fills it in. */
 function currentJobId() {
@@ -233,13 +233,6 @@ function addButton() {
   return wrap;
 }
 
-function askClaude() {
-  openSheet({
-    title: 'Ask Claude',
-    body: h('div',
-      h('p', { style: { marginTop: 0 } }, 'Claude will read receipts, build job templates, draft estimates from past jobs and answer questions about your numbers. It will always propose changes for you to approve.'),
-      h('p.muted', { style: { marginBottom: 0 } }, 'This panel arrives once there are hours and materials to talk about, after the time clock (Phase 3).')),
-  });
-}
+function askClaude() { toggleClaude(); }
 
 export { initials };

@@ -142,7 +142,7 @@ export function receive(poId, got, { taxCents = 0, freightCents = 0, invoiceNo =
   }
   const complete = lines.every((l) => (l.received || 0) >= l.qty);
   const receipts = [...(po.receipts || []), { at: now(), date, invoiceNo, taxCents, freightCents, lines: arrived.map((g, k) => ({ lineIndex: g.lineIndex, qty: g.qty, invoiceUnitCents: g.invoiceUnitCents, landedUnitCents: landed[k].landedUnitCents })) }];
-  ops.push({ type: 'merge', coll: 'purchaseOrders', id: poId, data: { lines, receipts, status: complete ? 'received' : 'part', taxCents: (po.taxCents || 0) + taxCents, freightCents: (po.freightCents || 0) + freightCents, receivedAt: date } });
+  ops.push({ type: 'merge', coll: 'purchaseOrders', id: poId, data: { lines, receipts, status: complete ? 'received' : 'part', draftReceipt: null, taxCents: (po.taxCents || 0) + taxCents, freightCents: (po.freightCents || 0) + freightCents, receivedAt: date } });
   store.batch(ops, `${po.number || 'Purchase'} received: ${arrived.length} ${arrived.length === 1 ? 'line' : 'lines'}, ${items.size} average ${items.size === 1 ? 'cost' : 'costs'} updated`);
 }
 

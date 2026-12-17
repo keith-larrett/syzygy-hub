@@ -1,10 +1,13 @@
 {
   "name": "syzygy-hub-functions",
   "private": true,
-  "description": "Server helpers for the hub: keeps the Google Calendar refresh token and hands the app short-lived access tokens.",
+  "description": "Server helpers for the hub: Google Calendar tokens, and the Anthropic API key for Ask Claude.",
   "main": "index.js",
-  "engines": { "node": "22" },
+  "engines": {
+    "node": "22"
+  },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "firebase-admin": "^13.6.0",
     "firebase-functions": "^7.4.0"
   }

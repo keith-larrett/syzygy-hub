@@ -4,7 +4,7 @@ import { icon } from '../lib/icons.js';
 import { money, rate, hours, parseMoney, moneyInput, todayIso } from '../lib/format.js';
 import { quoteCheck, STATUS_WORD } from '../lib/profit.js';
 import * as store from '../data/store.js';
-import { phasesFromTemplate, JOB_STATUSES } from '../data/template.js';
+import { phasesFromTemplate, templateFor, JOB_STATUSES } from '../data/template.js';
 import { navigate } from '../lib/router.js';
 import { openSheet } from '../ui/sheet.js';
 import { statusWordChip } from '../ui/bits.js';
@@ -25,7 +25,7 @@ export function renderJobForm(root, { jobId, clientId } = {}) {
     materialsEstimateCents: null,
     startDate: todayIso(),
     address: '',
-    phases: phasesFromTemplate(s.phaseTemplate),
+    phases: phasesFromTemplate(templateFor(s, s.jobTypes[0])),
     notes: '',
   };
   draft.phases ||= [];
@@ -137,7 +137,11 @@ export function renderJobForm(root, { jobId, clientId } = {}) {
   function build() {
     const statusSelect = h('select.input', { id: 'f-status', onchange: (e) => { draft.status = e.target.value; } },
       JOB_STATUSES.map((st) => h('option', { value: st.id, selected: st.id === draft.status }, st.label)));
-    const typeSelect = h('select.input', { id: 'f-type', onchange: (e) => { draft.type = e.target.value; } },
+    const typeSelect = h('select.input', { id: 'f-type', onchange: (e) => {
+      draft.type = e.target.value;
+      // A new job picks up its type's template (phases and hours, built with Ask Claude) if there is one.
+      if (!existing) { draft.phases = phasesFromTemplate(templateFor(s, draft.type)); rerender(); }
+    } },
       typeOptions.map((t) => h('option', { value: t, selected: t === draft.type }, t)));
     if (errors.client) clientSelect.setAttribute('aria-invalid', 'true'); else clientSelect.removeAttribute('aria-invalid');
     if (errors.name) nameInput.setAttribute('aria-invalid', 'true'); else nameInput.removeAttribute('aria-invalid');
@@ -148,7 +152,7 @@ export function renderJobForm(root, { jobId, clientId } = {}) {
         existing ? h('a', { href: `#/jobs/${existing.id}` }, existing.name) : null, existing ? icon('chevronRight') : null,
         h('span', existing ? 'Edit' : 'New job')),
       h('div.page-head',
-        h('div.grow', h('p.eyebrow', existing ? 'Edit job' : `From the ${s.phaseTemplate.length}-phase starter template`), h('h1', existing ? existing.name : 'New job')),
+        h('div.grow', h('p.eyebrow', existing ? 'Edit job' : (s.typeTemplates || []).some((t) => t.type === draft.type) ? `From the ${draft.type} template` : `From the ${s.phaseTemplate.length}-phase starter template`), h('h1', existing ? existing.name : 'New job')),
         h('a.btn', { href: existing ? `#/jobs/${existing.id}` : '#/jobs' }, 'Cancel'),
         h('button.btn.primary.lg', { type: 'button', onclick: save }, icon('check', { size: 18 }), existing ? 'Save job' : 'Create job')),
       h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 360px', gap: '20px', alignItems: 'start' }, class: 'job-form-grid' },

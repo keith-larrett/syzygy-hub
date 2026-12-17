@@ -5,9 +5,12 @@
 // keeps it in Firestore (private/google, never sent to the browser), and hands the app a fresh
 // one-hour token whenever it asks. Only the owner's Google account can call these.
 //
+// Also: claudeAsk, the server half of the Ask Claude panel (keeps the Anthropic API key here).
+//
 // Deploy (from the repo folder):  firebase deploy --only functions
-// The first deploy asks for OWNER_EMAIL and GOOGLE_CLIENT_ID; the secret is set once with
+// The first deploy asks for OWNER_EMAIL and GOOGLE_CLIENT_ID; the secrets are set once with
 //   firebase functions:secrets:set GOOGLE_CLIENT_SECRET
+//   firebase functions:secrets:set ANTHROPIC_API_KEY
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { defineSecret, defineString } = require('firebase-functions/params');
 
@@ -98,3 +101,10 @@ exports.googleDisconnect = onCall(opts, async (req) => {
   await ref().delete();
   return { ok: true };
 });
+
+// ---------- Ask Claude ----------
+// The browser runs the conversation and Claude's read-only tools against the hub's own data; this
+// function only forwards each turn to the Anthropic API with the key, which never leaves the server.
+// Model, effort and limits are fixed here so the browser can't change what it costs.
+// See docs/ASK-CLAUDE-SETUP.md.
+exports.claudeAsk = require('./claude').claudeAsk(onCall, HttpsError, owner, fs);

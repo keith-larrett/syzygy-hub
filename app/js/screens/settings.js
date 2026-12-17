@@ -95,6 +95,7 @@ export function renderSettings(root) {
           store.saveSettings({ phaseTemplate: STARTER_PHASES }, 'Template reset');
         }
       } }, 'Reset to the 13-phase starter')),
+    typeTemplatesSection(section, s),
     importSection(section),
     section('Backup', 'Download everything in the hub as a JSON file. Firestore keeps its own copy too.',
       h('button.btn', { type: 'button', onclick: exportBackup }, icon('download', { size: 18 }), 'Download backup')),
@@ -257,4 +258,19 @@ function exportBackup() {
   a.download = `syzygy-hub-backup-${data.exportedAt.slice(0, 10)}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// Job type templates: phases with hours for one job type, built with Ask Claude from past jobs.
+function typeTemplatesSection(section, s) {
+  const tt = [...(s.typeTemplates || [])].sort((a, b) => a.type.localeCompare(b.type));
+  const total = (phases) => phases.filter((p) => p.on !== false && p.billable !== false).reduce((a, p) => a + (p.estMinutes || 0), 0);
+  return section('Job type templates', 'A new job of one of these types starts from its own phases and estimated hours instead of the starter template. Ask Claude to build one from your past jobs.',
+    tt.length ? h('div', tt.map(({ type: t, phases, basis }) => h('div', { style: { display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--line)' } },
+      h('span', h('span', { style: { fontWeight: 500 } }, t), h('span.muted', { style: { fontSize: '13px' } }, ` · ${plural(phases.length, 'phase')} · ${Math.round(total(phases) / 6) / 10} h${basis ? ` · ${basis}` : ''}`)),
+      h('button.btn', { type: 'button', onclick: async () => {
+        if (await confirmSheet({ title: `Remove the ${t} template?`, message: `New ${t} jobs will start from the starter template again. Existing jobs don't change.`, confirmLabel: 'Remove' })) {
+          store.saveSettings({ typeTemplates: (store.settings().typeTemplates || []).filter((x) => x.type !== t) }, `${t} template removed`);
+        }
+      } }, 'Remove'))))
+      : h('p.muted', { style: { margin: 0 } }, 'None yet.'));
 }
