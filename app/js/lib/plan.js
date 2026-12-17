@@ -380,6 +380,8 @@ export function blockToEvent(b, { timeZone, tasks = [] } = {}) {
     summary: b.title || '(untitled)',
     location: b.address || '',
     description: [b.notes || '', list].filter(Boolean).join('\n\n'),
+    // No pop-up, email or text reminders: Keith works from the hub, not Google's alerts.
+    reminders: { useDefault: false, overrides: [] },
     extendedProperties: { private: {
       hubId: b.id || '', cat: b.cat || '', jobId: b.jobId || '', phase: b.phase == null ? '' : String(b.phase),
       projectId: b.projectId || '', fixed: b.fixed ? '1' : '', startClock: b.startClock ? '1' : '', done: b.done ? '1' : '',

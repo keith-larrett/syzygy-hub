@@ -250,11 +250,39 @@ async function syncOnce() {
   // 2. Pull Keith's calendar, then the ones he only shows.
   await pullCalendar(cal, { own: true, importAsBlocks: g.importAsBlocks !== false });
   for (const other of g.showCalendars || []) if (other && other !== cal) await pullCalendar(other, { own: false });
+  // 2b. Once: switch reminders off on events synced before the hub sent "no reminders".
+  if (g.remindersOff !== 2) await silenceAll(cal);
   // 3. Calendars he stopped showing: drop their read-only blocks.
   const keep = new Set([cal, ...(g.showCalendars || [])]);
   const stale = store.allBlocks().filter((b) => b.gCal && !keep.has(b.gCal) && b.readOnly);
   if (stale.length) await store.syncWrite(stale.map((b) => ({ type: 'delete', coll: 'blocks', id: b.id })));
   setStatus({ kind: 'idle', lastSync: new Date(), message: '', connected: true });
+}
+
+/**
+ * Turn off reminders on every event in Keith's hub calendar in the sync window. A repeating event is
+ * changed once, on its series, so every repeat goes quiet. Events Google won't let us change
+ * (invitations from others) are skipped.
+ */
+async function silenceAll(cal) {
+  const quiet = { reminders: { useDefault: false, overrides: [] } };
+  const done = new Set();
+  const ops = [];
+  for (const b of store.allBlocks()) {
+    if (b.gCal !== cal || !b.gId) continue;
+    const series = b.gSeries || (b.source === 'google' && (b.gId || '').includes('_') ? b.gId.split('_')[0] : null);
+    const id = series || b.gId;
+    if (done.has(id)) continue;
+    done.add(id);
+    try {
+      const ev = await api(`/calendars/${enc(cal)}/events/${enc(id)}`, { method: 'PATCH', body: quiet });
+      if (!series && ev?.etag) ops.push({ type: 'merge', coll: 'blocks', id: b.id, data: { gEtag: ev.etag } });
+    } catch (e) {
+      if (![403, 404, 410].includes(e.status)) throw e;
+    }
+  }
+  ops.push({ type: 'merge', coll: 'settings', id: 'main', data: { google: { ...cfg(), remindersOff: 2 } } });
+  await store.syncWrite(ops);
 }
 
 /**
