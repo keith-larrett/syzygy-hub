@@ -177,3 +177,8 @@ test('timed tasks inside a block: slots, placement and the Google description', 
   assert.equal(eventToBlock({ ...ev, start: { dateTime: b.start }, end: { dateTime: b.end } }).notes, 'Bring clamps');
   assert.equal(blockToEvent({ ...b, notes: '' }, { tasks: [] }).description, '');
 });
+
+test('hub events carry no Google reminders', () => {
+  const ev = blockToEvent({ id: 'b1', title: 'Email and admin', date: '2026-12-17', start: isoAt('2026-12-17', 450), end: isoAt('2026-12-17', 480) });
+  assert.deepEqual(ev.reminders, { useDefault: false, overrides: [] });
+});
