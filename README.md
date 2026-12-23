@@ -56,7 +56,7 @@ Amounts in integer cents, time in minutes, dates as ISO strings.
 
 | Collection | Fields |
 |---|---|
-| `settings/main` | shopRateCents, amberBand, snapMinutes, workingDay, stalePriceDays, jobTypes[], phaseTemplate[] |
+| `settings/main` | shopRateCents, amberBand, snapMinutes, workingDay, stalePriceDays, jobTypes[], phaseTemplate[], typeTemplates[], templates[] (saved from a job: {id, name, phases}) |
 | `clients` | name, contactName, phone, email, address, siteCard {gate, parking, notes}, notes, since, source |
 | `jobs` | clientId, name, number, type, status, quoteCents, materialsEstimateCents, estMinutes (the one time estimate; older jobs without it add up their phases), startDate, endDate, address, phases [{n, name, on, optional, billable, estMinutes, steps[] (the phase's tasks)}], notes, legacy {source, materialsCents, hiredLaborCents, ownerMinutes, …} |
 

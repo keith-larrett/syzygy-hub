@@ -10,7 +10,8 @@ import { openSheet, confirmSheet } from '../ui/sheet.js';
 import { statusWordChip } from '../ui/bits.js';
 import { toast } from '../ui/toast.js';
 import { planTree } from '../ui/plan-tree.js';
-import { toDraft, fromDraft, nextPhaseNumber, taskChanges } from '../lib/phases.js';
+import { saveTemplateSheet, chooseTemplateSheet } from '../ui/template-sheets.js';
+import { toDraft, fromDraft, nextPhaseNumber, taskChanges, templatePhases, applyTemplate } from '../lib/phases.js';
 import { phaseHours } from './job-detail.js';
 import * as planner from '../data/planner.js';
 
@@ -73,15 +74,49 @@ export function renderJobForm(root, { jobId, clientId } = {}) {
   const estInput = h('input.input.num', { id: 'f-est', inputmode: 'decimal', value: hoursText(), placeholder: '0',
     oninput: (e) => { estTouched = true; const v = parseHours(e.target.value); if (!Number.isNaN(v)) { draft.estMinutes = v; updateCheck(); } } });
 
+  /** Phase numbers that something recorded on the job points at. */
+  const usedNumbers = () => (existing ? [...(existing.phases || []).map((p) => p.n), ...[...store.entriesForJob(existing.id), ...store.tasksForJob(existing.id), ...store.movesForJob(existing.id), ...store.costsForJob(existing.id), ...store.allBlocks().filter((b) => b.jobId === existing.id)].map((x) => x.phase)] : []);
+  const clocked = (n) => (existing && phaseHours(existing).find((r) => r.n === n)?.minutes) || 0;
+  let templateName = '';
+
+  function useTemplate() {
+    chooseTemplateSheet({
+      // A new job still showing the list it started with has nothing worth keeping.
+      canAdd: draft.phases.some((p) => p.on !== false) && (!!existing || planTouched),
+      onPick: (t, mode) => {
+        const before = { phases: draft.phases, touched: planTouched, est: draft.estMinutes, name: templateName };
+        draft.phases = existing || mode === 'add'
+          ? applyTemplate(draft.phases, t.phases, { mode, used: usedNumbers(), keep: (p) => clocked(p.n) > 0 })
+          : toDraft(phasesFromTemplate(t.phases));
+        planTouched = true;
+        if (t.own) templateName = t.name;
+        // Templates by job type carry an estimate; use it only where none has been given.
+        const est = estimatedMinutes({ phases: t.phases });
+        if (!draft.estMinutes && est && !estTouched) { draft.estMinutes = est; estInput.value = hoursText(); updateCheck(); }
+        tree.draw();
+        toast(mode === 'add' ? `Added ${t.name}` : `Now using ${t.name}`, { duration: 6000, action: h('button.btn', { type: 'button', onclick: () => {
+          draft.phases = before.phases; planTouched = before.touched; templateName = before.name;
+          draft.estMinutes = before.est; estInput.value = hoursText(); updateCheck(); tree.draw();
+          toast('Put back');
+        } }, 'Undo') });
+      },
+    });
+  }
+
+  function saveAsTemplate() {
+    if (!draft.phases.some((p) => p.on !== false && (p.name.trim() || p.items.length))) { toast('Add a phase first.'); return; }
+    if (tree.badPhase()) { toast('Give this phase a name, or delete it.'); return; }
+    saveTemplateSheet({ phases: templatePhases(draft.phases), suggest: templateName || draft.name.trim(), onSaved: (name) => { templateName = name; } });
+  }
+
   const tree = planTree({
+    actions: [
+      h('button.btn.small', { type: 'button', onclick: useTemplate }, icon('download', { size: 16 }), 'Use a template'),
+      h('button.btn.small', { type: 'button', onclick: saveAsTemplate }, icon('duplicate', { size: 16 }), 'Save as template')],
     phases: () => draft.phases,
     onChange: () => { planTouched = true; },
-    newNumber: () => {
-      const used = existing ? [...store.entriesForJob(existing.id), ...store.tasksForJob(existing.id), ...store.movesForJob(existing.id), ...store.costsForJob(existing.id), ...store.allBlocks().filter((b) => b.jobId === existing.id)].map((x) => x.phase) : [];
-      return nextPhaseNumber([...draft.phases, ...(existing?.phases || [])], used);
-    },
-    clockedHours: (n) => { const m = existing && phaseHours(existing).find((r) => r.n === n)?.minutes; return m ? `${hours(m)} h` : ''; },
-    starter: () => toDraft(phasesFromTemplate(templateFor(s, draft.type))),
+    newNumber: () => nextPhaseNumber(draft.phases, usedNumbers()),
+    clockedHours: (n) => (clocked(n) ? `${hours(clocked(n))} h` : ''),
   });
 
   function updateCheck() {
@@ -194,8 +229,7 @@ export function renderJobForm(root, { jobId, clientId } = {}) {
               field('Quote', quoteInput, { id: 'f-quote', err: errors.quote }))),
           h('div.card.pad', tree.el),
           h('div.card.pad',
-            field('Job site address', h('input.input', { id: 'f-addr', value: draft.address || '', placeholder: 'Same as client', oninput: (e) => { draft.address = e.target.value; } }), { id: 'f-addr' }),
-            h('label.field', { style: { marginTop: '16px' } }, 'Notes', h('textarea.input', { oninput: (e) => { draft.notes = e.target.value; } }, draft.notes || '')))),
+            h('label.field', 'Notes', h('textarea.input', { oninput: (e) => { draft.notes = e.target.value; } }, draft.notes || '')))),
         checkHost));
     updateCheck();
   }

@@ -7,6 +7,7 @@ import { STARTER_PHASES } from '../data/template.js';
 import { openSheet, confirmSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
 import { editSteps } from './job-form.js';
+import { countText } from '../ui/template-sheets.js';
 import { APP_VERSION } from '../version.js';
 import { isHistory } from '../lib/history.js';
 import { openTsheetsImport } from './tsheets-import.js';
@@ -88,6 +89,7 @@ export function renderSettings(root) {
     section('Inventory', 'A price is stale when an item hasn\'t been bought for this many days, so you know to check it before quoting.',
       h('label.field', 'Stale price after (days)', staleInput)),
     section('Job types', 'One per line. Used on the New job form.', typesInput),
+    savedTemplatesSection(section, s),
     section('Job starter template', 'Phases and tasks copied onto every new job. Changing the template never changes existing jobs.',
       templateList,
       h('button.btn', { type: 'button', style: { marginTop: '12px' }, onclick: async () => {
@@ -258,6 +260,17 @@ function exportBackup() {
   a.download = `syzygy-hub-backup-${data.exportedAt.slice(0, 10)}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// Keith's own templates, saved from a job's form.
+function savedTemplatesSection(section, s) {
+  const list = [...(s.templates || [])].sort((a, b) => a.name.localeCompare(b.name));
+  return section('Job templates', 'Phases and tasks you saved from a job. Bring one into any job with "Use a template" on its Edit screen.',
+    list.length ? h('div', list.map((t) => h('div', { style: { display: 'grid', gridTemplateColumns: '1fr auto auto', gap: '12px', alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--line)' } },
+      h('span', h('span', { style: { fontWeight: 500 } }, t.name), h('span.muted', { style: { fontSize: '13px' } }, ` · ${countText(t.phases)}`)),
+      h('a.btn', { href: `#/templates/${t.id}` }, 'Edit'),
+      h('button.btn', { type: 'button', 'aria-label': `Delete template ${t.name}`, onclick: () => store.saveSettings({ templates: (store.settings().templates || []).filter((x) => x.id !== t.id) }, `Template "${t.name}" deleted`) }, 'Delete'))))
+      : h('p.muted', { style: { margin: 0 } }, 'None yet. Open a job, press Edit, then "Save as template".'));
 }
 
 // Job type templates: phases with hours for one job type, built with Ask Claude from past jobs.

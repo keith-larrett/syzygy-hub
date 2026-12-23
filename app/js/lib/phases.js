@@ -70,3 +70,65 @@ export function taskChanges(before, draft, tasks) {
   }
   return { change, add, remove };
 }
+
+// ---------- Job templates ----------
+// Settings hold templates: [{ id, name, phases }]. A template is only names: phases with their tasks
+// and whether they bill. No dates, hours or finished marks from the job it was saved from.
+
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The phases to store in a template, numbered in order. 0 stays for an unbilled first phase (lead and design). */
+export function templatePhases(draft) {
+  let n = 1;
+  return fromDraft(draft).filter((p) => p.on !== false && p.name).map((p) => {
+    const billable = p.billable !== false;
+    return { n: !billable && p.n === 0 ? 0 : n++, name: p.name, on: true, optional: false, billable, estMinutes: 0, steps: p.steps };
+  });
+}
+
+/** Add or replace (same name) a template in the list. */
+export function putTemplate(list, { id, name, phases }) {
+  const at = list.findIndex((t) => same(t.name, name));
+  return at < 0 ? [...list, { id, name: name.trim(), phases }] : list.map((t, i) => (i === at ? { ...t, name: name.trim(), phases } : t));
+}
+export const findTemplate = (list, name) => (list || []).find((t) => same(t.name, name)) || null;
+
+/**
+ * Bring a template's phases into a job that already has some. Returns a new draft; the old one is untouched.
+ *   mode 'add':     keeps everything and adds the phases and tasks that are missing.
+ *   mode 'replace': the list becomes the template's, plus any phase keep(phase) says must stay
+ *                   (one with time clocked on it).
+ * A phase with the same name as one on the job is that phase: it keeps its number, dates and time.
+ * Others get numbers nothing on the job has used, so old time never lands on a new phase.
+ */
+export function applyTemplate(draft, phases, { mode = 'add', used = [], keep = () => false } = {}) {
+  let next = nextPhaseNumber(draft, used);
+  const matched = new Set();
+  const fresh = []; const merged = new Map(); const order = [];
+  for (const t of phases) {
+    const cur = draft.find((p) => same(p.name, t.name) && !matched.has(p));
+    const titles = t.steps || [];
+    let p;
+    if (cur) {
+      matched.add(cur);
+      const has = (title) => cur.items.find((i) => same(i.title, title));
+      const items = mode === 'add'
+        ? [...cur.items, ...titles.filter((x) => !has(x)).map((title) => ({ title, from: null }))]
+        : titles.map((title) => ({ title, from: has(title)?.from || null }));
+      p = { ...cur, on: true, items: items.map((i) => ({ ...i })) };
+      if (mode === 'replace') {
+        p.billable = t.billable !== false;
+        if (p.billable && p.n === 0) p.n = next++; // 0 always means unbilled lead and design
+      }
+      merged.set(cur, p);
+    } else {
+      const lead = t.n === 0 && t.billable === false && !draft.some((x) => x.n === 0) && !used.includes(0);
+      p = { n: lead ? 0 : next++, name: t.name, on: true, optional: false, billable: t.billable !== false, estMinutes: 0, items: titles.map((title) => ({ title, from: null })) };
+      fresh.push(p);
+    }
+    order.push(p);
+  }
+  const copy = (p) => ({ ...p, items: p.items.map((i) => ({ ...i })) });
+  if (mode === 'add') return [...draft.map((p) => merged.get(p) || copy(p)), ...fresh];
+  return [...order, ...draft.filter((p) => !matched.has(p) && keep(p)).map(copy)];
+}
