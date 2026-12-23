@@ -155,6 +155,8 @@ export function phaseActuals(job, entries, now = Date.now()) {
     const est = phaseEstimate(job, p);
     return { n: p.n, name: p.name, on: p.on !== false, billable: p.billable !== false, estMinutes: est, minutes, overMinutes: est ? Math.max(0, minutes - est) : 0 };
   });
+  // Lead time stays visible on a job whose lead and design phase was renamed, billed or deleted.
+  if (byPhase.get(0) && !rows.some((r) => r.n === 0)) rows.unshift({ n: 0, name: 'Lead and design', on: true, billable: false, estMinutes: 0, minutes: byPhase.get(0), overMinutes: 0 });
   if (none) rows.push({ n: null, name: 'No phase', on: true, billable: true, estMinutes: 0, minutes: none, overMinutes: 0 });
   return rows;
 }

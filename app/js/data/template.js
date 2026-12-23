@@ -81,6 +81,8 @@ export const DEFAULT_SETTINGS = {
   phaseTemplate: STARTER_PHASES,
   // Per job type: phases with estimated hours, built with Ask Claude from past jobs. [{ type, phases, basis }]
   typeTemplates: [],
+  // Keith's own, saved from a job under a name (lib/phases.js). [{ id, name, phases }]
+  templates: [],
   overheadCategories: DEFAULT_OVERHEAD,
   overheadTarget: [0.3, 0.4],
   // Phase 4: tasks and calendar.

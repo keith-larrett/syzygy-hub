@@ -250,7 +250,11 @@ dialog.sheet .sheet-foot { display: flex; gap: 10px; justify-content: flex-end; 
 @media (prefers-reduced-motion: reduce) { .spinner, .skeleton { animation: none; } }
 
 /* Job form */
-.pt-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.pt-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.pt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tpl-row { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--line); cursor: pointer; }
+.tpl-row:first-child { border-top: 0; }
+.tpl-preview { margin-top: 10px; padding: 12px; background: var(--surface-2); border-radius: 8px; font-size: 13.5px; line-height: 1.5; display: grid; gap: 4px; max-height: 240px; overflow: auto; }
 .pt-phase { border-top: 1px solid var(--line); padding: 4px 0 8px; }
 .pt-head, .pt-task { display: flex; align-items: center; gap: 4px; border-radius: 8px; min-width: 0; }
 .pt-head .pt-input { font-weight: 600; font-size: 15.5px; }

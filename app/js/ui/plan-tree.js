@@ -16,10 +16,10 @@ import { toast } from './toast.js';
  *   phases: () => the draft phases array (read again on every draw)
  *   newNumber: () => number for a new phase
  *   clockedHours: (n) => text like "12 h" when time is recorded on the phase, else ''
- *   starter: () => draft phases to offer when the job has none
+ *   actions: buttons for the header (templates, on the job form)
  *   badPhase(): the first phase with no name (marked and focused), or null
  */
-export function planTree({ phases, newNumber, clockedHours, starter, onChange }) {
+export function planTree({ phases, newNumber, clockedHours, actions = [], onChange }) {
   const el = h('div.plan-tree');
   const closed = new Set();
   let badge = null;
@@ -159,11 +159,10 @@ export function planTree({ phases, newNumber, clockedHours, starter, onChange })
     clear(el).append(
       h('div.pt-top',
         h('h2.section-title', 'Phases and tasks'),
-        vis.length ? h('button.btn.ghost.small', { type: 'button', onclick: () => { if (allClosed) closed.clear(); else vis.forEach((p) => closed.add(p)); draw(); } }, allClosed ? 'Expand all' : 'Collapse all') : ''),
+        h('div.pt-actions', actions, vis.length ? h('button.btn.ghost.small', { type: 'button', onclick: () => { if (allClosed) closed.clear(); else vis.forEach((p) => closed.add(p)); draw(); } }, allClosed ? 'Expand all' : 'Collapse all') : null)),
       ...(vis.length ? vis.map(phaseSection) : [h('p.muted', { style: { margin: '4px 0 12px' } }, 'No phases yet.')]),
       h('div.pt-foot',
-        h('button.btn', { type: 'button', onclick: addPhase }, icon('plus', { size: 18 }), 'Add phase'),
-        phases().length ? null : h('button.btn', { type: 'button', onclick: () => { phases().push(...starter()); changed(); } }, 'Add the starter phases')));
+        h('button.btn', { type: 'button', onclick: addPhase }, icon('plus', { size: 18 }), 'Add phase')));
     // Phases switched off before the switches went away stay out of the list, but aren't lost.
     if (off.length) {
       el.append(h('div.pt-off', h('span.muted', 'Switched off earlier. Click to use on this job:'),

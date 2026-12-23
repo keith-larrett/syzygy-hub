@@ -9,6 +9,7 @@ import { initToasts, toast } from './ui/toast.js';
 import { renderJobs } from './screens/jobs.js';
 import { renderJobDetail } from './screens/job-detail.js';
 import { renderJobForm } from './screens/job-form.js';
+import { renderTemplateForm } from './screens/template-form.js';
 import { renderClients, renderClientForm } from './screens/clients.js';
 import { renderSettings } from './screens/settings.js';
 import { renderInventory, renderItemForm } from './screens/inventory.js';
@@ -92,6 +93,7 @@ function defineRoutes() {
   route('/profit', () => view('profit', 'Profit', renderProfit));
   route('/profit/:id', ({ id }) => view('profit', store.job(id)?.name || 'Profit', (r) => renderJobProfit(r, { id })));
   route('/reports', () => view('reports', 'Shop rate', renderReports));
+  route('/templates/:id', ({ id }) => view('settings', 'Job template', (r) => renderTemplateForm(r, { id }), { live: false }));
   route('/settings', () => view('settings', 'Settings', renderSettings));
   route('/calendar', () => view('calendar', 'Calendar', renderCalendar));
   route('/tasks', () => view('tasks', 'Tasks', renderTasks));

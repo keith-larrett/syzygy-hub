@@ -168,6 +168,7 @@ const READERS = {
       inventory: { items: items.length, low: items.filter((i) => isLow(i)).length, stalePrices: items.filter((i) => isStale(i, s.stalePriceDays, now)).length },
       starterTemplate: s.phaseTemplate.map((p) => ({ n: p.n, name: p.name, optional: !!p.optional, billable: p.billable !== false, estHours: hrs(p.estMinutes || 0) })),
       typeTemplates: (s.typeTemplates || []).map((t) => t.type),
+      savedTemplates: (s.templates || []).map((t) => ({ name: t.name, phases: t.phases.map((p) => ({ name: p.name, tasks: p.steps })) })),
       jobTypes: s.jobTypes,
     };
   },
