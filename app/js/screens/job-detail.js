@@ -11,7 +11,6 @@ import { openPullSheet, openJobCostSheet, stepper } from '../ui/stock-sheets.js'
 import * as stock from '../data/stock.js';
 import { qtyText, unitInfo } from '../lib/inventory.js';
 import { jobMatcher } from '../lib/history.js';
-import { editSteps } from './job-form.js';
 import { phaseActuals } from '../lib/profit.js';
 import { entryMinutes, isRunning, hm } from '../lib/time.js';
 import { openClockSheet, openEntrySheet } from '../ui/time-sheets.js';
@@ -114,22 +113,17 @@ export function estActualBars(row, max) {
 }
 
 function overviewTab(host, job, client, p) {
-  const phases = job.phases || [];
-  const actual = new Map(phaseHours(job).map((r) => [r.n, r.minutes]));
-  const onCount = phases.filter((x) => x.on !== false).length;
+  const rows = phaseHours(job).filter((r) => r.on || r.minutes);
   const phaseList = h('div.card.pad',
     h('div', { style: { display: 'flex', alignItems: 'baseline', marginBottom: '12px' } },
       h('h2.section-title', { style: { flex: 1 } }, 'Phases'),
-      h('span.num.muted', { style: { fontSize: '13px' } }, `${onCount} of ${phases.length} on · est ${hours(p.estMinutes)} h`)),
-    phases.length ? h('div', phases.map((ph) => h('div', { style: { display: 'grid', gridTemplateColumns: '28px 1fr auto', gap: '12px', alignItems: 'center', padding: '9px 0', borderTop: '1px solid var(--line)' } },
-      h('span.num.muted', ph.n),
-      h('span', { style: { textDecoration: ph.on === false ? 'line-through' : 'none', color: ph.on === false ? 'var(--muted)' : 'inherit' } }, ph.name),
-      h(`span.num${ph.estMinutes && (actual.get(ph.n) || 0) > ph.estMinutes ? '.neg' : '.muted'}`, { style: { fontSize: '13px' } },
-        ph.on === false && !actual.get(ph.n) ? 'Switched off'
-          : ph.billable === false ? `${actual.get(ph.n) ? `${hours(actual.get(ph.n))} h · ` : ''}overhead`
-            : `${hours(actual.get(ph.n) || 0)} / ${ph.estMinutes ? hours(ph.estMinutes) : 0} h`))))
+      h('span.num.muted', { style: { fontSize: '13px' } }, `est ${hours(p.estMinutes)} h`)),
+    rows.length ? h('div', rows.map((r) => h('div', { style: { display: 'grid', gridTemplateColumns: '28px 1fr auto', gap: '12px', alignItems: 'center', padding: '9px 0', borderTop: '1px solid var(--line)' } },
+      h('span.num.muted', r.n ?? '–'),
+      h('span', r.name),
+      h(`span.num${r.overMinutes ? '.neg' : '.muted'}`, { style: { fontSize: '13px' } }, phaseHoursText(r)))))
       : h('p.muted', 'No phases. Imported jobs keep their totals only; add phases from Edit if you want them.'),
-    h('p.muted', { style: { fontSize: '13px', margin: '12px 0 0' } }, 'Actual / estimated hours. Lead and design is overhead, so it never counts against the quote.'));
+    h('p.muted', { style: { fontSize: '13px', margin: '12px 0 0' } }, 'Hours clocked on each phase. Lead and design is overhead, so it never counts against the quote.'));
 
   const side = h('div', { style: { display: 'grid', gap: '16px', alignContent: 'start' } });
   if (client) {
@@ -169,28 +163,23 @@ function legacyCard(job) {
     h('p.muted', { style: { fontSize: '12.5px', margin: '8px 0 0' } }, 'Imported totals. Hub profit values your hours at the shop rate, so it can differ from Airtable\'s net rate.'));
 }
 
+const phaseHoursText = (r) => (!r.billable
+  ? `${r.minutes ? `${hours(r.minutes)} h · ` : ''}overhead`
+  : `${hours(r.minutes)}${r.estMinutes ? ` / ${hours(r.estMinutes)}` : ''} h`);
+
+/** The job's plan, read only: phases with their tasks. It's edited on the job form. */
 function phasesTab(host, job) {
-  const phases = structuredClone(job.phases || []);
-  const save = (label) => store.update('jobs', job.id, { phases }, label);
-  const body = h('tbody');
-  phases.forEach((ph, i) => {
-    const off = ph.on === false;
-    body.append(h('tr', { style: { opacity: off ? 0.6 : 1 } },
-      h('td.num.muted', ph.n),
-      h('td', h('label.switch', h('input', { type: 'checkbox', checked: !off, 'aria-label': `${ph.name} on`,
-        onchange: (e) => { phases[i].on = e.target.checked; save(`${ph.name} switched ${e.target.checked ? 'on' : 'off'}`); } }), h('span'))),
-      h('td', h('div', { style: { fontWeight: 500 } }, ph.name), h('div.muted', { style: { fontSize: '13px' } }, (ph.steps || []).join(' · ') || 'No steps')),
-      h('td', h('button.btn', { type: 'button', onclick: () => editSteps(phases[i], () => save(`${ph.name} steps edited`)) }, 'Edit steps')),
-      h('td.r', ph.billable === false ? h('span.muted', 'not billed') : h('input.input.num', {
-        style: { width: '90px', minHeight: '40px' }, inputmode: 'decimal', disabled: off, 'aria-label': `${ph.name} estimated hours`,
-        value: ph.estMinutes ? hours(ph.estMinutes) : '',
-        onchange: (e) => { const v = parseFloat(e.target.value); phases[i].estMinutes = Number.isFinite(v) && v >= 0 ? Math.round(v * 60) : 0; save(`${ph.name} estimate changed`); },
-      }))));
-  });
-  host.append(phases.length
-    ? h('div.card', { style: { overflowX: 'auto' } }, h('table.phase-table', { style: { width: '100%', borderCollapse: 'collapse' } },
-        h('thead', h('tr', ['#', 'On', 'Phase and steps', '', 'Est. hours'].map((t, i) => h('th.eyebrow', { scope: 'col', style: { textAlign: i === 4 ? 'right' : 'left', padding: '12px 8px', fontWeight: 400 } }, t)))),
-        body))
+  const rows = new Map(phaseHours(job).map((r) => [r.n, r]));
+  const phases = (job.phases || []).filter((p) => p.on !== false);
+  host.append((job.phases || []).length
+    ? h('div.card.pad',
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' } },
+          h('h2.section-title', { style: { flex: 1 } }, 'Phases and tasks'),
+          h('a.btn', { href: `#/jobs/${job.id}/edit` }, icon('edit', { size: 18 }), 'Edit')),
+        phases.map((p) => h('div', { style: { padding: '10px 0', borderTop: '1px solid var(--line)' } },
+          h('div', { style: { display: 'flex', gap: '12px' } }, h('span', { style: { flex: 1, fontWeight: 600 } }, p.name),
+            h('span.num.muted', { style: { fontSize: '13px' } }, phaseHoursText(rows.get(p.n)))),
+          p.steps?.length ? h('ul.plan-read', p.steps.map((t) => h('li', t))) : null)))
     : h('div.card.empty', h('h2', 'No phases'), h('p', 'This job has no phases yet.'),
         h('button.btn.primary', { type: 'button', onclick: async () => {
           const { phasesFromTemplate } = await import('../data/template.js');
@@ -353,9 +342,9 @@ function tasksTab(host, job) {
   const hasTemplate = (job.phases || []).some((p) => p.on !== false && p.steps?.length);
   host.append(h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '16px' } },
     h('button.btn.primary', { type: 'button', onclick: () => openTaskSheet({ draft: { jobId: job.id } }) }, icon('plus', { size: 18 }), 'Add task'),
-    hasTemplate ? h('button.btn', { type: 'button', title: 'One task for each step of the phases switched on. Steps that already have a task are skipped.', onclick: () => {
+    hasTemplate ? h('button.btn', { type: 'button', title: 'Puts every task listed under this job\'s phases on your Tasks screen. Ones already there are skipped.', onclick: () => {
       const n = planner.addStarterTasks(job.id);
-      if (!n) toast('Every phase step already has a task');
+      if (!n) toast('Every task in the phases is already on your Tasks screen');
     } }, icon('tasks', { size: 18 }), 'Add starter tasks from phases') : null,
     h('button.btn', { type: 'button', onclick: () => openFinishingSheet(job.id) }, icon('calendar', { size: 18 }), 'Add finishing schedule'),
     h('a.btn.ghost', { href: '#/tasks' }, 'All tasks')),

@@ -117,3 +117,13 @@ test('old Gantt app projects resolve like the old app drew them', () => {
   assert.deepEqual([r[1].start, r[1].end], ['2026-10-28', '2026-10-29']);
   assert.deepEqual([r[2].start, r[2].end], ['2026-10-30', '2026-11-02']); // 2 working days, over a weekend
 });
+
+test('a job with one estimate: sized from it, split evenly, and kept in proportion when stretched', () => {
+  const j = { ...job('a'), estMinutes: 30 * 60 };
+  assert.equal(daysFromEstimate(j, 6), 5);
+  const first = spreadPhases(j, '2026-12-14', '2026-12-21').filter((p) => p.start); // 6 working days, 3 phases
+  assert.deepEqual(first.map((p) => workdaysBetween(p.start, p.end)), [2, 2, 2]);
+  const dated = { ...j, phases: j.phases.map((p) => ({ 1: { ...p, start: '2026-12-14', end: '2026-12-14' }, 2: { ...p, start: '2026-12-15', end: '2026-12-17' }, 10: { ...p, start: '2026-12-18', end: '2026-12-18' } }[p.n] || p)) };
+  const twice = spreadPhases(dated, '2026-12-14', '2026-12-25').filter((p) => p.start); // 5 days become 10
+  assert.deepEqual(twice.map((p) => workdaysBetween(p.start, p.end)), [2, 6, 2]);
+});

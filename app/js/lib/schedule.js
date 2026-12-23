@@ -9,6 +9,7 @@
 // All lengths are counted in working days (Settings > working days, Mon–Fri by default).
 
 import { addDays, localDate } from './time.js';
+import { phaseEstimate } from './profit.js';
 
 const DEFAULT_DAYS = [1, 2, 3, 4, 5];
 const dow = (d) => new Date(`${d}T12:00:00`).getDay();
@@ -69,15 +70,16 @@ export function jobSpan(job) {
   return p?.start && p?.end ? { start: p.start, end: p.end } : null;
 }
 
-/** Working days a job needs from its estimate (billable phases), at so many shop hours a day. */
+/** Working days a job needs from its estimate, at so many shop hours a day. */
 export function daysFromEstimate(job, hoursPerDay = 6) {
-  const min = barPhases(job).filter((p) => p.billable !== false).reduce((n, p) => n + (p.estMinutes || 0), 0);
+  const min = job.estMinutes ?? barPhases(job).filter((p) => p.billable !== false).reduce((n, p) => n + (p.estMinutes || 0), 0);
   return min ? Math.max(1, Math.ceil(min / 60 / hoursPerDay)) : 0;
 }
 
 /**
  * Split a job's dates across its phases (in order), each getting a share of the working days
- * in proportion to its estimated hours (equal shares when there are no estimates). Every phase
+ * in proportion to its estimated hours on older jobs that have them. Otherwise phases already on the
+ * schedule keep their proportions, and phases placed for the first time get equal shares. Every phase
  * gets at least one day; with more phases than days, short phases share a day.
  * Returns a new phases array.
  */
@@ -85,9 +87,10 @@ export function spreadPhases(job, start, end, workDays = DEFAULT_DAYS) {
   const s = onOrAfterWorkday(start, workDays);
   const total = Math.max(1, workdaysBetween(s, end, workDays));
   const bars = barPhases(job);
-  const weights = bars.map((p) => p.estMinutes || 0);
-  const anyEst = weights.some((w) => w > 0);
-  const w = anyEst ? weights.map((x) => x || Math.max(...weights) * 0.05) : bars.map(() => 1);
+  const est = bars.map((p) => phaseEstimate(job, p));
+  const weights = est.some((x) => x > 0) ? est : bars.map((p) => (p.start && p.end ? workdaysBetween(p.start, p.end, workDays) : 0));
+  const anyWeight = weights.some((w) => w > 0);
+  const w = anyWeight ? weights.map((x) => x || Math.max(...weights) * 0.05) : bars.map(() => 1);
   const sum = w.reduce((a, b) => a + b, 0);
   const edge = [0];
   for (let i = 0, cum = 0; i < bars.length; i++) { cum += w[i]; edge.push(Math.round((cum / sum) * total)); }

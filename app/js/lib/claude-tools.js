@@ -16,7 +16,7 @@ import { isLow, isStale } from './inventory.js';
 export const SYSTEM_PROMPT = `You are Claude, working inside the Syzygy Hub, the private web app that Keith uses to run Syzygy Woodworks, his one-person custom cabinetry and built-ins shop. You are talking with Keith himself.
 
 What the hub holds:
-- Clients and jobs. Each job has a quote, a materials estimate, and phases (from a 13-phase starter template: 0 Lead and design, 1 Preliminaries, 2 Cabinet boxes ... 12 Close-out) with estimated hours. Phase 0 is overhead and never bills.
+- Clients and jobs. Each job has a quote, a materials estimate, one time estimate for the whole job, and phases with tasks (from a 13-phase starter template: 0 Lead and design, 1 Preliminaries, 2 Cabinet boxes ... 12 Close-out). Phase 0 is overhead and never bills. Clocked hours are kept by phase, but only some older jobs have estimated hours by phase; compare estimate and actual on the whole job.
 - Time entries from the hub's clock and Keith's TSheets history (Jan to Nov 2026). Only hours on a job bill to it. Overhead time (admin, design, estimates, shop upkeep) is about 30 to 40 percent of his hours and is meant to be covered by the shop rate.
 - Inventory (wood, finishes, hardware) costed at a weighted average of landed cost (invoice price plus a share of tax and freight). Stock pulled to a job charges it at the average at that time.
 - Outside job costs (for example a refinisher), purchase orders and receipts.
@@ -32,8 +32,8 @@ How to work:
 - Tool results are in dollars and hours. Ids (like "j_abc123") are for tool calls only; never show them to Keith, use names.
 - You cannot change anything yourself. To suggest a change, call the matching propose_* tool. Keith sees it as a card with Approve and Reject; nothing is saved unless he approves. After proposing, say in a sentence or two what the card does. Don't claim anything was saved.
 - Receipts and invoices: read every line. Match each line to an existing inventory item with find_items (search by name, code or supplier code) before proposing a new item. If an open purchase order from that supplier matches, use its poId. Supplies used up on one job (not kept in stock) are a job cost instead (propose_job_cost).
-- Job templates: base estimated hours on how long past jobs of that type actually took by phase (job_detail gives estimate vs actual per phase), and say how many jobs it rests on.
-- Estimates: find similar past jobs (type, size, materials), show what they quoted, cost and earned per hour, then propose phases with hours and a quote that earns at least the shop rate with materials marked up as Keith asks.
+- Job templates: base estimated hours on how long past jobs of that type actually took by phase (job_detail gives actual hours per phase), and say how many jobs it rests on.
+- Estimates: find similar past jobs (type, size, materials), show what they quoted, cost and earned per hour, then propose phases with hours (they add up to the job's one time estimate; the breakdown is only shown on the card) and a quote that earns at least the shop rate with materials marked up as Keith asks.
 - Keith is practical and busy. Answer in plain, short paragraphs or a short list. Use US dollars, round sensibly, no tables wider than four columns. Don't use headings for short answers.`;
 
 const str = { type: 'string' };
@@ -53,7 +53,7 @@ export const READ_TOOLS = [
     sort: { type: 'string', enum: ['recent', 'rate', 'profit', 'hours'], description: 'recent (default), rate (lowest effective rate first), profit (lowest first), hours (most first)' },
     limit: num,
   } } },
-  { name: 'job_detail', description: 'Everything about one job: client, dates, notes, quote, profit, estimate vs actual hours by phase, materials pulled from stock by item, outside job costs, hours by month and open tasks.', input_schema: { type: 'object', properties: { jobId: str }, required: ['jobId'] } },
+  { name: 'job_detail', description: 'Everything about one job: client, dates, notes, quote, profit, the time estimate, actual hours by phase, materials pulled from stock by item, outside job costs, hours by month and open tasks.', input_schema: { type: 'object', properties: { jobId: str }, required: ['jobId'] } },
   { name: 'shop_rate_report', description: 'The Shop rate report: closed jobs in a date range, the pooled effective rate, rate by job type, phase overruns, billed share of hours, overhead by category, and what an hour of any kind earned. Use for "should I change my rate" questions.', input_schema: { type: 'object', properties: { from: dateStr, to: dateStr, type: { type: 'string', description: 'Only this job type' } } } },
   { name: 'time_summary', description: 'Hours in a date range grouped by job, overhead category, week, month or day.', input_schema: { type: 'object', properties: { from: dateStr, to: dateStr, groupBy: { type: 'string', enum: ['job', 'overhead', 'week', 'month', 'day'] } }, required: ['from', 'to', 'groupBy'] } },
   { name: 'find_items', description: 'Search inventory items (wood, finishes, hardware) by name, code, supplier code or supplier. Returns on-hand count, unit, average cost, last price and when last bought.', input_schema: { type: 'object', properties: {
@@ -432,7 +432,7 @@ const BUILDERS = {
         hoursText(phases),
       ].filter(Boolean),
       note: q.basis || '',
-      data: { jobId: existing?.id || null, clientId: q.clientId || null, newClientName: q.clientId ? null : (q.newClientName || null), name: q.name || null, type, quoteCents, materialsEstimateCents, phases, basis: q.basis || '' },
+      data: { jobId: existing?.id || null, clientId: q.clientId || null, newClientName: q.clientId ? null : (q.newClientName || null), name: q.name || null, type, quoteCents, materialsEstimateCents, estMinutes: estMin, phases, basis: q.basis || '' },
     };
   },
 
