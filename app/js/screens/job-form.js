@@ -2,13 +2,17 @@
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 import { money, rate, hours, parseMoney, moneyInput, todayIso } from '../lib/format.js';
-import { quoteCheck, STATUS_WORD } from '../lib/profit.js';
+import { quoteCheck, estimatedMinutes, STATUS_WORD } from '../lib/profit.js';
 import * as store from '../data/store.js';
 import { phasesFromTemplate, templateFor, JOB_STATUSES } from '../data/template.js';
 import { navigate } from '../lib/router.js';
-import { openSheet } from '../ui/sheet.js';
+import { openSheet, confirmSheet } from '../ui/sheet.js';
 import { statusWordChip } from '../ui/bits.js';
 import { toast } from '../ui/toast.js';
+import { planTree } from '../ui/plan-tree.js';
+import { toDraft, fromDraft, nextPhaseNumber, taskChanges } from '../lib/phases.js';
+import { phaseHours } from './job-detail.js';
+import * as planner from '../data/planner.js';
 
 export function renderJobForm(root, { jobId, clientId } = {}) {
   const existing = jobId ? store.job(jobId) : null;
@@ -28,11 +32,14 @@ export function renderJobForm(root, { jobId, clientId } = {}) {
     phases: phasesFromTemplate(templateFor(s, s.jobTypes[0])),
     notes: '',
   };
-  draft.phases ||= [];
+  // One time estimate for the whole job. Older jobs start from what their phases added up to.
+  draft.estMinutes = estimatedMinutes(draft);
+  draft.phases = toDraft(draft.phases);
+  let planTouched = false;
+  let estTouched = false;
 
   const errors = {};
   const checkHost = h('div');
-  const phaseRows = h('tbody');
 
   const clientOptions = store.clients().sort((a, b) => a.name.localeCompare(b.name));
   const typeOptions = [...new Set([...s.jobTypes, draft.type].filter(Boolean))];
@@ -55,26 +62,27 @@ export function renderJobForm(root, { jobId, clientId } = {}) {
     return h('label.field', { for: id }, label, control, hint ? h('span.hint', hint) : null, err ? h('span.err', err) : null);
   }
 
-  function renderPhases() {
-    clear(phaseRows);
-    draft.phases.forEach((p, i) => {
-      const off = p.on === false;
-      const toggle = h('label.switch', h('input', { type: 'checkbox', checked: !off, 'aria-label': `${p.name} on`,
-        onchange: (e) => { p.on = e.target.checked; renderPhases(); updateCheck(); } }), h('span'));
-      const hrs = h('input.input.num', { style: { width: '96px', minHeight: '40px' }, inputmode: 'decimal', disabled: off,
-        'aria-label': `${p.name} estimated hours`, value: p.estMinutes ? hours(p.estMinutes) : '', placeholder: off ? '—' : '0',
-        oninput: (e) => { const v = parseFloat(e.target.value); p.estMinutes = Number.isFinite(v) && v >= 0 ? Math.round(v * 60) : 0; updateCheck(); } });
-      phaseRows.append(h('tr', { style: { opacity: off ? 0.55 : 1 } },
-        h('td.num.muted', p.n),
-        h('td', toggle),
-        h('td', h('span', { style: { textDecoration: off ? 'line-through' : 'none' } }, p.name),
-          p.billable === false ? h('span.muted', { style: { fontSize: '12.5px' } }, ' · overhead, not billed') : null,
-          p.optional && off ? h('span.muted', { style: { fontSize: '12.5px' } }, ' · optional, off') : null),
-        h('td.muted', { style: { fontSize: '13px', whiteSpace: 'nowrap' } }, `${p.steps?.length || 0} steps · `,
-          h('a', { href: '#', onclick: (e) => { e.preventDefault(); editSteps(p, renderPhases); } }, 'edit')),
-        h('td.r', p.billable === false ? h('span.muted', { style: { fontSize: '13px' } }, 'not billed') : h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, hrs, h('span.muted', 'h')))));
-    });
+  /** Minutes from what's typed: "32", "32.5" or "32 h". Blank is 0, anything else NaN. */
+  function parseHours(text) {
+    const t = text.trim().replace(/,/g, '').replace(/\s*(h|hr|hrs|hours?)$/i, '');
+    if (!t) return 0;
+    return /^\d*\.?\d+$|^\d+\.$/.test(t) ? Math.round(parseFloat(t) * 60) : NaN;
   }
+
+  const hoursText = () => (draft.estMinutes ? String(Math.round((draft.estMinutes / 60) * 100) / 100) : '');
+  const estInput = h('input.input.num', { id: 'f-est', inputmode: 'decimal', value: hoursText(), placeholder: '0',
+    oninput: (e) => { estTouched = true; const v = parseHours(e.target.value); if (!Number.isNaN(v)) { draft.estMinutes = v; updateCheck(); } } });
+
+  const tree = planTree({
+    phases: () => draft.phases,
+    onChange: () => { planTouched = true; },
+    newNumber: () => {
+      const used = existing ? [...store.entriesForJob(existing.id), ...store.tasksForJob(existing.id), ...store.movesForJob(existing.id), ...store.costsForJob(existing.id), ...store.allBlocks().filter((b) => b.jobId === existing.id)].map((x) => x.phase) : [];
+      return nextPhaseNumber([...draft.phases, ...(existing?.phases || [])], used);
+    },
+    clockedHours: (n) => { const m = existing && phaseHours(existing).find((r) => r.n === n)?.minutes; return m ? `${hours(m)} h` : ''; },
+    starter: () => toDraft(phasesFromTemplate(templateFor(s, draft.type))),
+  });
 
   function updateCheck() {
     const c = quoteCheck(draft, s);
@@ -87,17 +95,12 @@ export function renderJobForm(root, { jobId, clientId } = {}) {
         row('Margin at estimate', money(c.marginCents)),
         h('div', { style: { borderTop: '1px solid var(--line)', margin: '14px 0', } }),
         c.rate == null
-          ? h('p.muted', { style: { margin: 0 } }, 'Add a quote and phase hours to see the rate this job earns.')
+          ? h('p.muted', { style: { margin: 0 } }, 'Add a quote and a time estimate to see the rate this job earns.')
           : h('div',
               h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '10px' } },
                 h('span.num', { style: { font: 'var(--type-figure)', color: 'var(--heading)' } }, rate(c.rate)), statusWordChip(c.status)),
               h('p', { style: { margin: 0, fontSize: '14px' } }, adviceText(c))),
-      ),
-      h('div.card.pad', { style: { marginTop: '16px' } },
-        h('p.eyebrow', { style: { marginBottom: '10px' } }, existing ? 'Saving' : 'After you create it'),
-        h('p', { style: { margin: 0, fontSize: '14px' } },
-          `${draft.phases.filter((p) => p.on !== false).length} phases and ${draft.phases.filter((p) => p.on !== false).reduce((n, p) => n + (p.steps?.length || 0), 0)} steps are kept with the job. `,
-          'Phase bars on the Schedule and starter tasks arrive with those screens.')));
+      ));
   }
 
   function adviceText(c) {
@@ -118,13 +121,26 @@ export function renderJobForm(root, { jobId, clientId } = {}) {
     if (Number.isNaN(q)) errors.quote = 'Use a number like 8400 or 8,400.00';
     const m = parseMoney(matInput.value);
     if (Number.isNaN(m)) errors.mat = 'Use a number like 1900';
+    const est = parseHours(estInput.value);
+    if (Number.isNaN(est)) errors.est = 'Use hours, like 32 or 32.5';
     if (Object.keys(errors).length) { rerender(); root.querySelector('[aria-invalid="true"]')?.focus(); return; }
     draft.quoteCents = q;
     draft.materialsEstimateCents = m;
+    draft.estMinutes = est;
     draft.name = draft.name.trim();
-    const { id: _id, ...data } = draft;
+    // A phase added and left blank is just dropped; one with tasks needs a name.
+    draft.phases = draft.phases.filter((p) => p.name.trim() || p.items.some((i) => i.title.trim()));
+    if (tree.badPhase()) { toast('Give this phase a name, or delete it.'); return; }
+    const { id: _id, ...data } = { ...draft, phases: fromDraft(draft.phases) };
     if (existing) {
-      store.replace('jobs', existing.id, data, `Edited ${data.name}`);
+      const changes = taskChanges(existing.phases, draft.phases, store.tasksForJob(existing.id));
+      const planned = changes.remove.filter((t) => t.blockId || t.due);
+      if (planned.length && !(await confirmSheet({
+        title: planned.length === 1 ? 'Delete a planned task?' : `Delete ${planned.length} planned tasks?`,
+        message: `You took these off the job, but they have a date or a place on your calendar: ${planned.map((t) => t.title).join(', ')}. Saving deletes them there too.`,
+        confirmLabel: 'Save and delete',
+      }))) return;
+      planner.saveJob(existing.id, data, changes, `Edited ${data.name}`);
       navigate(`/jobs/${existing.id}`);
     } else {
       const id = store.create('jobs', data, `Created ${data.name}`);
@@ -139,12 +155,20 @@ export function renderJobForm(root, { jobId, clientId } = {}) {
       JOB_STATUSES.map((st) => h('option', { value: st.id, selected: st.id === draft.status }, st.label)));
     const typeSelect = h('select.input', { id: 'f-type', onchange: (e) => {
       draft.type = e.target.value;
-      // A new job picks up its type's template (phases and hours, built with Ask Claude) if there is one.
-      if (!existing) { draft.phases = phasesFromTemplate(templateFor(s, draft.type)); rerender(); }
+      // A new job picks up its type's template (built with Ask Claude) if there is one, unless
+      // you've already changed the list or typed an estimate.
+      if (!existing) {
+        const phases = phasesFromTemplate(templateFor(s, draft.type));
+        if (!estTouched) { draft.estMinutes = estimatedMinutes({ phases }); estInput.value = hoursText(); }
+        if (!planTouched) { draft.phases = toDraft(phases); tree.draw(); }
+        rerender();
+      }
     } },
       typeOptions.map((t) => h('option', { value: t, selected: t === draft.type }, t)));
     if (errors.client) clientSelect.setAttribute('aria-invalid', 'true'); else clientSelect.removeAttribute('aria-invalid');
     if (errors.name) nameInput.setAttribute('aria-invalid', 'true'); else nameInput.removeAttribute('aria-invalid');
+    if (errors.est) estInput.setAttribute('aria-invalid', 'true'); else estInput.removeAttribute('aria-invalid');
+    if (errors.mat) matInput.setAttribute('aria-invalid', 'true'); else matInput.removeAttribute('aria-invalid');
     if (errors.quote) quoteInput.setAttribute('aria-invalid', 'true'); else quoteInput.removeAttribute('aria-invalid');
 
     root.append(
@@ -156,35 +180,34 @@ export function renderJobForm(root, { jobId, clientId } = {}) {
         h('a.btn', { href: existing ? `#/jobs/${existing.id}` : '#/jobs' }, 'Cancel'),
         h('button.btn.primary.lg', { type: 'button', onclick: save }, icon('check', { size: 18 }), existing ? 'Save job' : 'Create job')),
       h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 360px', gap: '20px', alignItems: 'start' }, class: 'job-form-grid' },
-        h('div.card.pad',
-          h('div.grid.cols-4', { style: { marginBottom: '16px' } },
-            field('Client', clientSelect, { id: 'f-client', err: errors.client }),
-            field('Job name', nameInput, { id: 'f-name', err: errors.name }),
-            field('Job type', typeSelect, { id: 'f-type' }),
-            field('Quote', quoteInput, { id: 'f-quote', err: errors.quote })),
-          h('div.grid.cols-4', { style: { marginBottom: '20px' } },
-            field('Status', statusSelect, { id: 'f-status' }),
-            field('Materials estimate', matInput, { id: 'f-mat', err: errors.mat, hint: 'Actual cost, no markup' }),
-            field('Start date', h('input.input', { id: 'f-start', type: 'date', value: draft.startDate || '', onchange: (e) => { draft.startDate = e.target.value || null; } }), { id: 'f-start' }),
-            field('Job site address', h('input.input', { id: 'f-addr', value: draft.address || '', placeholder: 'Same as client', oninput: (e) => { draft.address = e.target.value; } }), { id: 'f-addr' })),
-          h('div', { style: { overflowX: 'auto' } },
-            h('table', { style: { width: '100%', borderCollapse: 'collapse' }, class: 'phase-table' },
-              h('thead', h('tr', ['#', 'On', 'Phase', 'Steps', 'Est. hours'].map((t, i) => h('th.eyebrow', { scope: 'col', style: { textAlign: i === 4 ? 'right' : 'left', padding: '8px 8px', fontWeight: 400 } }, t)))),
-              phaseRows)),
-          h('label.field', { style: { marginTop: '16px' } }, 'Notes', h('textarea.input', { oninput: (e) => { draft.notes = e.target.value; } }, draft.notes || ''))),
+        h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '16px' } },
+          h('div.card.pad',
+            h('div.grid.cols-4', { style: { marginBottom: '16px' } },
+              field('Client', clientSelect, { id: 'f-client', err: errors.client }),
+              field('Job name', nameInput, { id: 'f-name', err: errors.name }),
+              field('Job type', typeSelect, { id: 'f-type' }),
+              field('Status', statusSelect, { id: 'f-status' })),
+            h('div.grid.cols-4',
+              field('Start date', h('input.input', { id: 'f-start', type: 'date', value: draft.startDate || '', onchange: (e) => { draft.startDate = e.target.value || null; } }), { id: 'f-start' }),
+              field('Time estimate (hours)', estInput, { id: 'f-est', err: errors.est }),
+              field('Material estimate', matInput, { id: 'f-mat', err: errors.mat }),
+              field('Quote', quoteInput, { id: 'f-quote', err: errors.quote }))),
+          h('div.card.pad', tree.el),
+          h('div.card.pad',
+            field('Job site address', h('input.input', { id: 'f-addr', value: draft.address || '', placeholder: 'Same as client', oninput: (e) => { draft.address = e.target.value; } }), { id: 'f-addr' }),
+            h('label.field', { style: { marginTop: '16px' } }, 'Notes', h('textarea.input', { oninput: (e) => { draft.notes = e.target.value; } }, draft.notes || '')))),
         checkHost));
-    renderPhases();
     updateCheck();
   }
   build();
 }
 
-/** Edit a phase's steps, one per line. */
+/** Edit a template phase's tasks, one per line (Settings > Job starter template). */
 export function editSteps(phase, onDone) {
-  const ta = h('textarea.input', { rows: 10, 'aria-label': 'Steps, one per line' }, (phase.steps || []).join('\n'));
+  const ta = h('textarea.input', { rows: 10, 'aria-label': 'Tasks, one per line' }, (phase.steps || []).join('\n'));
   const { close } = openSheet({
     title: `${phase.n} · ${phase.name}`,
-    body: h('div', h('label.field', 'Steps, one per line', ta),
+    body: h('div', h('label.field', 'Tasks, one per line', ta),
       h('label.field', { style: { marginTop: '12px' } }, 'Phase name', h('input.input', { id: 'f-phase-name', value: phase.name }))),
     actions: [
       h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'),
@@ -197,5 +220,3 @@ export function editSteps(phase, onDone) {
     ],
   });
 }
-
-export { toast };

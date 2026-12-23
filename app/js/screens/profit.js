@@ -128,10 +128,10 @@ export function renderJobProfit(root, { id }) {
   const rows = phaseHours(job).filter((r) => r.on || r.minutes);
   const max = Math.max(1, ...rows.map((r) => Math.max(r.estMinutes, r.minutes)));
   const phaseCard = h('div.card.pad',
-    h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '12px', marginBottom: '10px' } }, h('h2.section-title', { style: { flex: 1 } }, 'Hours by phase'), h('span.legend', h('i.est'), 'Est', h('i.act'), 'Actual')),
+    h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '12px', marginBottom: '10px' } }, h('h2.section-title', { style: { flex: 1 } }, 'Hours by phase'), h('span.legend', rows.some((r) => r.estMinutes) ? [h('i.est'), 'Est'] : null, h('i.act'), 'Actual')),
     rows.length ? rows.map((r) => h(`div.ph-row${r.overMinutes ? '.over' : ''}`,
       h('span.num.muted', r.n ?? '–'), h('div', h('div', r.name), estActualBars(r, max)),
-      h('span.num', `${hours(r.minutes)}/${r.estMinutes ? hours(r.estMinutes) : '–'} h`, r.overMinutes ? h('span.sub.neg', `+${hours(r.overMinutes)} h`) : null)))
+      h('span.num', `${hours(r.minutes)}${r.estMinutes ? `/${hours(r.estMinutes)}` : ''} h`, r.overMinutes ? h('span.sub.neg', `+${hours(r.overMinutes)} h`) : null)))
       : h('p.muted', 'No phases on this job.'));
 
   root.append(h('div.profit-grid', chartCard, phaseCard));

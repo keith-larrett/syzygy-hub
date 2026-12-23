@@ -163,7 +163,9 @@ export function scheduleTask(taskId, date, startMin) {
   ], `Scheduled "${t.title}" ${dayWord(date)} ${clockLabelAmPm(startMin)}`);
   return blockId;
 }
-/** Make the job's tasks from its phases' template steps (phases switched on, ones with no tasks yet). */
+const starterTask = (title, jobId, phase, order) => ({ title, jobId, projectId: null, phase, estMinutes: null, due: null, priority: 4, repeat: '', notes: '', checklist: [], blockId: null, done: false, doneAt: null, carriedTo: null, carriedFrom: null, order, source: 'template' });
+
+/** Make the job's real tasks from the ones listed under its phases (skipping any it already has). */
 export function addStarterTasks(jobId) {
   const j = store.job(jobId);
   if (!j) return 0;
@@ -174,11 +176,27 @@ export function addStarterTasks(jobId) {
     if (p.on === false) continue;
     for (const step of p.steps || []) {
       if (have.has(`${p.n}|${step.toLowerCase()}`)) continue;
-      ops.push({ type: 'create', coll: 'tasks', data: { title: step, jobId, projectId: null, phase: p.n, estMinutes: null, due: null, priority: 4, repeat: '', notes: '', checklist: [], blockId: null, done: false, doneAt: null, carriedTo: null, carriedFrom: null, order: order++, source: 'template' } });
+      ops.push({ type: 'create', coll: 'tasks', data: starterTask(step, jobId, p.n, order++) });
     }
   }
   if (ops.length) store.batch(ops, `Added ${ops.length} starter tasks to ${j.name}`);
   return ops.length;
+}
+
+/**
+ * Save an edited job together with what the edit means for its tasks (lib/phases.js taskChanges),
+ * as one undo step.
+ */
+export function saveJob(id, data, { change, add, remove }, label) {
+  let order = Date.now();
+  const blockIds = new Set([...change.map((c) => c.task), ...remove].map((t) => t.blockId).filter(Boolean));
+  store.batch([
+    { type: 'set', coll: 'jobs', id, data },
+    ...change.map((c) => ({ type: 'merge', coll: 'tasks', id: c.task.id, data: { title: c.title, phase: c.phase } })),
+    ...add.map((a) => ({ type: 'create', coll: 'tasks', data: starterTask(a.title, id, a.phase, order++) })),
+    ...remove.map((t) => ({ type: 'delete', coll: 'tasks', id: t.id })),
+    ...[...blockIds].flatMap(touch),
+  ], label);
 }
 
 // ---------- Blocks ----------

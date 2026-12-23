@@ -199,7 +199,7 @@ function jobRow({ j, sp, st }, ctx) {
   const act = new Map(phaseActuals(j, entries).map((p) => [p.n, p]));
   const dated = phasesDated(j);
   const items = dated
-    ? barPhases(j).filter((p) => p.start && p.end).map((p) => ({ phase: p, start: p.start, end: p.end, label: p.name, est: p.estMinutes || 0, min: act.get(p.n)?.minutes || 0 }))
+    ? barPhases(j).filter((p) => p.start && p.end).map((p) => ({ phase: p, start: p.start, end: p.end, label: p.name, est: act.get(p.n)?.estMinutes || 0, min: act.get(p.n)?.minutes || 0 }))
     : [{ phase: null, start: sp.start, end: sp.end, label: currentPhaseLabel(j) || j.name, est: store.profitFor(j).estMinutes, min: store.profitFor(j).minutes }];
   for (const it of items) {
     if (it.end < from || it.start > to) continue;
@@ -428,7 +428,7 @@ export function openScheduleSheet(jobId, { focusAfter = false } = {}) {
       h('td', p.name),
       h('td', h('input.input', { type: 'date', value: p.start || '', 'aria-label': `${p.name} start`, onchange: (e) => { p.start = e.target.value || null; } })),
       h('td', h('input.input', { type: 'date', value: p.end || '', 'aria-label': `${p.name} end`, onchange: (e) => { p.end = e.target.value || null; } })),
-      h('td.num', `${hours(act.get(p.n)?.minutes || 0)} / ${p.estMinutes ? hours(p.estMinutes) : '—'}`),
+      h('td.num', `${hours(act.get(p.n)?.minutes || 0)}${act.get(p.n)?.estMinutes ? ` / ${hours(act.get(p.n).estMinutes)}` : ''}`),
       h('td', h('input', { type: 'checkbox', checked: !!p.done, 'aria-label': `${p.name} done`, onchange: (e) => { p.done = e.target.checked; } })))))) : null;
   const { close } = openSheet({
     title: `Schedule · ${j.name}`,

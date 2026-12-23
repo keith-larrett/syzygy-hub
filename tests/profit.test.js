@@ -183,3 +183,12 @@ test('overrun ignores jobs whose hours were not clocked by phase', () => {
   const r = shopRateReport({ jobs: [{ job: { id: 'a', type: 'X', status: 'closed', quoteCents: 100000, endDate: '2026-02-01' }, actuals: { minutes: 600, materialsCents: 0 }, phases: [{ n: 2, name: 'Boxes', billable: true, estMinutes: 300, minutes: 0 }] }] });
   assert.equal(r.overrun.length, 0);
 });
+
+test('one time estimate on the job wins over old phase hours, even when it is 0', () => {
+  const phases = [{ n: 1, name: 'Prelim', estMinutes: 1920 }, { n: 2, name: 'Boxes', on: false, estMinutes: 600 }];
+  assert.equal(jobProfit({ quoteCents: 276500, phases }, {}, settings).estMinutes, 1920);
+  assert.equal(jobProfit({ quoteCents: 276500, estMinutes: 2400, phases }, {}, settings).estMinutes, 2400);
+  assert.equal(quoteCheck({ quoteCents: 276500, estMinutes: 0, phases }, settings).estMinutes, 0);
+  assert.deepEqual(phaseActuals({ id: 'x', estMinutes: 2400, phases }, []).map((r) => r.estMinutes), [0, 0]);
+  assert.deepEqual(phaseActuals({ id: 'x', phases }, []).map((r) => r.estMinutes), [1920, 0]);
+});

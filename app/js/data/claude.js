@@ -263,14 +263,14 @@ const APPLY = {
     const note = d.basis ? `Estimate drafted with Claude: ${d.basis}` : '';
     if (d.jobId) {
       const j = store.job(d.jobId);
-      store.update('jobs', d.jobId, { quoteCents: d.quoteCents, materialsEstimateCents: d.materialsEstimateCents, phases: d.phases, type: d.type || j.type || null, notes: [j.notes, note].filter(Boolean).join('\n\n') }, label(title));
+      store.update('jobs', d.jobId, { quoteCents: d.quoteCents, materialsEstimateCents: d.materialsEstimateCents, estMinutes: d.estMinutes, phases: d.phases, type: d.type || j.type || null, notes: [j.notes, note].filter(Boolean).join('\n\n') }, label(title));
       return `/jobs/${d.jobId}`;
     }
     const ops = [];
     let clientId = d.clientId;
     if (!clientId) { clientId = newId(); ops.push({ type: 'create', coll: 'clients', id: clientId, data: { name: d.newClientName, contactName: '', email: '', phone: '', address: '', notes: '' } }); }
     const jobId = newId();
-    ops.push({ type: 'create', coll: 'jobs', id: jobId, data: { clientId, name: d.name, type: d.type || store.settings().jobTypes[0], status: 'lead', quoteCents: d.quoteCents, materialsEstimateCents: d.materialsEstimateCents, startDate: todayIso(), address: '', phases: d.phases, notes: note } });
+    ops.push({ type: 'create', coll: 'jobs', id: jobId, data: { clientId, name: d.name, type: d.type || store.settings().jobTypes[0], status: 'lead', quoteCents: d.quoteCents, materialsEstimateCents: d.materialsEstimateCents, estMinutes: d.estMinutes, startDate: todayIso(), address: '', phases: d.phases, notes: note } });
     store.batch(ops, label(title));
     return `/jobs/${jobId}`;
   },

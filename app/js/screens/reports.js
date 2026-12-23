@@ -75,7 +75,7 @@ export function renderReports(root) {
         h('span', o.name),
         h('div.bar', { style: { width: '100%' } }, h(`i${o.ratio > 0.2 ? '.bad' : ''}`, { style: { width: `${Math.min(100, Math.abs(o.ratio) * 100)}%` } })),
         h(`span.num.r${o.ratio > 0 ? '.neg' : ''}`, `${o.ratio > 0 ? '+' : ''}${Math.round(o.ratio * 100)}%`)))
-        : h('p.muted', 'Needs closed jobs with phase estimates. Fill in estimated hours per phase on each job; history from TSheets has actuals but no estimates.')),
+        : h('p.muted', 'Only covers closed jobs that had estimated hours on each phase. Jobs now carry one time estimate, so compare estimate and actual on the job itself.')),
     h('div',
       h('h2.section-title', 'Billed vs all hours'),
       h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '10px', margin: '10px 0' } },

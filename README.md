@@ -58,7 +58,7 @@ Amounts in integer cents, time in minutes, dates as ISO strings.
 |---|---|
 | `settings/main` | shopRateCents, amberBand, snapMinutes, workingDay, stalePriceDays, jobTypes[], phaseTemplate[] |
 | `clients` | name, contactName, phone, email, address, siteCard {gate, parking, notes}, notes, since, source |
-| `jobs` | clientId, name, number, type, status, quoteCents, materialsEstimateCents, startDate, endDate, address, phases [{n, name, on, optional, billable, estMinutes, steps[]}], notes, legacy {source, materialsCents, hiredLaborCents, ownerMinutes, …} |
+| `jobs` | clientId, name, number, type, status, quoteCents, materialsEstimateCents, estMinutes (the one time estimate; older jobs without it add up their phases), startDate, endDate, address, phases [{n, name, on, optional, billable, estMinutes, steps[] (the phase's tasks)}], notes, legacy {source, materialsCents, hiredLaborCents, ownerMinutes, …} |
 
 Profit maths live in `app/js/lib/profit.js` with tests. Later phases add `timeEntries`, `stockMoves`, `jobCosts`, `items`, `purchaseOrders`, `tasks`, `blocks` as in spec section 9 and the addendum.
 

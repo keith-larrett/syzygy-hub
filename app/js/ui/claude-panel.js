@@ -9,7 +9,7 @@ import { toast } from './toast.js';
 const SUGGESTIONS = [
   'How did my jobs this year do against the quote?',
   'Should I change my shop rate?',
-  'Which phases do I underestimate most?',
+  'Which jobs ran over their time estimate?',
   'Build a job template for built-ins from my past jobs',
   'Draft an estimate for a new mudroom built-in',
   'Which stock prices are stale or running low?',

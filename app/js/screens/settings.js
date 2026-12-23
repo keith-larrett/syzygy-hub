@@ -65,10 +65,10 @@ export function renderSettings(root) {
   const saveTemplate = (label) => store.saveSettings({ phaseTemplate: template }, label);
   const templateList = h('div', template.map((p, i) => h('div', { style: { display: 'grid', gridTemplateColumns: '32px 1fr auto auto', gap: '12px', alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--line)' } },
     h('span.num.muted', p.n),
-    h('span', h('span', { style: { fontWeight: 500 } }, p.name), h('span.muted', { style: { fontSize: '13px' } }, ` · ${plural(p.steps?.length || 0, 'step')}${p.billable === false ? ' · overhead' : ''}${p.optional ? ' · optional' : ''}`)),
+    h('span', h('span', { style: { fontWeight: 500 } }, p.name), h('span.muted', { style: { fontSize: '13px' } }, ` · ${plural(p.steps?.length || 0, 'task')}${p.billable === false ? ' · overhead' : ''}${p.optional ? ' · optional' : ''}`)),
     h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', fontSize: '13px' } }, 'Optional',
       h('label.switch', h('input', { type: 'checkbox', checked: !!p.optional, 'aria-label': `${p.name} optional`, onchange: (e) => { template[i].optional = e.target.checked; saveTemplate('Template changed'); } }), h('span'))),
-    h('button.btn', { type: 'button', onclick: () => editSteps(template[i], () => saveTemplate('Template steps edited')) }, 'Edit'))));
+    h('button.btn', { type: 'button', onclick: () => editSteps(template[i], () => saveTemplate('Template tasks edited')) }, 'Edit'))));
 
   root.append(
     h('div.page-head', h('div.grow', h('p.eyebrow', `Version ${APP_VERSION}`), h('h1', 'Settings'))),
@@ -88,7 +88,7 @@ export function renderSettings(root) {
     section('Inventory', 'A price is stale when an item hasn\'t been bought for this many days, so you know to check it before quoting.',
       h('label.field', 'Stale price after (days)', staleInput)),
     section('Job types', 'One per line. Used on the New job form.', typesInput),
-    section('Job starter template', 'Phases and steps copied onto every new job. Changing the template never changes existing jobs.',
+    section('Job starter template', 'Phases and tasks copied onto every new job. Changing the template never changes existing jobs.',
       templateList,
       h('button.btn', { type: 'button', style: { marginTop: '12px' }, onclick: async () => {
         if (await confirmSheet({ title: 'Reset the template?', message: 'Put back the 13 phases from your Todoist history.', confirmLabel: 'Reset', danger: false })) {
@@ -264,7 +264,7 @@ function exportBackup() {
 function typeTemplatesSection(section, s) {
   const tt = [...(s.typeTemplates || [])].sort((a, b) => a.type.localeCompare(b.type));
   const total = (phases) => phases.filter((p) => p.on !== false && p.billable !== false).reduce((a, p) => a + (p.estMinutes || 0), 0);
-  return section('Job type templates', 'A new job of one of these types starts from its own phases and estimated hours instead of the starter template. Ask Claude to build one from your past jobs.',
+  return section('Job type templates', 'A new job of one of these types starts from its own phases and time estimate instead of the starter template. Ask Claude to build one from your past jobs.',
     tt.length ? h('div', tt.map(({ type: t, phases, basis }) => h('div', { style: { display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--line)' } },
       h('span', h('span', { style: { fontWeight: 500 } }, t), h('span.muted', { style: { fontSize: '13px' } }, ` · ${plural(phases.length, 'phase')} · ${Math.round(total(phases) / 6) / 10} h${basis ? ` · ${basis}` : ''}`)),
       h('button.btn', { type: 'button', onclick: async () => {

@@ -17,12 +17,21 @@ import { entryMinutes, weekStart, addDays } from './time.js';
 export const DEFAULT_SHOP_RATE_CENTS = 7500;
 export const DEFAULT_AMBER_BAND = 0.1;
 
-/** Billable estimated minutes: phases switched on, excluding non-billable (overhead) phases. */
+/**
+ * Billable estimated minutes. A job has one time estimate (job.estMinutes). Jobs saved before that
+ * (v0.6 and earlier) have hours on their phases instead: those add up until the job is next saved,
+ * counting phases switched on and leaving out non-billable (overhead) ones.
+ */
 export function estimatedMinutes(job) {
-  if (!job?.phases?.length) return job?.estMinutes ?? 0;
-  return job.phases
+  if (job?.estMinutes != null) return job.estMinutes;
+  return (job?.phases || [])
     .filter((p) => p.on !== false && p.billable !== false)
     .reduce((sum, p) => sum + (p.estMinutes || 0), 0);
+}
+
+/** A phase's own estimate. Only counts on older jobs that don't have the single estimate yet. */
+export function phaseEstimate(job, phase) {
+  return job?.estMinutes != null || phase.on === false ? 0 : (phase.estMinutes || 0);
 }
 
 /**
@@ -61,7 +70,7 @@ export function classify(rateCentsPerHour, shopRateCents = DEFAULT_SHOP_RATE_CEN
 
 /**
  * The full profit picture for a job.
- * @param {object} job  { quoteCents, materialsEstimateCents, phases[] }
+ * @param {object} job  { quoteCents, materialsEstimateCents, estMinutes }
  * @param {object} actuals  { minutes, materialsCents }
  * @param {object} settings { shopRateCents, amberBand }
  */
@@ -103,9 +112,9 @@ export function jobProfit(job, actuals, settings = {}) {
  * Quote check on the New job screen (spec 10.8): the rate the quote earns at the estimate.
  * Returns { estMinutes, laborCents, marginCents, rate, status }.
  */
-export function quoteCheck({ quoteCents, materialsEstimateCents = 0, phases }, settings = {}) {
+export function quoteCheck({ quoteCents, materialsEstimateCents = 0, estMinutes, phases }, settings = {}) {
   const shopRate = settings.shopRateCents ?? DEFAULT_SHOP_RATE_CENTS;
-  const estMin = estimatedMinutes({ phases });
+  const estMin = estimatedMinutes({ estMinutes, phases });
   const laborCents = Math.round((estMin / 60) * shopRate);
   if (quoteCents == null || estMin === 0) {
     return { estMinutes: estMin, laborCents, marginCents: null, rate: null, status: null };
@@ -143,7 +152,7 @@ export function phaseActuals(job, entries, now = Date.now()) {
   }
   const rows = (job.phases || []).map((p) => {
     const minutes = byPhase.get(p.n) || 0;
-    const est = p.on === false ? 0 : (p.estMinutes || 0);
+    const est = phaseEstimate(job, p);
     return { n: p.n, name: p.name, on: p.on !== false, billable: p.billable !== false, estMinutes: est, minutes, overMinutes: est ? Math.max(0, minutes - est) : 0 };
   });
   if (none) rows.push({ n: null, name: 'No phase', on: true, billable: true, estMinutes: 0, minutes: none, overMinutes: 0 });
