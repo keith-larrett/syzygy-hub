@@ -8,8 +8,9 @@ import * as planner from '../data/planner.js';
 import * as gcal from '../data/gcal.js';
 import { localDate, entryMinutes, isRunning } from '../lib/time.js';
 import {
-  blockSpan, taskSlot, layoutTasks, clockLabel, hhmm, toHHMM, span, parseDuration, REPEATS, mapsUrl, clockLabelAmPm,
+  blockSpan, taskSlot, layoutTasks, clockLabel, hhmm, toHHMM, span, REPEATS, mapsUrl, clockLabelAmPm,
 } from '../lib/plan.js';
+import { parseHours, HOURS_LIKE } from '../lib/format.js';
 import { openSheet, confirmSheet } from './sheet.js';
 import { openMenu, menuFrom } from './menu.js';
 import { toast } from './toast.js';
@@ -344,6 +345,13 @@ export function openMoveSheet(b) {
 }
 
 // ---------- Task editor ----------
+/** A typed task estimate: { minutes } (null for none), or { error }. */
+function readEstimate(text) {
+  const m = parseHours(text);
+  if (Number.isNaN(m)) return { error: `Can't read that. Type it ${HOURS_LIKE}.` };
+  if (m > 1440) return { error: `That's ${span(m)}. For minutes, add an m: ${/^\s*\d+\s*$/.test(text) ? `${text.trim()}m` : '45m'}.` };
+  return { minutes: m || null };
+}
 /** Task form. Fields save as you change them (each change can be undone). */
 export function taskForm(t, { onClose } = {}) {
   const id = t.id;
@@ -355,12 +363,14 @@ export function taskForm(t, { onClose } = {}) {
   const phase = phaseSelect(t.jobId, t.phase ?? null);
   phase.addEventListener('change', () => set({ phase: phase.value === '' ? null : Number(phase.value) }, 'Phase changed'));
   const est = h('input.input.num', { value: t.estMinutes ? span(t.estMinutes) : '', placeholder: '45m', style: { textAlign: 'left' } });
+  const estErr = h('span.err', { role: 'alert' });
   est.addEventListener('change', () => {
-    const raw = est.value.replace(/\s+/g, '');
-    const m = raw === '' ? null : parseDuration(raw) ?? (/^\d+$/.test(raw) ? Number(raw) : NaN);
-    if (Number.isNaN(m)) { est.setAttribute('aria-invalid', 'true'); return; }
+    const { minutes, error } = readEstimate(est.value);
+    estErr.textContent = error || '';
+    if (error) { est.setAttribute('aria-invalid', 'true'); return; }
     est.removeAttribute('aria-invalid');
-    set({ estMinutes: m }, 'Estimate changed');
+    est.value = minutes ? span(minutes) : '';
+    set({ estMinutes: minutes }, 'Estimate changed');
   });
   const due = h('input.input.num', { type: 'date', value: t.due || '', style: { textAlign: 'left' } });
   due.addEventListener('change', () => set({ due: due.value || null }, due.value ? `Due ${dayLabel(due.value)}` : 'Due date removed'));
@@ -400,7 +410,7 @@ export function taskForm(t, { onClose } = {}) {
       onClose ? h('button.icon-btn', { type: 'button', 'aria-label': 'Close', onclick: onClose }, icon('close')) : null),
     h('div', { style: { display: 'flex', gap: '12px', alignItems: 'flex-start' } }, done, title),
     h('div.grid.cols-2', { style: { gap: '12px' } }, h('label.field', 'Job or project', owner), h('label.field', 'Phase', phase)),
-    h('div.grid.cols-2', { style: { gap: '12px' } }, h('label.field', 'Estimate', est), h('label.field', 'Due', due)),
+    h('div.grid.cols-2', { style: { gap: '12px' } }, h('label.field', 'Estimate', est, estErr), h('label.field', 'Due', due)),
     h('div.grid.cols-2', { style: { gap: '12px' } }, h('label.field', 'Repeat', repeat), h('label.field', 'Priority', prio)),
     h('label.field', 'Notes', notes),
     checklist,
@@ -424,18 +434,21 @@ export function openTaskSheet({ id, draft } = {}) {
   const title = h('input.input', { placeholder: 'Task', 'aria-label': 'Task' });
   const owner = ownerSelect(d);
   const est = h('input.input.num', { placeholder: '45m', style: { textAlign: 'left' } });
+  const estErr = h('span.err', { role: 'alert' });
   const due = h('input.input.num', { type: 'date', value: d.due || '', style: { textAlign: 'left' } });
   const add = () => {
     if (!title.value.trim()) { title.focus(); return; }
     const o = readOwner(owner.value);
-    const m = parseDuration(est.value.replace(/\s+/g, '')) ?? (/^\d+$/.test(est.value.trim()) ? Number(est.value.trim()) : null);
+    const { minutes: m, error } = readEstimate(est.value);
+    estErr.textContent = error || '';
+    if (error) { est.setAttribute('aria-invalid', 'true'); est.focus(); return; }
     planner.createTask({ title: title.value.trim(), ...o, phase: o.jobId === d.jobId ? d.phase : null, estMinutes: m, due: due.value || null, blockId: d.blockId || null });
     close();
   };
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
   const { close } = openSheet({
     title: 'New task',
-    body: h('div', { style: { display: 'grid', gap: '14px' } }, title, h('label.field', 'Job or project', owner), h('div.grid.cols-2', h('label.field', 'Estimate', est), h('label.field', 'Due', due))),
+    body: h('div', { style: { display: 'grid', gap: '14px' } }, title, h('label.field', 'Job or project', owner), h('div.grid.cols-2', h('label.field', 'Estimate', est, estErr), h('label.field', 'Due', due))),
     actions: [h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', { type: 'button', onclick: add }, 'Add task')],
   });
   setTimeout(() => title.focus(), 50);
@@ -493,10 +506,9 @@ export function openScheduleSheet(t) {
   }
   function add() {
     const a = hhmm(start.value);
-    const raw = length.value.replace(/\s+/g, '');
-    const m = parseDuration(raw) ?? (/^\d*\.?\d+$/.test(raw) ? Math.round(Number(raw) * 60) : null);
+    const m = parseHours(length.value);
     if (!date.value || a == null) { err.textContent = 'Give a day and a start time.'; return; }
-    if (!m || m < 5 || a + m > 1440) { err.textContent = 'Give a length that fits the day, like 2h or 2h30m.'; return; }
+    if (!m || m < 5 || a + m > 1440) { err.textContent = `Give a length that fits the day, ${HOURS_LIKE}.`; return; }
     err.textContent = '';
     task = { ...task, id: planner.addSitting(now(), date.value, a, m) };
     start.value = toHHMM(Math.min(a + m, 1425));

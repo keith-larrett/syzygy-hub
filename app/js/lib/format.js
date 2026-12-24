@@ -94,12 +94,24 @@ export function mapsUrl(address) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
 }
 
-/** Minutes from hours as typed: "32", "32.5" or "32 h". Blank is 0, anything else NaN. */
+/**
+ * How a length of time is typed, everywhere in the hub: "1h45m", "3h", "30m" (spaces are fine) or
+ * decimal hours, "1.75". A plain number is always hours. Returns minutes, 0 for blank and NaN for
+ * anything else ("1:45"), which every field shows as an error and never saves.
+ */
 export function parseHours(text) {
-  const t = String(text || '').trim().replace(/,/g, '').replace(/\s*(h|hr|hrs|hours?)$/i, '');
+  const t = String(text ?? '').trim().toLowerCase().replace(/^\d{1,3}(,\d{3})+(?!\d)/, (n) => n.replace(/,/g, ''));
   if (!t) return 0;
-  return /^\d*\.?\d+$|^\d+\.$/.test(t) ? Math.round(parseFloat(t) * 60) : NaN;
+  const H = '(?:h|hrs?|hours?)'; const M = '(?:m|mins?|minutes?)';
+  let m = t.match(new RegExp(`^(\\d+)\\s*${H}\\s*(\\d+)\\s*${M}?$`));
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  m = t.match(new RegExp(`^(\\d+)\\s*${M}$`));
+  if (m) return Number(m[1]);
+  m = t.match(new RegExp(`^(\\d+\\.?\\d*|\\.\\d+)\\s*${H}?$`));
+  return m ? Math.round(Number(m[1]) * 60) : NaN;
 }
+/** For messages about a length that can't be read. */
+export const HOURS_LIKE = 'like 1h45m, 30m or 1.75';
 /** Minutes as hours for an input: 1950 -> "32.5". Blank for none. */
 export function hoursInput(minutes) {
   return minutes ? String(Math.round((minutes / 60) * 100) / 100) : '';

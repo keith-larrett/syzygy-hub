@@ -1,7 +1,7 @@
 // Settings (screens/29-SettingsLaptop.png). Light theme only, so there is no Theme row.
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
-import { money, moneyInput, parseMoney, plural } from '../lib/format.js';
+import { money, moneyInput, parseMoney, parseHours, plural } from '../lib/format.js';
 import * as store from '../data/store.js';
 import { STARTER_PHASES } from '../data/template.js';
 import { openSheet, confirmSheet } from '../ui/sheet.js';
@@ -49,10 +49,19 @@ export function renderSettings(root) {
   });
 
   // ---- Today and Schedule ----
-  const weekIn = h('input.input.num', { inputmode: 'decimal', value: String(s.weekTargetHours ?? 38), style: { maxWidth: '120px' } });
-  weekIn.addEventListener('change', () => { const v = parseFloat(weekIn.value); if (v > 0 && v !== s.weekTargetHours) store.saveSettings({ weekTargetHours: v }, 'Week target changed'); });
-  const dayIn = h('input.input.num', { inputmode: 'decimal', value: String(s.scheduleHoursPerDay ?? 6), style: { maxWidth: '120px' } });
-  dayIn.addEventListener('change', () => { const v = parseFloat(dayIn.value); if (v > 0 && v <= 24 && v !== s.scheduleHoursPerDay) store.saveSettings({ scheduleHoursPerDay: v }, 'Schedule hours a day changed'); });
+  const hoursSetting = (key, value, max, label) => {
+    const err = h('span.err', { role: 'alert' });
+    const input = h('input.input.num', { value: String(value), style: { maxWidth: '120px' }, onchange: () => {
+      const v = parseHours(input.value) / 60;
+      const ok = v > 0 && v <= max;
+      err.textContent = ok ? '' : `Use hours, up to ${max}`;
+      if (ok) input.removeAttribute('aria-invalid'); else input.setAttribute('aria-invalid', 'true');
+      if (ok && v !== s[key]) store.saveSettings({ [key]: v }, `${label} changed`);
+    } });
+    return [input, err];
+  };
+  const weekIn = hoursSetting('weekTargetHours', s.weekTargetHours ?? 38, 168, 'Week target');
+  const dayIn = hoursSetting('scheduleHoursPerDay', s.scheduleHoursPerDay ?? 6, 24, 'Schedule hours a day');
 
   // ---- Job types ----
   const workTypes = structuredClone(s.workTypes);

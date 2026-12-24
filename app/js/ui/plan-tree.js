@@ -13,7 +13,7 @@ import { toast } from './toast.js';
 
 /** A phase's hour estimate. What can't be read stays on p.hoursText until it can. */
 export function phaseHoursField(p, onEdit) {
-  const input = h('input.input.num', { value: p.hoursText ?? hoursInput(p.estMinutes), inputmode: 'decimal', placeholder: '–', 'aria-label': `Hour estimate for ${p.name || 'this phase'}`, title: 'Hour estimate',
+  const input = h('input.input.num', { value: p.hoursText ?? hoursInput(p.estMinutes), placeholder: '–', 'aria-label': `Hour estimate for ${p.name || 'this phase'}`, title: 'Hours, like 8, 8.5 or 1h45m',
     'aria-invalid': p.hoursText != null ? 'true' : null,
     oninput: (e) => {
       const m = parseHours(e.target.value);

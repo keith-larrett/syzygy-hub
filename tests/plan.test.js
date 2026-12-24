@@ -91,6 +91,9 @@ test('day and duration words', () => {
   assert.equal(parseDuration('1.5h'), 90);
   assert.equal(parseDuration('45min'), 45);
   assert.equal(parseDuration('45'), null);
+  assert.equal(parseQuickAdd('Sand 1h 45m doors').estMinutes, 105);
+  assert.equal(parseQuickAdd('Sand 1h 45m doors').title, 'Sand doors');
+  assert.equal(parseQuickAdd('Cut 3 panels').estMinutes, null);
   assert.equal(span(90), '1 h 30 m');
   assert.equal(span(180), '3 h');
   assert.equal(clockLabel(13 * 60 + 30), '1:30');

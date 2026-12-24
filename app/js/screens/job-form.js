@@ -95,7 +95,7 @@ export function renderJobForm(root, { clientId } = {}) {
     // A phase added and left blank is just dropped; one with tasks needs a name.
     draft.phases = draft.phases.filter((p) => p.name.trim() || p.items.some((i) => i.title.trim()));
     if (tree.badPhase()) { toast('Give this phase a name, or delete it.'); return false; }
-    if (tree.badHours()) { toast('Use hours for the phase, like 8 or 8.5.'); return false; }
+    if (tree.badHours()) { toast('Use hours for the phase, like 8, 8.5 or 1h45m.'); return false; }
     const name = draft.name.trim();
     const { add } = taskChanges(draft.phases, [], { booked: BOOKED_STATUSES.has(draft.status) });
     const { jobType, ...data } = draft;
