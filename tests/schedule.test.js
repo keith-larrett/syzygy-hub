@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   workdaysBetween, addWorkdays, workdayDelta, endFor, onOrAfterWorkday, jobSpan, spreadPhases, shiftJob, setJobDates,
-  setPhaseDates, cascade, makesLoop, barState, jobState, scheduledDates, resolveOldGantt, daysFromEstimate, followerStart, joinPhases,
+  setPhaseDates, cascade, makesLoop, barState, jobState, scheduledDates, resolveOldGantt, daysFromEstimate, followerStart, joinPhases, timelineRange,
 } from '../app/js/lib/schedule.js';
+import { addDays, weekStart } from '../app/js/lib/time.js';
 
 // 2026-12-14 is a Monday.
 const job = (id, extra = {}) => ({ id, status: 'in-progress', phases: [
@@ -139,4 +140,21 @@ test('a job with one estimate and no phase hours: sized from it, split evenly, a
   const dated = { ...j, phases: j.phases.map((p) => ({ 1: { ...p, start: '2026-12-14', end: '2026-12-14' }, 2: { ...p, start: '2026-12-15', end: '2026-12-17' }, 10: { ...p, start: '2026-12-18', end: '2026-12-18' } }[p.n] || p)) };
   const twice = spreadPhases(dated, '2026-12-14', '2026-12-25').filter((p) => p.start); // 5 days become 10
   assert.deepEqual(twice.map((p) => workdaysBetween(p.start, p.end)), [2, 6, 2]);
+});
+
+test('the timeline reaches past every job, today and the day being looked at', () => {
+  const spans = [{ start: '2026-03-30', end: '2026-04-10' }, { start: '2027-04-05', end: '2027-05-01' }];
+  const r = timelineRange(spans, { today: '2026-12-24', pad: 120 });
+  assert.ok(r.from <= addDays('2026-03-30', -120) && r.to >= addDays('2027-05-01', 120));
+  assert.equal(r.from, weekStart(r.from));
+  const far = timelineRange(spans, { today: '2026-12-24', at: '2031-01-01', pad: 120 });
+  assert.ok(far.to >= addDays('2031-01-01', 120));
+});
+
+test('the timeline keeps what it has grown to, and a mistyped year does not stretch it', () => {
+  const base = timelineRange([], { today: '2026-12-24', pad: 30 });
+  const grown = timelineRange([], { today: '2026-12-24', pad: 30, reach: { from: addDays(base.from, -70), to: addDays(base.to, 30) } });
+  assert.equal(grown.from, addDays(base.from, -70));
+  assert.equal(grown.to, addDays(base.to, 30));
+  assert.deepEqual(timelineRange([{ start: '2206-01-01', end: '2206-02-01' }], { today: '2026-12-24', pad: 30 }), base);
 });

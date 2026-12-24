@@ -8,7 +8,7 @@
 // When a job's phases have dates, the job's own start/end are the span of its phases.
 // All lengths are counted in working days (Settings > working days, Mon–Fri by default).
 
-import { addDays, localDate } from './time.js';
+import { addDays, localDate, weekStart } from './time.js';
 import { phaseEstimate } from './profit.js';
 import { isDone, SCHEDULE_STATUSES } from './job-lists.js';
 
@@ -55,6 +55,27 @@ export function workdayDelta(a, b, workDays = DEFAULT_DAYS) {
 /** Calendar days from a to b. */
 export function daysBetween(a, b) {
   return Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
+}
+
+/**
+ * The stretch of days the Schedule draws: every job's dates, today and the day being looked at (`at`),
+ * with `pad` days to spare on both sides, and never less than it has already grown to (`reach`).
+ * Starts on the first day of a week. A job dated years off by mistake doesn't stretch it (scrolling still gets there).
+ */
+export function timelineRange(spans, { today, at = today, pad, reach = null }) {
+  const lo = addDays(today, -3 * 365);
+  const hi = addDays(today, 3 * 365);
+  let a = at < today ? at : today;
+  let b = at > today ? at : today;
+  for (const sp of spans) {
+    if (sp.start >= lo && sp.start < a) a = sp.start;
+    if (sp.end <= hi && sp.end > b) b = sp.end;
+  }
+  let from = weekStart(addDays(a, -pad));
+  let to = addDays(b, pad);
+  if (reach && reach.from < from) from = weekStart(reach.from);
+  if (reach && reach.to > to) to = reach.to;
+  return { from, to };
 }
 
 /** Phases that get bars: switched on, and not lead and design (phase 0 happens before the job is booked). */
