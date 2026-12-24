@@ -10,7 +10,7 @@
 
 import { addDays, localDate } from './time.js';
 import { phaseEstimate } from './profit.js';
-import { isDone } from './job-lists.js';
+import { isDone, SCHEDULE_STATUSES } from './job-lists.js';
 
 const DEFAULT_DAYS = [1, 2, 3, 4, 5];
 const dow = (d) => new Date(`${d}T12:00:00`).getDay();
@@ -202,26 +202,27 @@ export function makesLoop(jobs, id, parentId) {
   return false;
 }
 
+/** The dates the job page and lists show: the bar's, for a job the Schedule shows. Otherwise null. */
+export const scheduledDates = (job) => (SCHEDULE_STATUSES.has(job.status) ? jobSpan(job) : null);
+
 /**
- * What a bar shows (screen 25): 'complete', 'progress', 'notstarted' or 'new' (not placed).
- * phase: optional phase of the job; today: 'YYYY-MM-DD'.
+ * The filter group a job belongs to on the Schedule, from its status alone: 'notstarted' (both
+ * Scheduled statuses), 'progress', 'complete', or null for one that isn't shown there.
+ */
+export function jobState(job) {
+  if (!SCHEDULE_STATUSES.has(job.status)) return null;
+  return job.status === 'closed' ? 'complete' : job.status === 'in-progress' ? 'progress' : 'notstarted';
+}
+/**
+ * How a bar looks. A job's one bar goes by its status. When it's split into phases, a phase marked
+ * done is complete, and the phases of a job in progress show where the plan says the work is today.
  */
 export function barState(job, phase = null, today = localDate()) {
-  if (isDone(job)) return 'complete';
-  const sp = phase ? (phase.start && phase.end ? phase : null) : jobSpan(job);
-  if (!sp) return 'new';
-  if (phase?.done) return 'complete';
-  if (sp.end < today) return phase ? 'complete' : 'progress';
-  if (sp.start <= today) return 'progress';
-  return 'notstarted';
-}
-/** The filter group a job row belongs to. */
-export function jobState(job, today = localDate()) {
-  if (isDone(job)) return 'complete';
-  const sp = jobSpan(job);
-  if (!sp) return 'new';
-  if (job.status === 'in-progress' || sp.start <= today) return 'progress';
-  return 'notstarted';
+  const st = jobState(job);
+  if (!phase || st === 'complete') return st;
+  if (phase.done) return 'complete';
+  if (st !== 'progress') return st;
+  return phase.end < today ? 'complete' : phase.start <= today ? 'progress' : 'notstarted';
 }
 
 // ---------- The old Gantt app (syzygywoodworks.com/apps/gantt) ----------

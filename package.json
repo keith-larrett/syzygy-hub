@@ -1,6 +1,6 @@
 {
   "name": "syzygy-hub",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "private": true,
   "description": "Syzygy Woodworks Hub: a private PWA for running the shop. Static files, no build step.",
   "type": "module",

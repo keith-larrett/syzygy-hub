@@ -74,3 +74,13 @@ test('a heading goes ascending, descending, then back to newest first', () => {
   const b = nextSort(a, 'quote');
   assert.deepEqual([a, b, nextSort(b, 'quote'), nextSort(b, 'name')], [{ sort: 'quote', desc: false }, { sort: 'quote', desc: true }, { sort: null, desc: false }, { sort: 'name', desc: false }]);
 });
+
+test('the start date follows the bar on the Schedule until the job is finished', () => {
+  const j = { status: 'production', startDate: '2026-11-19', plan: { start: '2027-01-04', end: '2027-01-15' } };
+  assert.equal(normaliseJob(j).startDate, '2027-01-04');
+  assert.equal(j.startDate, '2026-11-19'); // reading never changes the stored job
+  assert.equal(normaliseJob({ ...j, status: 'quoted' }).startDate, '2026-11-19');
+  assert.equal(normaliseJob({ ...j, status: 'closed' }).startDate, '2026-11-19');
+  assert.equal(normaliseJob({ ...j, status: 'closed', startDate: null }).startDate, '2027-01-04');
+  assert.equal(normaliseJob({ ...j, plan: null }).startDate, '2026-11-19');
+});

@@ -1,11 +1,12 @@
 // The two rows of fields at the top of a job, shared by the job page and the New job form, and the
 // template buttons over its phases.
-import { h } from '../lib/h.js';
+import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
-import { parseMoney, moneyInput, parseHours, hoursInput } from '../lib/format.js';
+import { shortDate, parseMoney, moneyInput, parseHours, hoursInput } from '../lib/format.js';
 import { estimatedMinutes } from '../lib/profit.js';
 import * as store from '../data/store.js';
-import { JOB_STATUSES, isDeep, workTypeLabel, oldStatusLabel } from '../lib/job-lists.js';
+import { JOB_STATUSES, SCHEDULE_STATUSES, isDone, isDeep, workTypeLabel, oldStatusLabel } from '../lib/job-lists.js';
+import { scheduledDates, workdaysBetween } from '../lib/schedule.js';
 import { applyTemplate, templatePhases, toDraft } from '../lib/phases.js';
 import { phasesFromTemplate } from '../data/template.js';
 import { navigate } from '../lib/router.js';
@@ -14,11 +15,12 @@ import { saveTemplateSheet, chooseTemplateSheet } from './template-sheets.js';
 
 /**
  * jobFields({ draft, text, onChange }) -> { el, check }
- *   draft: { clientId, name, jobType, status, startDate, estMinutes, materialsEstimateCents, quoteCents }, changed in place
+ *   draft: { clientId, name, jobType, status, estMinutes, materialsEstimateCents, quoteCents }, changed in place
+ *   saved: the job as stored, for the dates the Schedule gives it (none on a new job)
  *   text: {} kept by the caller, holds what's typed in a number field while it can't be read as one
  *   check(): marks what's missing or unreadable, focuses the first, returns true when all is well
  */
-export function jobFields({ draft, text, onChange, newClient = false }) {
+export function jobFields({ draft, text, onChange, newClient = false, saved = null }) {
   const types = store.settings().workTypes;
   const inputs = {};
   const errs = {};
@@ -50,9 +52,26 @@ export function jobFields({ draft, text, onChange, newClient = false }) {
     h('option', { value: '', selected: !draft.jobType }, 'Choose a type'),
     types.filter((t) => !isDeep(t.id)).map(typeOption),
     h('optgroup', { label: 'Deep Work' }, types.filter((t) => isDeep(t.id)).map(typeOption)));
-  const status = h('select.input', { onchange: (e) => { draft.status = e.target.value; onChange('status'); } },
+  const status = h('select.input', { onchange: (e) => { draft.status = e.target.value; showDates(); onChange('status'); } },
     JOB_STATUSES.map((st) => h('option', { value: st.id, selected: st.id === draft.status }, st.label)));
-  const start = h('input.input', { type: 'date', value: draft.startDate || '', onchange: (e) => { draft.startDate = e.target.value || null; onChange('startDate'); } });
+
+  // Read only: the Schedule is the one place to change these.
+  const dates = saved ? [h('div.field'), h('div.field')] : [];
+  function showDates() {
+    if (!saved) return;
+    const job = { ...saved, status: draft.status };
+    const sp = scheduledDates(job);
+    const cell = (label, value, hint) => [label, h('div.ro-value.num', value || '–'), h('span.hint', hint)];
+    const link = (words) => h('a', { href: `#/schedule?job=${saved.id}` }, words);
+    // Jobs finished before they were ever on the Schedule (Airtable, TSheets) have only a start.
+    const past = !sp && isDone(job) && saved.startDate;
+    const why = SCHEDULE_STATUSES.has(job.status) ? 'Not on the Schedule' : 'Once it has a Scheduled status';
+    clear(dates[0]).append(...cell(past ? 'Started' : 'Scheduled start', sp ? shortDate(sp.start) : past ? shortDate(saved.startDate) : null,
+      sp ? link('Change on the Schedule') : !SCHEDULE_STATUSES.has(job.status) || isDone(job) ? why : link('Place it on the Schedule')));
+    clear(dates[1]).append(...cell('Scheduled finish', sp ? shortDate(sp.end) : null, sp ? `${workdays(sp)} working ${workdays(sp) === 1 ? 'day' : 'days'}` : SCHEDULE_STATUSES.has(job.status) && !isDone(job) ? 'Not yet scheduled' : ''));
+  }
+  const workdays = (sp) => workdaysBetween(sp.start, sp.end, store.settings().workDays);
+  showDates();
 
   const el = h('div.card.pad',
     h('div.grid.cols-4.job-row', { style: { marginBottom: '16px' } },
@@ -60,8 +79,8 @@ export function jobFields({ draft, text, onChange, newClient = false }) {
       field('name', 'Job name', name),
       field('jobType', 'Job type', type, draft.jobTypeGuessed ? 'Sized from the quote' : null),
       field('status', 'Status', status, draft.wasStatus && ['lead', 'on-hold'].includes(draft.wasStatus) ? `Was "${oldStatusLabel(draft.wasStatus)}"` : null)),
-    h('div.grid.cols-4.job-row',
-      field('startDate', 'Start date', start),
+    h(`div.grid.job-row${saved ? '.cols-5' : '.cols-3'}`,
+      ...dates,
       field('estMinutes', 'Time estimate (hours)', number('estMinutes', parseHours, hoursInput)),
       field('materialsEstimateCents', 'Material estimate', number('materialsEstimateCents', parseMoney, moneyInput)),
       field('quoteCents', 'Quote', number('quoteCents', parseMoney, moneyInput))));

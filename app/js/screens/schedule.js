@@ -12,13 +12,13 @@ import * as store from '../data/store.js';
 import * as sched from '../data/scheduler.js';
 import * as planner from '../data/planner.js';
 import { localDate, addDays, weekStart } from '../lib/time.js';
-import { spreadPhases, jobSpan, barPhases, phasesDated, barState, jobState, daysBetween, workdayDelta, onOrAfterWorkday, onOrBeforeWorkday, addWorkdays, workdaysBetween } from '../lib/schedule.js';
+import { spreadPhases, jobSpan, scheduledDates, barPhases, phasesDated, barState, jobState, daysBetween, workdayDelta, onOrAfterWorkday, onOrBeforeWorkday, addWorkdays, workdaysBetween } from '../lib/schedule.js';
 import { phaseActuals } from '../lib/profit.js';
 import { hours } from '../lib/format.js';
 import { openMenu } from '../ui/menu.js';
 import { openSheet, confirmSheet } from '../ui/sheet.js';
 import { openBlockSheet } from '../ui/plan-editors.js';
-import { navigate } from '../lib/router.js';
+import { navigate, currentQuery } from '../lib/router.js';
 import { openGanttImport } from './gantt-import.js';
 import { isDone, statusRank } from '../lib/job-lists.js';
 
@@ -28,13 +28,16 @@ const FILTERS = [
   { id: 'notstarted', label: 'Not started' },
   { id: 'complete', label: 'Complete' },
 ];
-const STATE_WORD = { progress: 'In progress', notstarted: 'Not started', complete: 'Complete', new: 'Not yet placed' };
+const STATE_WORD = { progress: 'In progress', notstarted: 'Not started', complete: 'Complete' };
 const saved = (() => { try { return JSON.parse(localStorage.getItem('hub-sched') || '{}'); } catch { return {}; } })();
 const view = { mode: saved.mode || 'week', from: null, filters: new Set(saved.filters || ['progress', 'notstarted']), push: false };
 const remember = () => localStorage.setItem('hub-sched', JSON.stringify({ mode: view.mode, filters: [...view.filters] }));
 const phone = () => window.matchMedia('(max-width: 819px)').matches;
 const fmtShort = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
 const lastName = (name) => String(name || '').trim();
+
+// Leaving the Schedule forgets which job a link asked for, so the same link works again later.
+window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/schedule')) view.shown = null; });
 
 let root = null;
 const redraw = () => { if (root) { const sc = root.querySelector('.gantt')?.scrollTop; clear(root); renderSchedule(root); if (sc) root.querySelector('.gantt').scrollTop = sc; } };
@@ -52,6 +55,14 @@ export function renderSchedule(r) {
   const today = localDate();
   const M = MODES[view.mode];
   view.from ||= rangeStart(view.mode, today);
+  // Came from a job page: show that job's bar.
+  const wanted = currentQuery().job;
+  const target = wanted && wanted !== view.shown ? store.job(wanted) : null;
+  view.shown = wanted || null;
+  if (target && scheduledDates(target)) {
+    view.from = rangeStart(view.mode, jobSpan(target).start);
+    view.filters.add(jobState(target));
+  }
   const from = view.from;
   const to = addDays(from, M.days - 1);
   const px = phone() && view.mode === 'day' ? 32 : M.px;
@@ -62,13 +73,15 @@ export function renderSchedule(r) {
   // ---- Rows ----
   const all = store.jobs();
   const placed = []; const unplaced = [];
+  const counts = { progress: 0, notstarted: 0, complete: 0 };
   for (const j of all) {
-    const st = jobState(j, today);
-    if (st === 'new') { if (!isDone(j)) unplaced.push(j); continue; }
-    if (!view.filters.has(st)) continue;
+    const st = jobState(j);
+    if (!st) continue; // estimates and unproductive bids
     const sp = jobSpan(j);
-    // Closed jobs that were never on the schedule (Airtable history) have no dates: nothing to draw.
-    if (!sp) continue;
+    // Complete jobs that were never on the schedule (Airtable history) have no dates: nothing to draw.
+    if (!sp) { if (st !== 'complete') unplaced.push(j); continue; }
+    counts[st]++;
+    if (!view.filters.has(st)) continue;
     if (st === 'complete' && (sp.end < from || sp.start > to)) continue;
     placed.push({ j, sp, st });
   }
@@ -79,8 +92,6 @@ export function renderSchedule(r) {
     if (!groups.has(key)) groups.set(key, { name: c?.name || 'No client', rows: [] });
     groups.get(key).rows.push(x);
   }
-  const counts = { progress: 0, notstarted: 0, complete: 0 };
-  for (const j of all) { const st = jobState(j, today); if (st in counts && (st !== 'complete' || jobSpan(j))) counts[st]++; }
 
   // ---- Head ----
   const anyFromGantt = all.some((j) => j.plan?.ganttId != null);
@@ -159,11 +170,20 @@ export function renderSchedule(r) {
   grid.style.setProperty('--name-w', `${nameW}px`);
   r.append(head, tools, empty
     ? h('div.card.empty', h('div', { style: { color: 'var(--brass)', marginBottom: '12px' } }, icon('schedule', { size: 40 })), h('h2', 'Nothing on the schedule here'),
-      h('p', anyFromGantt ? 'Try the filters above, or move along the timeline.' : 'Bring your projects across from the old Gantt app, or add a job and place it.'),
+      h('p', anyFromGantt ? 'Try the filters above, or move along the timeline.' : 'Bring your projects across from the old Gantt app, or add a job, give it a Scheduled status, and place it.'),
       anyFromGantt ? null : h('button.btn.primary', { type: 'button', onclick: () => openGanttImport() }, icon('download', { size: 18 }), 'Import old Gantt'))
     : grid);
   // Start with today in view.
-  if (todayX != null) requestAnimationFrame(() => { const g = r.querySelector('.gantt'); if (g && !g.dataset.scrolled) { g.scrollLeft = Math.max(0, todayX - 3 * (view.mode === 'month' ? 30 : 7) * px); g.dataset.scrolled = '1'; } });
+  if (target) {
+    requestAnimationFrame(() => {
+      const row = r.querySelector(`[data-job="${CSS.escape(target.id)}"]`);
+      row?.classList.add('g-found');
+      row?.scrollIntoView({ block: 'center', inline: 'nearest' });
+      const g = r.querySelector('.gantt');
+      const sp = jobSpan(target);
+      if (g) { g.dataset.scrolled = '1'; g.scrollLeft = Math.max(0, (sp ? xOf(sp.start) : todayX ?? 0) - 40); }
+    });
+  } else if (todayX != null) requestAnimationFrame(() => { const g = r.querySelector('.gantt'); if (g && !g.dataset.scrolled) { g.scrollLeft = Math.max(0, todayX - 3 * (view.mode === 'month' ? 30 : 7) * px); g.dataset.scrolled = '1'; } });
   void s;
 }
 
@@ -191,7 +211,7 @@ function jobRow({ j, sp, st }, ctx) {
   const { from, to, px, xOf, lane, today } = ctx;
   const parent = j.plan?.after ? store.job(j.plan.after) : null;
   const name = h('div.g-name',
-    h('a.g-job', { href: `#/jobs/${j.id}`, title: `Open ${j.name}` }, j.name, j.status === 'quoted' ? h('span.muted', ' · new') : null),
+    h('a.g-job', { href: `#/jobs/${j.id}`, title: `Open ${j.name}` }, j.name),
     parent ? h('span.g-after', `${j.plan.afterType === 'start' ? 'with start of' : 'after finish of'}: ${parent.name}`) : null);
   const bars = [];
   const entries = store.entriesForJob(j.id);
@@ -413,7 +433,7 @@ export function openScheduleSheet(jobId, { focusAfter = false } = {}) {
   const dated = phasesDated(j);
   const start = h('input.input', { type: 'date', value: sp.start, 'aria-label': 'Start' });
   const end = h('input.input', { type: 'date', value: sp.end || '', 'aria-label': 'End' });
-  const others = store.jobs().filter((x) => x.id !== jobId && !isDone(x) && jobSpan(x)).sort((a, b) => jobSpan(a).start.localeCompare(jobSpan(b).start));
+  const others = store.jobs().filter((x) => x.id !== jobId && !isDone(x) && (scheduledDates(x) || (x.id === j.plan?.after && jobSpan(x)))).sort((a, b) => jobSpan(a).start.localeCompare(jobSpan(b).start));
   const after = h('select.input', { 'aria-label': 'Starts after' },
     h('option', { value: '' }, 'Nothing (its own dates)'),
     others.map((x) => h('option', { value: x.id, selected: j.plan?.after === x.id }, `${x.name} · ${store.client(x.clientId)?.name || ''} (ends ${fmtShort(jobSpan(x).end)})`)));

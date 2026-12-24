@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   workdaysBetween, addWorkdays, workdayDelta, endFor, onOrAfterWorkday, jobSpan, spreadPhases, shiftJob, setJobDates,
-  setPhaseDates, cascade, makesLoop, barState, jobState, resolveOldGantt, daysFromEstimate, followerStart, joinPhases,
+  setPhaseDates, cascade, makesLoop, barState, jobState, scheduledDates, resolveOldGantt, daysFromEstimate, followerStart, joinPhases,
 } from '../app/js/lib/schedule.js';
 
 // 2026-12-14 is a Monday.
@@ -93,17 +93,29 @@ test('dependent jobs follow, down a chain, keeping their length', () => {
   assert.equal(followerStart({ start: '2026-12-14', end: '2026-12-18' }), '2026-12-21');
 });
 
-test('bar and row states', () => {
+test('the Schedule goes by Job Status alone; estimates and unproductive bids are not on it', () => {
+  const past = { start: '2026-12-01', end: '2026-12-05' }; const ahead = { start: '2027-01-04', end: '2027-02-10' };
+  const st = (status, plan) => [jobState(job('a', { status, plan })), scheduledDates(job('a', { status, plan }))?.start ?? null];
+  assert.deepEqual(st('design', past), ['notstarted', '2026-12-01']); // its start date arriving changes nothing
+  assert.deepEqual(st('production', ahead), ['notstarted', '2027-01-04']);
+  assert.deepEqual(st('in-progress', ahead), ['progress', '2027-01-04']);
+  assert.deepEqual(st('closed', past), ['complete', '2026-12-01']);
+  assert.deepEqual(st('quoted', past), [null, null]);
+  assert.deepEqual(st('unproductive', past), [null, null]);
+  assert.deepEqual(st('production', null), ['notstarted', null]); // waits to be placed
+});
+
+test('bars look like their job status; phases of a job in progress go by today', () => {
   const t = '2026-12-16';
-  assert.equal(barState(job('a', { status: 'closed', plan: { start: '2026-12-01', end: '2026-12-05' } }), null, t), 'complete');
-  assert.equal(jobState(job('a', { status: 'unproductive' }), t), 'complete'); // off the schedule
-  assert.equal(barState(job('a'), null, t), 'new');
-  assert.equal(barState(job('a', { plan: { start: '2026-12-14', end: '2026-12-18' } }), null, t), 'progress');
-  assert.equal(barState(job('a', { status: 'quoted', plan: { start: '2026-12-21', end: '2026-12-28' } }), null, t), 'notstarted');
-  assert.equal(barState(job('a'), { start: '2026-12-01', end: '2026-12-10' }, t), 'complete');
-  assert.equal(barState(job('a'), { start: '2026-12-17', end: '2026-12-18', done: true }, t), 'complete');
-  assert.equal(jobState(job('a', { status: 'quoted', plan: { start: '2027-01-04', end: '2027-01-08' } }), t), 'notstarted');
-  assert.equal(jobState(job('a', { status: 'quoted' }), t), 'new');
+  const ahead = { start: '2027-01-04', end: '2027-02-10' };
+  assert.equal(barState(job('a', { status: 'in-progress', plan: ahead }), null, t), 'progress');
+  assert.equal(barState(job('a', { status: 'production', plan: { start: '2026-12-14', end: '2026-12-18' } }), null, t), 'notstarted');
+  const a = job('a', { status: 'in-progress' });
+  assert.equal(barState(a, { start: '2026-12-01', end: '2026-12-10' }, t), 'complete');
+  assert.equal(barState(a, { start: '2026-12-14', end: '2026-12-18' }, t), 'progress');
+  assert.equal(barState(a, { start: '2026-12-17', end: '2026-12-18' }, t), 'notstarted');
+  assert.equal(barState(a, { start: '2026-12-17', end: '2026-12-18', done: true }, t), 'complete');
+  assert.equal(barState(job('a', { status: 'design' }), { start: '2026-12-01', end: '2026-12-10' }, t), 'notstarted');
 });
 
 test('old Gantt app projects resolve like the old app drew them', () => {
