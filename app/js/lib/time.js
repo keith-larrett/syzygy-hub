@@ -7,6 +7,7 @@
 //   aboutJobId  overhead time spent on a job's lead and design (phase 0, never billed)
 //   date        local day 'YYYY-MM-DD'
 //   start, end  ISO strings. end is null while the clock runs. TSheets "manual" rows have neither.
+//   taskId      the task it was spent on, or null. A task's time worked is the sum of its entries.
 //   minutes     whole minutes once stopped; null while running
 //   note, approved, source ('clock' | 'manual' | 'tsheets'), phaseGuessed
 //
@@ -116,6 +117,22 @@ export function retime(t, startMin, endMin) {
   const s = Math.max(0, Math.min(startMin, 24 * 60 - 1));
   const e = Math.max(s + 1, Math.min(endMin, 24 * 60));
   return { start: atMinute(t.date, s), end: atMinute(t.date, e), minutes: e - s };
+}
+
+/**
+ * Change a stopped entry's day or length. Its start time of day stays; a new length moves the end.
+ * Returns only the fields that change.
+ */
+export function editEntry(t, { date = t.date, minutes = entryMinutes(t) } = {}) {
+  const out = {};
+  if (date !== t.date) out.date = date;
+  if (minutes !== entryMinutes(t)) out.minutes = minutes;
+  if (t.start && t.end && Object.keys(out).length) {
+    out.start = atMinute(date, minuteOfDay(t.start));
+    out.end = new Date(Date.parse(out.start) + minutes * 60000).toISOString();
+    out.minutes = minutes;
+  }
+  return out;
 }
 
 // ---------- Phase guess for TSheets history ----------

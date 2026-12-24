@@ -24,6 +24,23 @@ export function pull({ itemId, jobId, qty, phase = null, note = '' }) {
   return id;
 }
 
+/**
+ * Ops for correcting how much was pulled: [{ move, qty }]. The shelf count moves by the difference;
+ * the unit cost stays what it was when pulled.
+ */
+export function pullEditOps(edits) {
+  const ops = []; const back = new Map();
+  for (const { move, qty } of edits) {
+    ops.push({ type: 'merge', coll: 'stockMoves', id: move.id, data: { qty: -qty } });
+    back.set(move.itemId, (back.get(move.itemId) || 0) + (-move.qty - qty));
+  }
+  for (const [itemId, diff] of back) {
+    const item = store.item(itemId);
+    if (item) ops.push({ type: 'merge', coll: 'items', id: itemId, data: { onHand: qtyRound((item.onHand || 0) + diff) } });
+  }
+  return ops;
+}
+
 /** Put some of a pull back on the shelf at the cost it left at. The job is credited. */
 export function returnToStock(pullMove, qty) {
   const item = store.item(pullMove.itemId);

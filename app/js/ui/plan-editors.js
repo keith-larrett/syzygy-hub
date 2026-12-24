@@ -6,7 +6,7 @@ import { icon } from '../lib/icons.js';
 import * as store from '../data/store.js';
 import * as planner from '../data/planner.js';
 import * as gcal from '../data/gcal.js';
-import { localDate } from '../lib/time.js';
+import { localDate, entryMinutes, isRunning } from '../lib/time.js';
 import {
   blockSpan, taskSlot, hhmm, toHHMM, span, parseDuration, REPEATS, mapsUrl, clockLabelAmPm, nextWorkDay,
 } from '../lib/plan.js';
@@ -14,6 +14,8 @@ import { openSheet, confirmSheet } from './sheet.js';
 import { openMenu, menuFrom } from './menu.js';
 import { toast } from './toast.js';
 import { openPullSheet } from './stock-sheets.js';
+import { openEntrySheet } from './time-sheets.js';
+import * as clock from '../data/clock.js';
 
 export const isWide = () => window.matchMedia('(min-width: 1280px)').matches;
 const dayLabel = (date) => new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -258,12 +260,15 @@ export function taskForm(t, { onClose } = {}) {
     newItem);
 
   const blk = t.blockId && store.block(t.blockId);
-  const sched = blk
-    ? h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
-      h('a.chip.sched-chip', { href: `#/calendar?d=${blk.date}&b=${blk.id}` }, icon('calendar'), `${dayLabel(blk.date)} ${clockLabelAmPm(blockSpan(blk).a)}`),
-      h('button.linkish', { type: 'button', onclick: () => planner.unscheduleTask(id) }, 'Unschedule'),
-      blk.allDay ? null : slotFields(t, blk))
-    : h('button.btn.primary', { type: 'button', onclick: () => openScheduleSheet(t) }, icon('calendar', { size: 18 }), 'Schedule into a block');
+  const list1 = planner.sittings(t);
+  const worked = planner.workedMinutes(t);
+  const sched = h('div', { style: { display: 'grid', gap: '8px' } },
+    list1.map((x) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+      h('a.chip.sched-chip', { href: `#/calendar?d=${x.date}&b=${x.block.id}` }, icon('calendar'), `${dayLabel(x.date)} ${clockLabelAmPm(x.a)}`),
+      h('button.linkish', { type: 'button', onclick: () => planner.removeSitting(t, x) }, x.own ? 'Remove' : 'Unschedule'),
+      x.block.id === blk?.id && !blk.allDay && !x.own ? slotFields(t, blk) : null)),
+    worked ? h('div', { style: { fontSize: '13.5px' } }, h('strong.num', span(worked)), ' worked') : null,
+    h(`button.btn${list1.length ? '' : '.primary'}`, { type: 'button', onclick: () => openScheduleSheet(t) }, icon('calendar', { size: 18 }), list1.length ? 'Schedule and time worked' : 'Schedule'));
 
   const carried = t.carriedTo ? h('span.chip.st-warn', icon('undo'), `Carried over to ${dayLabel(t.carriedTo)}`)
     : t.due && t.due < localDate() && !t.done ? h('span.chip.st-warn', icon('warn'), 'Unfinished') : null;
@@ -280,7 +285,7 @@ export function taskForm(t, { onClose } = {}) {
     h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
       h('button.btn', { type: 'button', title: 'Copy to tomorrow morning (T)', onclick: () => planner.copyTaskToTomorrow(id) }, icon('undo', { size: 18 }), 'Tomorrow'),
       h('button.btn', { type: 'button', title: 'Duplicate (D)', 'aria-label': 'Duplicate', onclick: () => planner.duplicateTask(id) }, icon('duplicate', { size: 18 })),
-      t.jobId ? h('button.btn', { type: 'button', title: 'Start the clock on this job and phase', onclick: () => import('../data/clock.js').then((c) => c.start({ jobId: t.jobId, phase: t.phase ?? null, note: t.title })) }, icon('play', { size: 18 }), 'Clock') : null,
+      t.jobId ? h('button.btn', { type: 'button', title: 'Start the clock on this job and phase', onclick: () => clock.start({ jobId: t.jobId, phase: t.phase ?? null, taskId: t.id, note: t.title }) }, icon('play', { size: 18 }), 'Clock') : null,
       h('button.btn.danger', { type: 'button', 'aria-label': 'Delete', title: 'Delete', style: { marginLeft: 'auto' }, onclick: () => { planner.deleteTask(id); onClose?.(); } }, icon('trash', { size: 18 }))));
 }
 
@@ -313,32 +318,82 @@ export function openTaskSheet({ id, draft } = {}) {
   setTimeout(() => title.focus(), 50);
 }
 
-/** Schedule a task: into an existing block that day, or as a new block at a time. */
+/**
+ * A task's time: the sittings planned for it on the calendar, and what was worked. Add as many of
+ * either as it takes. `t` may be a draft without an id: { title, jobId, phase }, a task that's only
+ * listed on its job so far. It becomes a real one with the first thing added here.
+ */
 export function openScheduleSheet(t) {
+  let task = t;
+  const now = () => { task = (task.id && store.task(task.id)) || task; return task; };
   const date = h('input.input.num', { type: 'date', value: t.due && t.due >= localDate() ? t.due : localDate(), style: { textAlign: 'left' } });
   const start = timeInput(planner.dayStartMin());
+  const length = h('input.input.num', { value: span(planner.nextLength(t)), style: { textAlign: 'left' }, 'aria-label': 'How long' });
+  const err = h('p.err', { role: 'alert', style: { margin: 0, color: 'var(--bad)' } });
+  const planned = h('div', { style: { display: 'grid', gap: '2px' } });
   const into = h('div', { style: { display: 'grid', gap: '6px' } });
-  const drawInto = () => {
+  const worked = h('div', { style: { display: 'grid', gap: '2px' } });
+  const line = (kids) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', minHeight: '44px', borderTop: '1px solid var(--line)', fontSize: '14.5px' } }, kids);
+  const heading = (text, total) => h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '10px', minHeight: '28px' } }, h('strong', { style: { flex: 1 } }, text), total ? h('strong.num', span(total)) : null);
+
+  function draw() {
+    now();
+    const list = planner.sittings(task);
+    clear(planned).append(heading('On the calendar', list.reduce((n, x) => n + x.minutes, 0)),
+      ...(list.length ? list.map((x) => line([
+        h('a.num', { href: `#/calendar?d=${x.date}&b=${x.block.id}`, style: { flex: 1 }, onclick: () => close() }, x.block.allDay ? dayLabel(x.date) : `${dayLabel(x.date)}, ${clockLabelAmPm(x.a)} to ${clockLabelAmPm(x.b)}`),
+        h('span.num.muted', x.minutes ? span(x.minutes) : ''),
+        h('button.icon-btn', { type: 'button', 'aria-label': `Take ${dayLabel(x.date)} off the calendar`, title: 'Take off the calendar', onclick: () => planner.removeSitting(now(), x) }, icon('close', { size: 16 }))]))
+        : [h('p.muted', { style: { margin: 0 } }, 'Not scheduled yet.')]));
+    const entries = task.id ? planner.workedEntries(task) : [];
+    clear(worked).append(heading('Time worked', entries.reduce((n, e) => n + entryMinutes(e), 0)),
+      ...(entries.length ? entries.map((e) => line([
+        h('span.num', { style: { flex: 1 } }, dayLabel(e.date)),
+        isRunning(e) ? h('span.chip.st-warn', icon('time'), 'Clock running') : h('span.num', span(entryMinutes(e))),
+        h('button.icon-btn', { type: 'button', 'aria-label': `Edit time on ${dayLabel(e.date)}`, title: 'Edit', onclick: () => openEntrySheet({ id: e.id }) }, icon('edit', { size: 16 }))]))
+        : [h('p.muted', { style: { margin: 0 } }, 'Nothing yet. Start the clock on this task, or add time you\'ve already worked.')]),
+      h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' } },
+        h('button.btn', { type: 'button', onclick: () => { const id = real(); close(); clock.start({ jobId: task.jobId, phase: task.phase ?? null, taskId: id, note: task.title }); }, disabled: !task.jobId || (!!task.id && store.running()?.taskId === task.id) }, icon('play', { size: 18 }), 'Start clock'),
+        h('button.btn', { type: 'button', disabled: !task.jobId, onclick: () => openEntrySheet({ jobId: task.jobId, phase: task.phase ?? null, taskId: real() }) }, icon('plus', { size: 18 }), 'Add time worked')));
     clear(into);
-    const options = store.blocksOn(date.value).filter((b) => !b.readOnly && !b.allDay);
-    if (!options.length) return;
-    into.append(h('div', { style: { fontSize: '13px', fontWeight: 500 } }, 'Or put it in a block that day'),
-      options.map((b) => h('button.pick', { type: 'button', onclick: () => { planner.addTaskToBlock(t.id, b.id); close(); } },
-        h(`span.cat-dot.cat-${b.cat || 'job'}`), h('span', h('span.pick-title', b.title || 'Block'), h('span.pick-sub', `${clockLabelAmPm(blockSpan(b).a)} · ${span(blockSpan(b).b - blockSpan(b).a)}`)))));
-  };
-  date.addEventListener('change', drawInto);
-  drawInto();
+    const options = task.id && !list.length ? store.blocksOn(date.value).filter((b) => !b.readOnly && !b.allDay) : [];
+    if (options.length) {
+      into.append(h('div', { style: { fontSize: '13px', fontWeight: 500 } }, 'Or put it in a block that day'),
+        ...options.map((b) => h('button.pick', { type: 'button', onclick: () => planner.addTaskToBlock(task.id, b.id) },
+          h(`span.cat-dot.cat-${b.cat || 'job'}`), h('span', h('span.pick-title', b.title || 'Block'), h('span.pick-sub', `${clockLabelAmPm(blockSpan(b).a)} · ${span(blockSpan(b).b - blockSpan(b).a)}`)))));
+    }
+  }
+  /** The task's id, making it a real task first if it was only listed on the job. */
+  function real() {
+    if (!task.id) task = { ...task, id: planner.makeListedTask(task) };
+    return task.id;
+  }
+  function add() {
+    const a = hhmm(start.value);
+    const raw = length.value.replace(/\s+/g, '');
+    const m = parseDuration(raw) ?? (/^\d*\.?\d+$/.test(raw) ? Math.round(Number(raw) * 60) : null);
+    if (!date.value || a == null) { err.textContent = 'Give a day and a start time.'; return; }
+    if (!m || m < 5 || a + m > 1440) { err.textContent = 'Give a length that fits the day, like 2h or 2h30m.'; return; }
+    err.textContent = '';
+    task = { ...task, id: planner.addSitting(now(), date.value, a, m) };
+    start.value = toHHMM(Math.min(a + m, 1425));
+  }
+  date.addEventListener('change', draw);
   const { close } = openSheet({
-    title: `Schedule "${t.title}"`,
-    body: h('div', { style: { display: 'grid', gap: '14px' } },
-      h('div.grid.cols-2', h('label.field', 'Day', date), h('label.field', 'Start', start)),
-      h('p.muted', { style: { margin: 0, fontSize: '13px' } }, `Makes a ${span(Math.max(15, t.estMinutes || 60))} block (the estimate, or an hour).`),
-      into),
-    actions: [
-      h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'),
-      h('button.btn.primary', { type: 'button', onclick: () => { const a = hhmm(start.value); if (a == null) return; planner.scheduleTask(t.id, date.value, a); close(); } }, 'New block'),
-    ],
+    title: t.title,
+    body: h('div', { style: { display: 'grid', gap: '16px' } },
+      planned,
+      h('div', { style: { display: 'grid', gap: '10px' } },
+        h('div.time-add', h('label.field', 'Day', date), h('label.field', 'Start', start), h('label.field', 'How long', length)),
+        err,
+        h('button.btn.primary', { type: 'button', style: { justifySelf: 'start' }, onclick: add }, icon('calendar', { size: 18 }), 'Add to calendar'),
+        into),
+      worked),
+    actions: [h('button.btn', { type: 'button', onclick: () => close() }, 'Done')],
+    onClose: () => off(),
   });
+  const off = store.onChange(draw);
+  draw();
 }
 
 // Start and end of a task inside its block (Keith splits a morning block into timed tasks).
@@ -367,7 +422,7 @@ export function taskMenu(t, at) {
     { label: t.done ? 'Mark not done' : 'Mark done', icon: 'check', onClick: () => planner.setTaskDone(t.id, !t.done) },
     { label: 'Duplicate', icon: 'duplicate', onClick: () => planner.duplicateTask(t.id) },
     { label: 'Copy to tomorrow morning', icon: 'undo', onClick: () => planner.copyTaskToTomorrow(t.id) },
-    { label: t.blockId ? 'Move to another block…' : 'Schedule…', icon: 'calendar', onClick: () => openScheduleSheet(t) },
+    { label: 'Schedule and time worked…', icon: 'calendar', onClick: () => openScheduleSheet(t) },
     t.jobId ? { label: 'Open job', icon: 'jobs', onClick: () => { location.hash = `#/jobs/${t.jobId}`; } } : null,
     { label: 'Delete', icon: 'trash', danger: true, onClick: () => planner.deleteTask(t.id) },
   ];

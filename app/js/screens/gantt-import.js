@@ -11,6 +11,7 @@ import { phasesFromTemplate } from '../data/template.js';
 import { plural } from '../lib/format.js';
 import { openSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
+import { isDone } from '../lib/job-lists.js';
 
 const SYNC = '../gantt/gantt-sync.php?key=syzygy_projects_v2';
 export const isGanttBackup = (d) => Array.isArray(d) && d.length > 0 && d.every((p) => p && 'project' in p && 'client' in p && 'start' in p && 'end' in p);
@@ -30,7 +31,7 @@ function matchJob(p) {
     if (!cs || (!js && pw.length)) continue;
     let score = cs * 2 + js * 3;
     if (pw.length && js === pw.length && jw.size === js) score += 2; // whole name matches
-    if (j.status !== 'closed') score += 1;
+    if (!isDone(j)) score += 1;
     if (j.plan?.ganttId === p.id) score += 100;
     if (score > bestScore || (score === bestScore && (j.startDate || '') > (best?.startDate || ''))) { best = j; bestScore = score; }
   }
@@ -73,11 +74,11 @@ export function openGanttSheet(raw) {
     const m = matchJob(p);
     return { ...p, order: i, choice: m ? `job:${m.id}` : p.status === 'Complete' ? 'skip' : 'new' };
   });
-  const openJobs = store.jobs().filter((j) => j.status !== 'closed').sort((a, b) => a.name.localeCompare(b.name));
+  const openJobs = store.jobs().filter((j) => !isDone(j)).sort((a, b) => a.name.localeCompare(b.name));
   const options = (cur) => [
     h('option', { value: 'new', selected: cur === 'new' }, 'New job'),
     h('option', { value: 'skip', selected: cur === 'skip' }, 'Skip'),
-    h('optgroup', { label: 'Jobs in the hub' }, [...openJobs, ...store.jobs().filter((j) => j.status === 'closed' && cur === `job:${j.id}`)].map((j) => h('option', { value: `job:${j.id}`, selected: cur === `job:${j.id}` }, `${j.name} · ${store.client(j.clientId)?.name || ''}`))),
+    h('optgroup', { label: 'Jobs in the hub' }, [...openJobs, ...store.jobs().filter((j) => isDone(j) && cur === `job:${j.id}`)].map((j) => h('option', { value: `job:${j.id}`, selected: cur === `job:${j.id}` }, `${j.name} · ${store.client(j.clientId)?.name || ''}`))),
   ];
   const fmt = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
   const byId = new Map(projects.map((p) => [p.id, p]));
@@ -124,7 +125,7 @@ function run(projects, wd) {
         ops.push({ type: 'create', coll: 'clients', id: clientId, data: { name: p.client.trim(), contactName: '', email: '', phone: '', address: '', notes: '', source: 'gantt' } });
       }
       ops.push({ type: 'create', coll: 'jobs', id, data: {
-        clientId, name: p.project.trim(), type: s.jobTypes?.[0] || 'Built-ins', status: oldStatus(p.status), quoteCents: null, materialsEstimateCents: null,
+        clientId, name: p.project.trim(), status: oldStatus(p.status), quoteCents: null, materialsEstimateCents: null,
         startDate: p.start, address: '', phases: phasesFromTemplate(s.phaseTemplate), notes: p.notes || '', plan, source: 'gantt',
       } });
     } else {

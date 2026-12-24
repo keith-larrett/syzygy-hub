@@ -12,6 +12,7 @@ import { parseDuration, isoAt } from '../lib/plan.js';
 import { plural } from '../lib/format.js';
 import { openSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
+import { isDone } from '../lib/job-lists.js';
 
 export const isTodoistFile = (d) => d?.format === 'syzygy-hub-import' && d.kind === 'todoist' && Array.isArray(d.tasks);
 
@@ -31,7 +32,7 @@ function matchJob(path) {
     let score = words(client).filter((w) => cw.has(w)).length * 2;
     if (job) score += words(job).filter((w) => jw.has(w)).length * 3;
     if (!score) continue;
-    if (j.status !== 'closed') score += 1;
+    if (!isDone(j)) score += 1;
     if (score > bestScore || (score === bestScore && (j.startDate || '') > (best?.startDate || ''))) { best = j; bestScore = score; }
   }
   return bestScore >= (job ? 4 : 2) ? best : null;
@@ -69,7 +70,7 @@ export function openTodoistImport(data) {
     h('option', { value: '', selected: cur === '' }, 'Inbox'),
     h('option', { value: 'skip', selected: cur === 'skip' }, 'Skip (don\'t import)'),
     h('optgroup', { label: 'Projects' }, store.settings().projects.map((x) => h('option', { value: `proj:${x.id}`, selected: cur === `proj:${x.id}` }, x.name))),
-    h('optgroup', { label: 'Jobs' }, [...jobs, ...store.jobs().filter((j) => j.status === 'closed' && cur === `job:${j.id}`)].map((j) => h('option', { value: `job:${j.id}`, selected: cur === `job:${j.id}` }, planner.jobName(j.id)))),
+    h('optgroup', { label: 'Jobs' }, [...jobs, ...store.jobs().filter((j) => isDone(j) && cur === `job:${j.id}`)].map((j) => h('option', { value: `job:${j.id}`, selected: cur === `job:${j.id}` }, planner.jobName(j.id)))),
   ];
   const rows = h('div', projects.map((p) => h('div.td-map', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 260px)', gap: '12px', alignItems: 'center', padding: '6px 0', borderTop: '1px solid var(--line)' } },
     h('span', h('span', { style: { fontWeight: 500 } }, p.path.at(-1)), h('span.muted', { style: { display: 'block', fontSize: '12.5px' } }, `${p.path.slice(0, -1).join(' › ') || 'Todoist'} · ${plural(p.count, 'task')}`)),

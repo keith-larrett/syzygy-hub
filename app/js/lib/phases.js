@@ -1,25 +1,59 @@
-// Editing a job's phases and tasks on the job form. Pure functions, tested in tests/phases.test.js.
+// Editing a job's phases and tasks on the job page. Pure functions, tested in tests/phases.test.js.
 //
-// A job keeps its plan in job.phases[]: { n, name, on, billable, steps: [task titles], ... }.
+// A job keeps its plan in job.phases[]: { n, name, on, billable, estMinutes, steps: [task titles], ... }.
 // `n` is the phase's identity: time entries, tasks, blocks and costs point at it, so it never changes
 // when phases are renamed or reordered, and a deleted phase's number is never given to a new one.
-// While editing, each phase carries `items` instead of `steps`: [{ title, from }], where `from` is
-// { n, title } as saved, or null for a task added in this edit.
+//
+// The tasks on the Tasks screen and calendar are docs of their own (lib/plan.js), matched to the
+// list by phase and title. While editing, each phase carries `items` instead of `steps`:
+// [{ title, done, task }], where `task` is { id, title, phase, done } as it was when editing began,
+// or null when no real task exists yet.
 
 const key = (n, title) => `${n}|${title.trim().toLowerCase()}`;
+const isLive = (t) => !t.carriedTo; // a carried-over task lives on in its copy
 
-export function toDraft(phases = []) {
-  return phases.map(({ steps, ...p }) => ({ ...p, items: (steps || []).map((title) => ({ title, from: { n: p.n, title } })) }));
+/**
+ * The job's phases ready to edit. With `tasks` (the job's real ones), listed tasks are tied to them,
+ * and real ones that aren't listed yet join their phase. Those without a phase that's in use go in a
+ * last group { n: null, loose: true }, which is never saved as a phase.
+ */
+export function toDraft(phases = [], tasks = []) {
+  const pool = new Map();
+  const live = tasks.filter(isLive);
+  // Unfinished ones first, so a repeated title shows the one still to do.
+  for (const t of [...live].sort((a, b) => Number(!!a.done) - Number(!!b.done))) {
+    const k = key(t.phase, t.title);
+    if (!pool.has(k)) pool.set(k, []);
+    pool.get(k).push(t);
+  }
+  const used = new Set();
+  const item = (title, t) => ({ title, done: !!t?.done, task: t ? { id: t.id, title: t.title, phase: t.phase ?? null, done: !!t.done } : null });
+  const draft = phases.map(({ steps, ...p }) => ({ ...p, items: (steps || []).map((title) => {
+    const t = p.on === false ? null : pool.get(key(p.n, title))?.shift();
+    if (t) used.add(t.id);
+    return item(title, t);
+  }) }));
+  const loose = [];
+  for (const t of live) {
+    if (used.has(t.id)) continue;
+    const p = draft.find((x) => x.n === t.phase && x.on !== false);
+    (p ? p.items : loose).push(item(t.title, t));
+  }
+  if (loose.length) draft.push({ n: null, name: 'No phase', on: true, loose: true, items: loose });
+  return draft;
 }
 
 /** Back to the saved shape: blank tasks are dropped, titles trimmed. */
 export function fromDraft(draft) {
-  return draft.map(({ items, ...p }) => ({ ...p, name: p.name.trim(), steps: items.map((i) => i.title.trim()).filter(Boolean) }));
+  return draft.filter((p) => !p.loose).map(({ items, hoursText, ...p }) => ({ ...p, name: p.name.trim(), steps: items.map((i) => i.title.trim()).filter(Boolean) }));
 }
+
+/** What the phases' own estimates add up to, leaving out ones that aren't billed. */
+export const phaseMinutes = (draft) => draft.filter((p) => p.on !== false && p.billable !== false).reduce((n, p) => n + (p.estMinutes || 0), 0);
 
 /** A number no phase has, and that nothing recorded on the job (`used`) points at. Never 0 (lead and design). */
 export function nextPhaseNumber(phases, used = []) {
-  return Math.max(0, ...phases.map((p) => p.n), ...used.filter((n) => Number.isFinite(n))) + 1;
+  return Math.max(0, ...phases.map((p) => p.n || 0), ...used.filter((n) => Number.isFinite(n))) + 1;
 }
 
 /** Move a phase next to another: after it when dragged down, before it when dragged up. */
@@ -38,49 +72,66 @@ export function moveItem(fromPhase, item, toPhase, at = null) {
 }
 
 /**
- * What saving the draft means for the job's real tasks (the ones on the Tasks screen and calendar).
- * A phase's tasks become real ones with "Add starter tasks"; they match by phase and title.
- *   before: the job's saved phases; draft: the edited ones; tasks: the job's tasks.
- * Returns { change: [{ task, title, phase }], add: [{ title, phase }], remove: [task] }.
- * Finished and carried-over tasks are history and never change. New ones are only added to a job
- * that already has its starter tasks.
+ * What saving the draft means for the job's real tasks.
+ *   draft: the edited phases; tasks: the job's tasks as they were when editing began.
+ *   booked: the job is going ahead, so every listed task becomes a real one. Before that, only tasks
+ *   that are ticked, or in no phase (nothing else would remember them), get one.
+ * Returns { change: [{ id, data }], add: [{ item, title, phase, done }], remove: [task] }.
+ * Only what this edit changed is in `data`, so changes made elsewhere meanwhile are kept.
  */
-export function taskChanges(before, draft, tasks) {
-  const open = tasks.filter((t) => !t.done && !t.carriedTo);
-  const now = draft.flatMap((p) => p.items.filter((i) => i.title.trim()).map((i) => ({ phase: p.n, title: i.title.trim(), from: i.from })));
-  const nowKeys = new Set(now.map((x) => key(x.phase, x.title)));
-  const change = []; const remove = [];
-  for (const k of new Set((before || []).flatMap((p) => (p.steps || []).map((s) => key(p.n, s))))) {
-    if (nowKeys.has(k)) continue;
-    const to = now.find((x) => x.from && key(x.from.n, x.from.title) === k);
-    for (const task of open) {
-      if (task.phase == null || key(task.phase, task.title) !== k) continue;
-      if (to) change.push({ task, title: to.title, phase: to.phase });
-      else remove.push(task);
+export function taskChanges(draft, tasks, { booked = false } = {}) {
+  const change = []; const add = []; const kept = new Set();
+  const inUse = new Set(draft.filter((p) => p.on !== false && !p.loose).map((p) => p.n));
+  for (const p of draft) {
+    if (p.on === false) continue;
+    for (const item of p.items) {
+      const title = item.title.trim();
+      if (!title) continue;
+      const t = item.task;
+      if (!t) {
+        if (booked || item.done || p.loose) add.push({ item, title, phase: p.n, done: !!item.done });
+        continue;
+      }
+      kept.add(t.id);
+      const data = {};
+      if (title !== t.title) data.title = title;
+      if (p.loose ? inUse.has(t.phase) : p.n !== t.phase) data.phase = p.n;
+      if (!!item.done !== t.done) data.done = !!item.done;
+      if (Object.keys(data).length) change.push({ id: t.id, data });
     }
   }
-  const have = new Set(tasks.filter((t) => t.phase != null).map((t) => key(t.phase, t.title)));
-  const add = [];
-  if (tasks.some((t) => t.source === 'template')) {
-    for (const x of now) {
-      if (x.from || have.has(key(x.phase, x.title))) continue;
-      have.add(key(x.phase, x.title));
-      add.push({ title: x.title, phase: x.phase });
-    }
+  return { change, add, remove: tasks.filter((t) => isLive(t) && !kept.has(t.id)) };
+}
+
+/**
+ * Keep the job's list in step when a task is renamed, moved or deleted somewhere else (the Tasks
+ * screen). `to` is { title, phase }, or null for a delete. Returns the new phases, or null when the
+ * list doesn't change.
+ */
+export function relistTask(phases = [], from, to) {
+  const at = phases.findIndex((p) => p.n === from.phase);
+  const i = at < 0 ? -1 : (phases[at].steps || []).findIndex((x) => key(0, x) === key(0, from.title));
+  if (i < 0) return null;
+  const next = phases.map((p) => ({ ...p, steps: [...(p.steps || [])] }));
+  if (to && to.phase === from.phase) next[at].steps[i] = to.title;
+  else {
+    next[at].steps.splice(i, 1);
+    if (to) next.find((p) => p.n === to.phase)?.steps.push(to.title);
   }
-  return { change, add, remove };
+  return next;
 }
 
 // ---------- Job templates ----------
 // Settings hold templates: [{ id, name, phases }]. A template is only names: phases with their tasks
 // and whether they bill. No dates, hours or finished marks from the job it was saved from.
 
+const blank = (title) => ({ title, done: false, task: null });
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** The phases to store in a template, numbered in order. 0 stays for an unbilled first phase (lead and design). */
 export function templatePhases(draft) {
   let n = 1;
-  return fromDraft(draft).filter((p) => p.on !== false && p.name).map((p) => {
+  return fromDraft(draft).filter((p) => p.on !== false && p.name.trim()).map((p) => {
     const billable = p.billable !== false;
     return { n: !billable && p.n === 0 ? 0 : n++, name: p.name, on: true, optional: false, billable, estMinutes: 0, steps: p.steps };
   });
@@ -97,7 +148,7 @@ export const findTemplate = (list, name) => (list || []).find((t) => same(t.name
  * Bring a template's phases into a job that already has some. Returns a new draft; the old one is untouched.
  *   mode 'add':     keeps everything and adds the phases and tasks that are missing.
  *   mode 'replace': the list becomes the template's, plus any phase keep(phase) says must stay
- *                   (one with time clocked on it).
+ *                   (one with time clocked on it) or that has finished tasks.
  * A phase with the same name as one on the job is that phase: it keeps its number, dates and time.
  * Others get numbers nothing on the job has used, so old time never lands on a new phase.
  */
@@ -106,16 +157,17 @@ export function applyTemplate(draft, phases, { mode = 'add', used = [], keep = (
   const matched = new Set();
   const fresh = []; const merged = new Map(); const order = [];
   for (const t of phases) {
-    const cur = draft.find((p) => same(p.name, t.name) && !matched.has(p));
+    const cur = draft.find((p) => !p.loose && same(p.name, t.name) && !matched.has(p));
     const titles = t.steps || [];
     let p;
     if (cur) {
       matched.add(cur);
       const has = (title) => cur.items.find((i) => same(i.title, title));
       const items = mode === 'add'
-        ? [...cur.items, ...titles.filter((x) => !has(x)).map((title) => ({ title, from: null }))]
-        : titles.map((title) => ({ title, from: has(title)?.from || null }));
-      p = { ...cur, on: true, items: items.map((i) => ({ ...i })) };
+        ? [...cur.items, ...titles.filter((x) => !has(x)).map(blank)]
+        // Finished tasks stay: they're the record of what was done.
+        : [...titles.map((title) => ({ ...blank(title), ...has(title), title })), ...cur.items.filter((i) => i.done && !titles.some((x) => same(x, i.title)))];
+      p = { ...cur, on: true, estMinutes: cur.estMinutes || t.estMinutes || 0, items: items.map((i) => ({ ...i })) };
       if (mode === 'replace') {
         p.billable = t.billable !== false;
         if (p.billable && p.n === 0) p.n = next++; // 0 always means unbilled lead and design
@@ -123,12 +175,15 @@ export function applyTemplate(draft, phases, { mode = 'add', used = [], keep = (
       merged.set(cur, p);
     } else {
       const lead = t.n === 0 && t.billable === false && !draft.some((x) => x.n === 0) && !used.includes(0);
-      p = { n: lead ? 0 : next++, name: t.name, on: true, optional: false, billable: t.billable !== false, estMinutes: 0, items: titles.map((title) => ({ title, from: null })) };
+      p = { n: lead ? 0 : next++, name: t.name, on: true, optional: false, billable: t.billable !== false, estMinutes: t.estMinutes || 0, items: titles.map(blank) };
       fresh.push(p);
     }
     order.push(p);
   }
   const copy = (p) => ({ ...p, items: p.items.map((i) => ({ ...i })) });
-  if (mode === 'add') return [...draft.map((p) => merged.get(p) || copy(p)), ...fresh];
-  return [...order, ...draft.filter((p) => !matched.has(p) && keep(p)).map(copy)];
+  if (mode === 'add') {
+    const all = draft.map((p) => merged.get(p) || copy(p));
+    return [...all.filter((p) => !p.loose), ...fresh, ...all.filter((p) => p.loose)];
+  }
+  return [...order, ...draft.filter((p) => !matched.has(p) && (p.loose || keep(p) || p.items.some((i) => i.done))).map(copy)];
 }

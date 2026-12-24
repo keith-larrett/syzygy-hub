@@ -8,6 +8,7 @@ import { localDate, minuteOfDay, atMinute, isRunning, entryMinutes, duration } f
 import { hours } from '../lib/format.js';
 import { pickableJobs } from './stock-sheets.js';
 import { openSheet, confirmSheet } from './sheet.js';
+import { isDone } from '../lib/job-lists.js';
 
 function jobLabel(j) {
   const c = store.client(j.clientId);
@@ -20,8 +21,13 @@ function lastPhase(jobId) {
   return e ? e.phase : null;
 }
 
+/** The job's tasks to put time on: those in the chosen phase, or all of them. Finished ones only when fixing past time. */
+export function taskChoices({ jobId, phase, taskId }, withDone = false) {
+  return jobId ? store.tasksForJob(jobId).filter((t) => t.id === taskId || (!t.carriedTo && (withDone || !t.done) && (phase == null || t.phase === phase))) : [];
+}
+
 /**
- * Job / phase / overhead picker. `s` holds { jobId, phase, overhead, aboutJobId } and is changed in place.
+ * Job / phase / task / overhead picker. `s` holds { jobId, phase, taskId, overhead, aboutJobId } and is changed in place.
  * `allJobs` lists closed jobs too (for fixing past entries).
  */
 function targetPicker(s, { allJobs = false, onChange = () => {} } = {}) {
@@ -31,7 +37,7 @@ function targetPicker(s, { allJobs = false, onChange = () => {} } = {}) {
     const kind = s.jobId ? 'job' : 'overhead';
     box.append(h('div.seg', { role: 'tablist', 'aria-label': 'Job or overhead' },
       h('button', { type: 'button', role: 'tab', 'aria-selected': String(kind === 'job'), onclick: () => { if (!s.jobId) { s.jobId = pickableJobs()[0]?.id || null; s.phase = s.jobId ? lastPhase(s.jobId) : null; } draw(); onChange(); } }, 'Job'),
-      h('button', { type: 'button', role: 'tab', 'aria-selected': String(kind === 'overhead'), onclick: () => { s.jobId = null; s.phase = null; s.overhead ||= 'shallow-work'; draw(); onChange(); } }, 'Overhead')));
+      h('button', { type: 'button', role: 'tab', 'aria-selected': String(kind === 'overhead'), onclick: () => { s.jobId = null; s.phase = null; s.taskId = null; s.overhead ||= 'shallow-work'; draw(); onChange(); } }, 'Overhead')));
 
     if (kind === 'job') {
       const list = pickableJobs();
@@ -41,17 +47,29 @@ function targetPicker(s, { allJobs = false, onChange = () => {} } = {}) {
       box.append(h('div.chips', { role: 'radiogroup', 'aria-label': 'Job' },
         shown.map((j) => {
           const on = j.id === s.jobId;
-          return h('button.filter.job-chip', { type: 'button', role: 'radio', 'aria-checked': String(on), 'aria-pressed': String(on), onclick: () => { s.jobId = j.id; s.phase = lastPhase(j.id); draw(); onChange(); } }, on ? icon('check', { size: 16 }) : null, jobLabel(j));
+          return h('button.filter.job-chip', { type: 'button', role: 'radio', 'aria-checked': String(on), 'aria-pressed': String(on), onclick: () => { s.jobId = j.id; s.phase = lastPhase(j.id); s.taskId = null; draw(); onChange(); } }, on ? icon('check', { size: 16 }) : null, jobLabel(j));
         }),
-        others.length ? h('select.input', { 'aria-label': 'Other jobs', style: { width: 'auto', minHeight: '44px', maxWidth: '100%' }, onchange: (e) => { if (e.target.value) { s.jobId = e.target.value; s.phase = lastPhase(s.jobId); draw(); onChange(); } } },
+        others.length ? h('select.input', { 'aria-label': 'Other jobs', style: { width: 'auto', minHeight: '44px', maxWidth: '100%' }, onchange: (e) => { if (e.target.value) { s.jobId = e.target.value; s.phase = lastPhase(s.jobId); s.taskId = null; draw(); onChange(); } } },
           h('option', { value: '' }, 'Other job…'), others.map((j) => h('option', { value: j.id }, jobLabel(j)))) : null));
       const job = store.job(s.jobId);
       const phases = (job?.phases || []).filter((p) => p.on !== false && p.billable !== false);
       if (phases.length) {
         box.append(h('label.field', 'Phase',
-          h('select.input', { onchange: (e) => { s.phase = e.target.value === '' ? null : Number(e.target.value); onChange(); } },
+          h('select.input', { onchange: (e) => { s.phase = e.target.value === '' ? null : Number(e.target.value); if (s.taskId && store.task(s.taskId)?.phase !== s.phase) s.taskId = null; draw(); onChange(); } },
             h('option', { value: '', selected: s.phase == null }, 'No phase'),
             phases.map((p) => h('option', { value: p.n, selected: p.n === s.phase }, `${p.n} · ${p.name}`)))));
+      }
+      const tasks = taskChoices(s, allJobs);
+      if (tasks.length) {
+        box.append(h('label.field', 'Task (optional)',
+          h('select.input', { onchange: (e) => {
+            s.taskId = e.target.value || null;
+            const t = s.taskId && store.task(s.taskId);
+            if (t && t.phase != null) s.phase = t.phase;
+            draw(); onChange();
+          } },
+            h('option', { value: '', selected: !s.taskId }, 'No particular task'),
+            tasks.map((t) => h('option', { value: t.id, selected: t.id === s.taskId }, t.done ? `${t.title} (done)` : t.title)))));
       }
     } else {
       const cats = store.settings().overheadCategories;
@@ -60,7 +78,7 @@ function targetPicker(s, { allJobs = false, onChange = () => {} } = {}) {
         return h('button.filter.job-chip', { type: 'button', role: 'radio', 'aria-checked': String(on), 'aria-pressed': String(on), onclick: () => { s.overhead = c.id; draw(); onChange(); } },
           h(`span.cat-dot.cat-${c.cat || 'admin'}`), c.name);
       })));
-      const leads = store.jobs().filter((j) => j.status !== 'closed' || j.id === s.aboutJobId);
+      const leads = store.jobs().filter((j) => !isDone(j) || j.id === s.aboutJobId);
       box.append(h('label.field', 'Lead and design for a job (optional)',
         h('select.input', { onchange: (e) => { s.aboutJobId = e.target.value || null; onChange(); } },
           h('option', { value: '' }, 'Not for a particular job'),
@@ -73,10 +91,10 @@ function targetPicker(s, { allJobs = false, onChange = () => {} } = {}) {
 }
 
 /** Start the clock, or switch it to something else. */
-export function openClockSheet({ jobId = null, phase = null, overhead = null } = {}) {
+export function openClockSheet({ jobId = null, phase = null, taskId = null, overhead = null } = {}) {
   const r = store.running();
-  const lastJob = store.timeEntries().filter((t) => t.jobId && store.job(t.jobId)?.status !== 'closed').sort((a, b) => (b.start || '').localeCompare(a.start || ''))[0]?.jobId;
-  const s = { jobId: overhead ? null : (jobId || lastJob || pickableJobs()[0]?.id || null), phase, overhead: overhead || 'shallow-work', aboutJobId: null };
+  const lastJob = store.timeEntries().filter((t) => t.jobId && !isDone(store.job(t.jobId))).sort((a, b) => (b.start || '').localeCompare(a.start || ''))[0]?.jobId;
+  const s = { jobId: overhead ? null : (jobId || lastJob || pickableJobs()[0]?.id || null), phase, taskId, overhead: overhead || 'shallow-work', aboutJobId: null };
   if (s.jobId && s.phase == null) s.phase = lastPhase(s.jobId);
   const note = h('input.input', { placeholder: 'What are you doing? (optional)', 'aria-label': 'Note' });
   const offline = h('span.chip.st-warn', { hidden: navigator.onLine }, icon('cloudOff'), 'Offline · saves here');
@@ -98,7 +116,7 @@ export function openClockSheet({ jobId = null, phase = null, overhead = null } =
 export function openRunningSheet() {
   const r = store.running();
   if (!r) { openClockSheet(); return; }
-  const s = { jobId: r.jobId, phase: r.phase, overhead: r.overhead || 'shallow-work', aboutJobId: r.aboutJobId || null };
+  const s = { jobId: r.jobId, phase: r.phase, taskId: r.taskId || null, overhead: r.overhead || 'shallow-work', aboutJobId: r.aboutJobId || null };
   const note = h('input.input', { value: r.note || '', placeholder: 'Note', 'aria-label': 'Note' });
   const { close } = openSheet({
     title: 'Clock running',
@@ -108,7 +126,7 @@ export function openRunningSheet() {
     actions: [
       h('button.btn', { type: 'button', onclick: () => { close(); openClockSheet(); } }, icon('switch', { size: 18 }), 'Switch'),
       h('button.btn', { type: 'button', onclick: () => {
-        clock.retarget(r.id, { jobId: s.jobId, phase: s.jobId ? s.phase : null, overhead: s.jobId ? null : s.overhead, aboutJobId: s.jobId ? null : s.aboutJobId, note: note.value.trim() });
+        clock.retarget(r.id, { jobId: s.jobId, phase: s.jobId ? s.phase : null, taskId: s.jobId ? s.taskId : null, overhead: s.jobId ? null : s.overhead, aboutJobId: s.jobId ? null : s.aboutJobId, note: note.value.trim() });
         close();
       } }, 'Save changes'),
       h('button.btn.primary.clock-stop', { type: 'button', onclick: () => { clock.stop(); close(); } }, icon('stop', { size: 18 }), 'Stop'),
@@ -120,13 +138,13 @@ const timeInput = (min) => h('input.input.num', { type: 'time', step: 300, value
 const readTime = (el) => { const m = el.value.match(/^(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 
 /** Add or edit a time entry. */
-export function openEntrySheet({ id = null, date = null, jobId = null, overhead = null, startMin = null, endMin = null } = {}) {
+export function openEntrySheet({ id = null, date = null, jobId = null, phase = null, taskId = null, overhead = null, startMin = null, endMin = null } = {}) {
   const t = id ? store.timeEntry(id) : null;
   if (t && isRunning(t)) { openRunningSheet(); return; }
   const s = t
-    ? { jobId: t.jobId || null, phase: t.phase ?? null, overhead: t.overhead || 'shallow-work', aboutJobId: t.aboutJobId || null }
-    : { jobId: overhead ? null : (jobId || pickableJobs()[0]?.id || null), phase: null, overhead: overhead || 'shallow-work', aboutJobId: null };
-  if (!t && s.jobId) s.phase = lastPhase(s.jobId);
+    ? { jobId: t.jobId || null, phase: t.phase ?? null, taskId: t.taskId || null, overhead: t.overhead || 'shallow-work', aboutJobId: t.aboutJobId || null }
+    : { jobId: overhead ? null : (jobId || pickableJobs()[0]?.id || null), phase, taskId, overhead: overhead || 'shallow-work', aboutJobId: null };
+  if (!t && s.jobId && !s.taskId && s.phase == null) s.phase = lastPhase(s.jobId);
   const day = h('input.input.num', { type: 'date', value: t?.date || date || localDate(), style: { textAlign: 'left' } });
   const startEl = timeInput(t?.start ? minuteOfDay(t.start) : startMin);
   const endEl = timeInput(t?.end ? minuteOfDay(t.end) : endMin);
@@ -151,7 +169,7 @@ export function openEntrySheet({ id = null, date = null, jobId = null, overhead 
       data = { date: d, start: null, end: null, minutes: Math.round(v * 60) };
     }
     Object.assign(data, {
-      jobId: s.jobId, phase: s.jobId ? s.phase : null, overhead: s.jobId ? null : s.overhead,
+      jobId: s.jobId, phase: s.jobId ? s.phase : null, taskId: s.jobId ? s.taskId : null, overhead: s.jobId ? null : s.overhead,
       aboutJobId: s.jobId ? null : s.aboutJobId, note: note.value.trim(), phaseGuessed: false,
     });
     if (t) clock.saveEntry(id, data); else clock.addEntry(data);

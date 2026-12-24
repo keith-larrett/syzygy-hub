@@ -1,0 +1,118 @@
+// The two rows of fields at the top of a job, shared by the job page and the New job form, and the
+// template buttons over its phases.
+import { h } from '../lib/h.js';
+import { icon } from '../lib/icons.js';
+import { parseMoney, moneyInput, parseHours, hoursInput } from '../lib/format.js';
+import { estimatedMinutes } from '../lib/profit.js';
+import * as store from '../data/store.js';
+import { JOB_STATUSES, isDeep, workTypeLabel, oldStatusLabel } from '../lib/job-lists.js';
+import { applyTemplate, templatePhases, toDraft } from '../lib/phases.js';
+import { phasesFromTemplate } from '../data/template.js';
+import { navigate } from '../lib/router.js';
+import { toast } from './toast.js';
+import { saveTemplateSheet, chooseTemplateSheet } from './template-sheets.js';
+
+/**
+ * jobFields({ draft, text, onChange }) -> { el, check }
+ *   draft: { clientId, name, jobType, status, startDate, estMinutes, materialsEstimateCents, quoteCents }, changed in place
+ *   text: {} kept by the caller, holds what's typed in a number field while it can't be read as one
+ *   check(): marks what's missing or unreadable, focuses the first, returns true when all is well
+ */
+export function jobFields({ draft, text, onChange, newClient = false }) {
+  const types = store.settings().workTypes;
+  const inputs = {};
+  const errs = {};
+  const err = (key, msg) => {
+    errs[key].textContent = msg || '';
+    if (msg) inputs[key].setAttribute('aria-invalid', 'true'); else inputs[key].removeAttribute('aria-invalid');
+  };
+  const field = (key, label, control, hint) => {
+    inputs[key] = control;
+    errs[key] = h('span.err');
+    return h('label.field', label, control, hint ? h('span.hint', hint) : null, errs[key]);
+  };
+  const number = (key, parse, show) => h('input.input.num', { inputmode: 'decimal', value: text[key] ?? show(draft[key]), placeholder: key === 'estMinutes' ? '0' : '0.00', oninput: (e) => {
+    const v = parse(e.target.value);
+    if (Number.isNaN(v)) text[key] = e.target.value; else { delete text[key]; draft[key] = v; err(key, ''); }
+    onChange(key);
+  } });
+  const typeOption = (t) => h('option', { value: t.id, selected: t.id === draft.jobType }, workTypeLabel(t.id, types));
+
+  const client = h('select.input', { onchange: (e) => {
+    if (e.target.value === '__new') { e.target.value = draft.clientId || ''; navigate('/clients/new?returnTo=job'); return; }
+    draft.clientId = e.target.value; err('clientId', ''); onChange('clientId');
+  } },
+    h('option', { value: '', disabled: true, selected: !draft.clientId }, 'Choose a client'),
+    store.clients().sort((a, b) => (a.name || '').localeCompare(b.name || '')).map((c) => h('option', { value: c.id, selected: c.id === draft.clientId }, c.name || 'Unnamed client')),
+    newClient ? h('option', { value: '__new' }, '+ New client…') : null);
+  const name = h('input.input', { value: draft.name, oninput: (e) => { draft.name = e.target.value; if (draft.name.trim()) err('name', ''); onChange('name'); } });
+  const type = h('select.input', { onchange: (e) => { draft.jobType = e.target.value || null; draft.jobTypeGuessed = false; onChange('jobType'); } },
+    h('option', { value: '', selected: !draft.jobType }, 'Choose a type'),
+    types.filter((t) => !isDeep(t.id)).map(typeOption),
+    h('optgroup', { label: 'Deep Work' }, types.filter((t) => isDeep(t.id)).map(typeOption)));
+  const status = h('select.input', { onchange: (e) => { draft.status = e.target.value; onChange('status'); } },
+    JOB_STATUSES.map((st) => h('option', { value: st.id, selected: st.id === draft.status }, st.label)));
+  const start = h('input.input', { type: 'date', value: draft.startDate || '', onchange: (e) => { draft.startDate = e.target.value || null; onChange('startDate'); } });
+
+  const el = h('div.card.pad',
+    h('div.grid.cols-4.job-row', { style: { marginBottom: '16px' } },
+      field('clientId', 'Client', client),
+      field('name', 'Job name', name),
+      field('jobType', 'Job type', type, draft.jobTypeGuessed ? 'Sized from the quote' : null),
+      field('status', 'Status', status, draft.wasStatus && ['lead', 'on-hold'].includes(draft.wasStatus) ? `Was "${oldStatusLabel(draft.wasStatus)}"` : null)),
+    h('div.grid.cols-4.job-row',
+      field('startDate', 'Start date', start),
+      field('estMinutes', 'Time estimate (hours)', number('estMinutes', parseHours, hoursInput)),
+      field('materialsEstimateCents', 'Material estimate', number('materialsEstimateCents', parseMoney, moneyInput)),
+      field('quoteCents', 'Quote', number('quoteCents', parseMoney, moneyInput))));
+
+  return {
+    el,
+    setEstimate() { inputs.estMinutes.value = hoursInput(draft.estMinutes); err('estMinutes', ''); delete text.estMinutes; },
+    check() {
+      err('clientId', draft.clientId ? '' : 'Choose a client');
+      err('name', draft.name.trim() ? '' : 'Give the job a name');
+      err('estMinutes', text.estMinutes == null ? '' : 'Use hours, like 32 or 32.5');
+      err('materialsEstimateCents', text.materialsEstimateCents == null ? '' : 'Use a number like 1900');
+      err('quoteCents', text.quoteCents == null ? '' : 'Use a number like 8400 or 8,400.00');
+      const bad = Object.keys(errs).find((k) => errs[k].textContent);
+      inputs[bad]?.focus();
+      return !bad;
+    },
+  };
+}
+
+/**
+ * "Use a template" and "Save as template".
+ *   plan: { get(), set(phases) } the draft phases;  canAdd(): is there anything worth keeping?
+ *   used(): phase numbers something on the job points at;  keep(phase): must stay when replacing
+ *   isNew: nothing is recorded on the job yet, so replacing takes the template exactly as it is
+ *   onEstimate(minutes): a template that carries hours was picked (the caller decides);  tree(): the planTree
+ */
+export function templateButtons({ plan, isNew = false, canAdd, used, keep, suggest, onEstimate, tree }) {
+  let templateName = '';
+  function use() {
+    chooseTemplateSheet({
+      canAdd: canAdd(),
+      onPick: (t, mode) => {
+        const before = plan.get();
+        plan.set(isNew && mode === 'replace' ? toDraft(phasesFromTemplate(t.phases)) : applyTemplate(before, t.phases, { mode, used: used(), keep }));
+        if (t.own) templateName = t.name;
+        const undoEstimate = onEstimate?.(estimatedMinutes({ phases: t.phases }));
+        tree().draw();
+        toast(mode === 'add' ? `Added ${t.name}` : `Now using ${t.name}`, { duration: 6000, action: h('button.btn', { type: 'button', onclick: () => {
+          plan.set(before); undoEstimate?.(); tree().draw(); toast('Put back');
+        } }, 'Undo') });
+      },
+    });
+  }
+  function save() {
+    const phases = plan.get().filter((p) => !p.loose);
+    if (!phases.some((p) => p.on !== false && (p.name.trim() || p.items.length))) { toast('Add a phase first.'); return; }
+    if (tree().badPhase()) { toast('Give this phase a name, or delete it.'); return; }
+    saveTemplateSheet({ phases: templatePhases(phases), suggest: templateName || suggest(), onSaved: (n) => { templateName = n; } });
+  }
+  return [
+    h('button.btn.small', { type: 'button', onclick: use }, icon('download', { size: 16 }), 'Use a template'),
+    h('button.btn.small', { type: 'button', onclick: save }, icon('duplicate', { size: 16 }), 'Save as template')];
+}

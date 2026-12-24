@@ -23,7 +23,7 @@ export function renderProfit(root) {
   root.classList.add('wide');
   const s = store.settings();
   const all = store.jobs().map((j) => ({ j, p: store.profitFor(j) }));
-  const open = all.filter(({ j }) => OPEN_STATUSES.has(j.status) && j.status !== 'lead');
+  const open = all.filter(({ j }) => OPEN_STATUSES.has(j.status) && !(j.status === 'quoted' && j.quoteCents == null));
   const closed = all.filter(({ j }) => j.status === 'closed').sort((a, b) => (b.j.endDate || '').localeCompare(a.j.endDate || ''));
   const list = view.tab === 'open' ? open : closed;
   const sorted = [...list].sort({
@@ -47,7 +47,7 @@ export function renderProfit(root) {
   root.append(h('div.page-head',
     h('div.grow', h('p.eyebrow', h('a', { href: '#/settings' }, `Labor valued at shop rate ${money(s.shopRateCents, { whole: true })}/h · Settings`)), h('h1', 'Profit')),
     h('div.seg', { role: 'tablist' },
-      [['open', 'Open jobs', open.length], ['closed', 'Closed jobs', closed.length]].map(([id, label, n]) =>
+      [['open', 'Open jobs', open.length], ['closed', 'Complete jobs', closed.length]].map(([id, label, n]) =>
         h('button', { type: 'button', role: 'tab', 'aria-selected': String(view.tab === id), onclick: () => { view.tab = id; view.sort = id === 'open' ? 'risk' : 'recent'; redraw(); } }, `${label} `, h('span.num', n)))),
     h('select.input', { 'aria-label': 'Sort', style: { width: 'auto' }, onchange: (e) => { view.sort = e.target.value; redraw(); } },
       [['risk', 'Sort: at risk first'], ['profit', 'Sort: running profit'], ['rate', 'Sort: projected rate'], ['recent', 'Sort: most recent'], ['name', 'Sort: name']]
@@ -117,7 +117,7 @@ export function renderJobProfit(root, { id }) {
         fig(job.status === 'closed' ? 'Profit' : 'Running profit', profitText(job.quoteCents == null ? null : p.runningProfitCents)),
         fig('Rate', h('span', p.projectedRate == null ? '—' : rate(p.projectedRate)), statusWordChip(p.status)))));
 
-  if (job.quoteCents == null) root.append(h('div.notice', { style: { marginBottom: '16px' } }, icon('warn'), 'No quote on this job yet, so there is no profit to show. ', h('a', { href: `#/jobs/${id}/edit` }, 'Add the quote')));
+  if (job.quoteCents == null) root.append(h('div.notice', { style: { marginBottom: '16px' } }, icon('warn'), 'No quote on this job yet, so there is no profit to show. ', h('a', { href: `#/jobs/${id}` }, 'Add the quote')));
 
   const chartCard = h('div.card.pad.chart-card',
     h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '12px', flexWrap: 'wrap' } },

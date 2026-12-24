@@ -20,17 +20,17 @@ import { openSheet, confirmSheet } from '../ui/sheet.js';
 import { openBlockSheet } from '../ui/plan-editors.js';
 import { navigate } from '../lib/router.js';
 import { openGanttImport } from './gantt-import.js';
+import { isDone, statusRank } from '../lib/job-lists.js';
 
 const MODES = { day: { px: 40, days: 42 }, week: { px: 15, days: 126 }, month: { px: 4, days: 366 } };
 const FILTERS = [
   { id: 'progress', label: 'In progress' },
   { id: 'notstarted', label: 'Not started' },
-  { id: 'hold', label: 'On hold' },
   { id: 'complete', label: 'Complete' },
 ];
-const STATE_WORD = { progress: 'In progress', notstarted: 'Not started', hold: 'On hold', complete: 'Complete', new: 'Not yet placed' };
+const STATE_WORD = { progress: 'In progress', notstarted: 'Not started', complete: 'Complete', new: 'Not yet placed' };
 const saved = (() => { try { return JSON.parse(localStorage.getItem('hub-sched') || '{}'); } catch { return {}; } })();
-const view = { mode: saved.mode || 'week', from: null, filters: new Set(saved.filters || ['progress', 'notstarted', 'hold']), push: false };
+const view = { mode: saved.mode || 'week', from: null, filters: new Set(saved.filters || ['progress', 'notstarted']), push: false };
 const remember = () => localStorage.setItem('hub-sched', JSON.stringify({ mode: view.mode, filters: [...view.filters] }));
 const phone = () => window.matchMedia('(max-width: 819px)').matches;
 const fmtShort = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
@@ -64,7 +64,7 @@ export function renderSchedule(r) {
   const placed = []; const unplaced = [];
   for (const j of all) {
     const st = jobState(j, today);
-    if (st === 'new') { if (j.status !== 'closed') unplaced.push(j); continue; }
+    if (st === 'new') { if (!isDone(j)) unplaced.push(j); continue; }
     if (!view.filters.has(st)) continue;
     const sp = jobSpan(j);
     // Closed jobs that were never on the schedule (Airtable history) have no dates: nothing to draw.
@@ -79,7 +79,7 @@ export function renderSchedule(r) {
     if (!groups.has(key)) groups.set(key, { name: c?.name || 'No client', rows: [] });
     groups.get(key).rows.push(x);
   }
-  const counts = { progress: 0, notstarted: 0, hold: 0, complete: 0 };
+  const counts = { progress: 0, notstarted: 0, complete: 0 };
   for (const j of all) { const st = jobState(j, today); if (st in counts && (st !== 'complete' || jobSpan(j))) counts[st]++; }
 
   // ---- Head ----
@@ -149,8 +149,7 @@ export function renderSchedule(r) {
   }
   if (unplaced.length) {
     rows.push(h('div.g-row.g-client', h('div.g-name.eyebrow', 'Not yet placed'), lane('.thin')));
-    const order = { 'in-progress': 0, finishing: 1, installing: 2, quoted: 3, lead: 4, 'on-hold': 5 };
-    for (const j of unplaced.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || (b.startDate || '').localeCompare(a.startDate || ''))) {
+    for (const j of unplaced.sort((a, b) => statusRank(a.status) - statusRank(b.status) || (b.startDate || '').localeCompare(a.startDate || ''))) {
       rows.push(unplacedRow(j, { from, px, lane }));
     }
   }
@@ -192,7 +191,7 @@ function jobRow({ j, sp, st }, ctx) {
   const { from, to, px, xOf, lane, today } = ctx;
   const parent = j.plan?.after ? store.job(j.plan.after) : null;
   const name = h('div.g-name',
-    h('a.g-job', { href: `#/jobs/${j.id}`, title: `Open ${j.name}` }, j.name, j.status === 'lead' || j.status === 'quoted' ? h('span.muted', ' · new') : null),
+    h('a.g-job', { href: `#/jobs/${j.id}`, title: `Open ${j.name}` }, j.name, j.status === 'quoted' ? h('span.muted', ' · new') : null),
     parent ? h('span.g-after', `${j.plan.afterType === 'start' ? 'with start of' : 'after finish of'}: ${parent.name}`) : null);
   const bars = [];
   const entries = store.entriesForJob(j.id);
@@ -231,8 +230,7 @@ function bar(j, it, ctx) {
   const w = Math.max(px, (daysBetween(it.start, it.end) + 1) * px);
   const pct = it.est ? Math.min(1, it.min / it.est) : 0;
   const days = sched.barDays(it.start, it.end);
-  const holdNote = state === 'hold' ? `On hold${j.notes ? `: ${j.notes.split('\n')[0].slice(0, 40)}` : ''}` : '';
-  const label = state === 'hold' && !it.phase ? holdNote : it.label;
+  const label = it.label;
   const tip = `${it.phase ? `${j.name} · ${it.phase.name}` : j.name}\n${sched.dayLabel(it.start)} to ${sched.dayLabel(it.end)} · ${days} working ${days === 1 ? 'day' : 'days'}${it.est ? `\n${hours(it.min)} of ${hours(it.est)} h estimated` : it.min ? `\n${hours(it.min)} h so far` : ''}\n${STATE_WORD[state]}`;
   const el = h(`div.g-bar.b-${state}`, {
     style: { left: `${left}px`, width: `${w}px` }, tabindex: '0', role: 'button',
@@ -299,7 +297,7 @@ function wireBar(el, j, it, { px }) {
       else { const d = Math.max(dDays, -(Math.round(w0 / px) - 1)); dDays = d; el.style.width = `${w0 + d * px}px`; }
       const s = kind === 'right' ? it.start : onOrAfterWorkday(addDays(it.start, dDays), wdays);
       const en = kind === 'left' ? it.end : kind === 'right' ? addDays(it.end, dDays) : addWorkdays(onOrBeforeWorkday(it.end, wdays), workdayDelta(onOrAfterWorkday(it.start, wdays), s, wdays), wdays);
-      const followers = store.jobs().filter((f) => f.plan?.after === j.id && f.status !== 'closed').length;
+      const followers = store.jobs().filter((f) => f.plan?.after === j.id && !isDone(f)).length;
       const push = phaseN != null && (e.shiftKey || view.push);
       tip.textContent = `Starts ${sched.dayLabel(s)} · ends ${sched.dayLabel(en)} · ${workdaysBetween(s, en, wdays)} working days${push ? ' · later phases pushed' : ''}${followers && (phaseN == null || push || kind !== 'left') ? ` · ${followers} after it follow` : ''}`;
       tip.style.left = `${Math.min(innerWidth - 340, e.clientX + 12)}px`; tip.style.top = `${e.clientY + 18}px`;
@@ -392,7 +390,7 @@ function barMenu(j, it, x, y) {
 
 // ---------- Unplaced jobs ----------
 function unplacedRow(j, { from, px, lane }) {
-  const name = h('div.g-name', h('a.g-job', { href: `#/jobs/${j.id}` }, j.name), h('span.g-after', `${store.client(j.clientId)?.name || ''}${j.status === 'on-hold' ? ' · on hold' : ''}`));
+  const name = h('div.g-name', h('a.g-job', { href: `#/jobs/${j.id}` }, j.name), h('span.g-after', `${store.client(j.clientId)?.name || ''}`));
   const days = Math.max(1, Math.round(MODES[view.mode].days));
   const pick = (e) => {
     if (e.target.closest('button')) return;
@@ -415,7 +413,7 @@ export function openScheduleSheet(jobId, { focusAfter = false } = {}) {
   const dated = phasesDated(j);
   const start = h('input.input', { type: 'date', value: sp.start, 'aria-label': 'Start' });
   const end = h('input.input', { type: 'date', value: sp.end || '', 'aria-label': 'End' });
-  const others = store.jobs().filter((x) => x.id !== jobId && x.status !== 'closed' && jobSpan(x)).sort((a, b) => jobSpan(a).start.localeCompare(jobSpan(b).start));
+  const others = store.jobs().filter((x) => x.id !== jobId && !isDone(x) && jobSpan(x)).sort((a, b) => jobSpan(a).start.localeCompare(jobSpan(b).start));
   const after = h('select.input', { 'aria-label': 'Starts after' },
     h('option', { value: '' }, 'Nothing (its own dates)'),
     others.map((x) => h('option', { value: x.id, selected: j.plan?.after === x.id }, `${x.name} · ${store.client(x.clientId)?.name || ''} (ends ${fmtShort(jobSpan(x).end)})`)));

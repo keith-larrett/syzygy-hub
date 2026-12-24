@@ -9,6 +9,7 @@
 //
 // Claude sees money in dollars and time in hours; the hub stores cents and minutes. The conversion
 // happens here, in both directions.
+import { JOB_STATUSES, DEFAULT_WORK_TYPES, statusLabel, workTypeLabel } from './job-lists.js';
 import { jobProfit, phaseActuals, shopRateReport, estimatedMinutes, STATUS_WORD } from './profit.js';
 import { entryMinutes, weekStart } from './time.js';
 import { isLow, isStale } from './inventory.js';
@@ -16,7 +17,8 @@ import { isLow, isStale } from './inventory.js';
 export const SYSTEM_PROMPT = `You are Claude, working inside the Syzygy Hub, the private web app that Keith uses to run Syzygy Woodworks, his one-person custom cabinetry and built-ins shop. You are talking with Keith himself.
 
 What the hub holds:
-- Clients and jobs. Each job has a quote, a materials estimate, one time estimate for the whole job, and phases with tasks (from a 13-phase starter template: 0 Lead and design, 1 Preliminaries, 2 Cabinet boxes ... 12 Close-out). Phase 0 is overhead and never bills. Clocked hours are kept by phase, but only some older jobs have estimated hours by phase; compare estimate and actual on the whole job.
+- Clients and jobs. Each job has a quote, a materials estimate, one time estimate for the whole job, and phases with tasks (from a 13-phase starter template: 0 Lead and design, 1 Preliminaries, 2 Cabinet boxes ... 12 Close-out). Phase 0 is overhead and never bills. Phases can also have estimated hours of their own. Those are optional and only for comparing with the hours clocked on that phase; money always uses the job's one time estimate.
+- Each job has a job type: ★ Career Capital (improves skills or leads to better projects), ≈ Shallow Work (keeps the lights on: leads, designs, shop upkeep), or Deep Work, the paying jobs, in three sizes written $, $$ and $$$. Older jobs without a type were sized from their quote. oldKind is what the work was (Built-ins, Vanity, ...) on jobs from before December 2026; use it to find similar past jobs, but Keith no longer keeps it.
 - Time entries from the hub's clock and Keith's TSheets history (Jan to Nov 2026). Only hours on a job bill to it. Overhead time (admin, design, estimates, shop upkeep) is about 30 to 40 percent of his hours and is meant to be covered by the shop rate.
 - Inventory (wood, finishes, hardware) costed at a weighted average of landed cost (invoice price plus a share of tax and freight). Stock pulled to a job charges it at the average at that time.
 - Outside job costs (for example a refinisher), purchase orders and receipts.
@@ -44,8 +46,8 @@ export const READ_TOOLS = [
   { name: 'hub_overview', description: "Today's date, the shop rate and settings, counts of jobs by status and type, overhead categories, the date range of time records, and the job starter template. Call this first in a new conversation.", input_schema: { type: 'object', properties: {} } },
   { name: 'find_jobs', description: 'Search and list jobs with their quote, materials, hours, rate and profit. Filters combine. Returns up to `limit` jobs (default 25, max 80).', input_schema: { type: 'object', properties: {
     text: { type: 'string', description: 'Words in the job name, client name, type or notes' },
-    status: { type: 'array', items: { type: 'string', enum: ['lead', 'quoted', 'in-progress', 'finishing', 'installing', 'on-hold', 'closed'] } },
-    type: { type: 'string', description: 'Job type, e.g. Built-ins' },
+    status: { type: 'array', items: { type: 'string', enum: JOB_STATUSES.map((x) => x.id) }, description: JOB_STATUSES.map((x) => `${x.id} = ${x.label}`).join(', ') },
+    type: { type: 'string', description: 'Job type as hub_overview lists it, e.g. "$$" or "★ Career Capital"' },
     clientId: str,
     from: { ...dateStr, description: 'Jobs active on or after this date (start or end date)' },
     to: dateStr,
@@ -138,7 +140,7 @@ function jobRow(db, j, s) {
   const p = jobProfit(j, a, s);
   const c = db.client(j.clientId);
   return {
-    id: j.id, name: j.name, client: c?.name || null, type: j.type || null, status: j.status,
+    id: j.id, name: j.name, client: c?.name || null, type: workTypeLabel(j.jobType, s.workTypes), oldKind: j.type || undefined, status: statusLabel(j.status),
     start: j.startDate || null, end: j.endDate || null,
     quote: usd(j.quoteCents), materials: usd(a.materialsCents), materialsEstimate: usd(j.materialsEstimateCents),
     hours: hrs(a.minutes), estHours: hrs(p.estMinutes) || null,
@@ -147,6 +149,8 @@ function jobRow(db, j, s) {
     legacy: j.legacy ? true : undefined,
   };
 }
+
+const ofType = (j, type, s) => lc(workTypeLabel(j.jobType, s.workTypes)) === lc(type) || lc(j.type) === lc(type);
 
 // ---------- read tools ----------
 const READERS = {
@@ -161,7 +165,7 @@ const READERS = {
       shopRate: usd(s.shopRateCents), amberBandPercent: Math.round((s.amberBand ?? 0.1) * 100),
       overheadTargetPercent: (s.overheadTarget || []).map((x) => Math.round(x * 100)),
       weekTargetHours: s.weekTargetHours,
-      jobsByStatus: count((j) => j.status), jobsByType: count((j) => j.type),
+      jobsByStatus: count((j) => statusLabel(j.status)), jobsByType: count((j) => workTypeLabel(j.jobType, s.workTypes)),
       clients: db.clients().length,
       timeRecords: { count: dates.length, first: dates[0] || null, last: dates[dates.length - 1] || null },
       overheadCategories: s.overheadCategories.map((c) => ({ id: c.id, name: c.name, notShopWork: !!c.notShop })),
@@ -169,7 +173,7 @@ const READERS = {
       starterTemplate: s.phaseTemplate.map((p) => ({ n: p.n, name: p.name, optional: !!p.optional, billable: p.billable !== false, estHours: hrs(p.estMinutes || 0) })),
       typeTemplates: (s.typeTemplates || []).map((t) => t.type),
       savedTemplates: (s.templates || []).map((t) => ({ name: t.name, phases: t.phases.map((p) => ({ name: p.name, tasks: p.steps })) })),
-      jobTypes: s.jobTypes,
+      jobTypes: (s.workTypes || DEFAULT_WORK_TYPES).map((t) => ({ label: workTypeLabel(t.id, s.workTypes), name: t.name })),
     };
   },
 
@@ -178,7 +182,7 @@ const READERS = {
     let list = db.jobs();
     if (q.text) list = list.filter((j) => hit([j.name, j.legacyName, j.type, j.notes, db.client(j.clientId)?.name], q.text));
     if (q.status?.length) list = list.filter((j) => q.status.includes(j.status));
-    if (q.type) list = list.filter((j) => lc(j.type) === lc(q.type));
+    if (q.type) list = list.filter((j) => ofType(j, q.type, s));
     if (q.clientId) list = list.filter((j) => j.clientId === q.clientId);
     if (q.hasQuote != null) list = list.filter((j) => (j.quoteCents != null) === !!q.hasQuote);
     if (q.from || q.to) list = list.filter((j) => { const a = j.startDate || j.endDate; const b = j.endDate || j.startDate; return (!q.from || (b && b >= q.from)) && (!q.to || (a && a <= q.to)); });
@@ -229,7 +233,7 @@ const READERS = {
   shop_rate_report(db, q = {}, now) {
     const s = db.settings();
     const entries = db.timeEntries();
-    const rows = db.jobs().filter((j) => j.status === 'closed' && (!q.type || lc(j.type || 'Other') === lc(q.type))).map((job) => {
+    const rows = db.jobs().filter((j) => j.status === 'closed' && (!q.type || ofType(j, q.type, s))).map((job) => {
       const own = db.entriesForJob(job.id);
       return { job, actuals: db.actualsFor(job), phases: phaseActuals(job, own, now), lastDate: own.reduce((m, t) => (t.date > m ? t.date : m), job.startDate || '') };
     });
@@ -248,7 +252,7 @@ const READERS = {
       overheadByCategory: all.overhead.byCategory.map((c) => ({ category: name(c.id), hours: hrs(c.minutes), share: Math.round(c.share * 100) / 100 })),
       notCountedAsShopWork: notShop.map(name),
       earnedPerHourWorked: rateUsd(r.average != null && all.billed.share != null ? r.average * all.billed.share : null),
-      jobs: r.jobs.slice(0, 60).map((d) => ({ id: d.job.id, name: d.job.name, type: d.job.type || null, end: d.job.endDate || d.lastDate || null, quote: usd(d.job.quoteCents), materials: usd(d.actuals.materialsCents), hours: hrs(d.minutes), rate: rateUsd(d.rate) })),
+      jobs: r.jobs.slice(0, 60).map((d) => ({ id: d.job.id, name: d.job.name, type: workTypeLabel(d.job.jobType, s.workTypes), oldKind: d.job.type || undefined, end: d.job.endDate || d.lastDate || null, quote: usd(d.job.quoteCents), materials: usd(d.actuals.materialsCents), hours: hrs(d.minutes), rate: rateUsd(d.rate) })),
     };
   },
 
@@ -426,7 +430,7 @@ const BUILDERS = {
     const client = q.clientId ? db.client(q.clientId)?.name : (existing ? db.client(existing.clientId)?.name : q.newClientName);
     return {
       kind: 'estimate',
-      title: existing ? `New estimate on ${existing.name}` : `New lead: ${q.name}${client ? ` for ${client}` : ''}${!q.clientId && q.newClientName ? ' (new client)' : ''}`,
+      title: existing ? `New estimate on ${existing.name}` : `New job: ${q.name}${client ? ` for ${client}` : ''}${!q.clientId && q.newClientName ? ' (new client)' : ''}`,
       lines: [
         `Quote $${Math.round(quoteCents / 100).toLocaleString('en-US')} · materials $${Math.round(materialsEstimateCents / 100).toLocaleString('en-US')} · ${hrs(estMin)} h`,
         rate != null ? `Earns $${Math.round(rate / 100)}/h at the estimate (shop rate $${Math.round(s.shopRateCents / 100)}/h)` : null,

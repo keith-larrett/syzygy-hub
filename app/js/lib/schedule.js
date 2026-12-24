@@ -10,6 +10,7 @@
 
 import { addDays, localDate } from './time.js';
 import { phaseEstimate } from './profit.js';
+import { isDone } from './job-lists.js';
 
 const DEFAULT_DAYS = [1, 2, 3, 4, 5];
 const dow = (d) => new Date(`${d}T12:00:00`).getDay();
@@ -78,7 +79,7 @@ export function daysFromEstimate(job, hoursPerDay = 6) {
 
 /**
  * Split a job's dates across its phases (in order), each getting a share of the working days
- * in proportion to its estimated hours on older jobs that have them. Otherwise phases already on the
+ * in proportion to its estimated hours, when it has them. Otherwise phases already on the
  * schedule keep their proportions, and phases placed for the first time get equal shares. Every phase
  * gets at least one day; with more phases than days, short phases share a day.
  * Returns a new phases array.
@@ -87,7 +88,7 @@ export function spreadPhases(job, start, end, workDays = DEFAULT_DAYS) {
   const s = onOrAfterWorkday(start, workDays);
   const total = Math.max(1, workdaysBetween(s, end, workDays));
   const bars = barPhases(job);
-  const est = bars.map((p) => phaseEstimate(job, p));
+  const est = bars.map((p) => phaseEstimate(p));
   const weights = est.some((x) => x > 0) ? est : bars.map((p) => (p.start && p.end ? workdaysBetween(p.start, p.end, workDays) : 0));
   const anyWeight = weights.some((w) => w > 0);
   const w = anyWeight ? weights.map((x) => x || Math.max(...weights) * 0.05) : bars.map(() => 1);
@@ -167,7 +168,7 @@ export function cascade(jobs, changed, workDays = DEFAULT_DAYS) {
   const followers = new Map();
   for (const j of jobs) {
     const a = j.plan?.after;
-    if (!a || !byId.has(a) || j.status === 'closed') continue;
+    if (!a || !byId.has(a) || isDone(j)) continue;
     if (!followers.has(a)) followers.set(a, []);
     followers.get(a).push(j);
   }
@@ -202,12 +203,11 @@ export function makesLoop(jobs, id, parentId) {
 }
 
 /**
- * What a bar shows (screen 25): 'complete', 'progress', 'notstarted', 'hold' or 'new' (not placed).
+ * What a bar shows (screen 25): 'complete', 'progress', 'notstarted' or 'new' (not placed).
  * phase: optional phase of the job; today: 'YYYY-MM-DD'.
  */
 export function barState(job, phase = null, today = localDate()) {
-  if (job.status === 'closed') return 'complete';
-  if (job.status === 'on-hold') return 'hold';
+  if (isDone(job)) return 'complete';
   const sp = phase ? (phase.start && phase.end ? phase : null) : jobSpan(job);
   if (!sp) return 'new';
   if (phase?.done) return 'complete';
@@ -217,18 +217,17 @@ export function barState(job, phase = null, today = localDate()) {
 }
 /** The filter group a job row belongs to. */
 export function jobState(job, today = localDate()) {
-  if (job.status === 'closed') return 'complete';
-  if (job.status === 'on-hold') return 'hold';
+  if (isDone(job)) return 'complete';
   const sp = jobSpan(job);
   if (!sp) return 'new';
-  if (['in-progress', 'finishing', 'installing'].includes(job.status) || sp.start <= today) return 'progress';
+  if (job.status === 'in-progress' || sp.start <= today) return 'progress';
   return 'notstarted';
 }
 
 // ---------- The old Gantt app (syzygywoodworks.com/apps/gantt) ----------
 
-const OLD_STATUS = { 'In Progress': 'in-progress', 'Not Started': 'quoted', 'On Hold': 'on-hold', Complete: 'closed' };
-export const oldStatus = (s) => OLD_STATUS[s] || 'quoted';
+const OLD_STATUS = { 'In Progress': 'in-progress', 'Not Started': 'production', 'On Hold': 'production', Complete: 'closed' };
+export const oldStatus = (s) => OLD_STATUS[s] || 'production';
 
 /**
  * The old app's projects with their dates resolved the way it drew them: a project that runs

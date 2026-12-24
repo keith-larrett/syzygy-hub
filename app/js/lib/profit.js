@@ -13,14 +13,15 @@
 // Running profit below $0 is always flagged separately (addendum A.1).
 
 import { entryMinutes, weekStart, addDays } from './time.js';
+import { workTypeLabel } from './job-lists.js';
 
 export const DEFAULT_SHOP_RATE_CENTS = 7500;
 export const DEFAULT_AMBER_BAND = 0.1;
 
 /**
- * Billable estimated minutes. A job has one time estimate (job.estMinutes). Jobs saved before that
- * (v0.6 and earlier) have hours on their phases instead: those add up until the job is next saved,
- * counting phases switched on and leaving out non-billable (overhead) ones.
+ * Billable estimated minutes. A job has one time estimate (job.estMinutes), and that's what every
+ * money figure uses. Jobs saved before that (v0.6 and earlier) have hours on their phases only: those
+ * add up until the job is next saved, counting phases switched on and leaving out overhead ones.
  */
 export function estimatedMinutes(job) {
   if (job?.estMinutes != null) return job.estMinutes;
@@ -29,9 +30,12 @@ export function estimatedMinutes(job) {
     .reduce((sum, p) => sum + (p.estMinutes || 0), 0);
 }
 
-/** A phase's own estimate. Only counts on older jobs that don't have the single estimate yet. */
-export function phaseEstimate(job, phase) {
-  return job?.estMinutes != null || phase.on === false ? 0 : (phase.estMinutes || 0);
+/**
+ * A phase's own estimate: optional, and only for comparing with the hours clocked on that phase and
+ * sharing out the schedule. Money always uses the job's estimate (estimatedMinutes), never these.
+ */
+export function phaseEstimate(phase) {
+  return phase.on === false ? 0 : (phase.estMinutes || 0);
 }
 
 /**
@@ -152,7 +156,7 @@ export function phaseActuals(job, entries, now = Date.now()) {
   }
   const rows = (job.phases || []).map((p) => {
     const minutes = byPhase.get(p.n) || 0;
-    const est = phaseEstimate(job, p);
+    const est = phaseEstimate(p);
     return { n: p.n, name: p.name, on: p.on !== false, billable: p.billable !== false, estMinutes: est, minutes, overMinutes: est ? Math.max(0, minutes - est) : 0 };
   });
   // Lead time stays visible on a job whose lead and design phase was renamed, billed or deleted.
@@ -240,7 +244,7 @@ export function shopRateReport({ jobs = [], entries = [], from = null, to = null
 
   const types = new Map();
   for (const d of done) {
-    const k = d.job.type || 'Other';
+    const k = workTypeLabel(d.job.jobType, settings.workTypes);
     if (!types.has(k)) types.set(k, []);
     types.get(k).push(d);
   }

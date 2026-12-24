@@ -1,7 +1,7 @@
 // Editing phases and tasks on the job form: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toDraft, fromDraft, nextPhaseNumber, movePhase, moveItem, taskChanges, templatePhases, putTemplate, applyTemplate } from '../app/js/lib/phases.js';
+import { toDraft, fromDraft, nextPhaseNumber, movePhase, moveItem, taskChanges, relistTask, phaseMinutes, templatePhases, putTemplate, applyTemplate } from '../app/js/lib/phases.js';
 
 const phases = () => [
   { n: 0, name: 'Lead and design', on: true, billable: false, estMinutes: 0, steps: ['Measure'] },
@@ -12,7 +12,9 @@ const task = (id, phase, title, extra = {}) => ({ id, phase, title, done: false,
 
 test('an untouched draft saves back exactly as it was, switched-off phases and old hours included', () => {
   assert.deepEqual(fromDraft(toDraft(phases())), phases());
-  assert.deepEqual(taskChanges(phases(), toDraft(phases()), [task('a', 5, 'Cut blanks')]), { change: [], add: [], remove: [] });
+  const tasks = [task('a', 5, 'Cut blanks')];
+  assert.deepEqual(fromDraft(toDraft(phases(), tasks)), phases());
+  assert.deepEqual(taskChanges(toDraft(phases(), tasks), tasks), { change: [], add: [], remove: [] });
 });
 
 test('blank tasks are dropped and names trimmed', () => {
@@ -41,32 +43,61 @@ test('moving phases and tasks', () => {
   assert.deepEqual(lead.items.map((i) => i.title), ['Measure', 'Cut joinery']);
 });
 
-test('real tasks follow a rename, a move, a delete and an add', () => {
-  const d = toDraft(phases());
-  d[1].items[0].title = 'Cut blanks to size';
-  moveItem(d[1], d[1].items[1], d[0]);
-  d[1].items.pop(); // Glue up
-  d[1].items.push({ title: 'Laser-engrave logo', from: null });
+test('real tasks follow a rename, a move, a tick, a delete and an add', () => {
   const tasks = [task('a', 5, 'cut blanks'), task('b', 5, 'Cut joinery'), task('c', 5, 'Glue up'), task('d', 5, 'My own task', { source: 'hub' })];
-  const r = taskChanges(phases(), d, tasks);
-  assert.deepEqual(r.change.map((c) => [c.task.id, c.phase, c.title]), [['a', 5, 'Cut blanks to size'], ['b', 0, 'Cut joinery']]);
+  const d = toDraft(phases(), tasks);
+  assert.deepEqual(d[1].items.map((i) => i.title), ['Cut blanks', 'Cut joinery', 'Glue up', 'My own task']); // tasks made elsewhere join the list
+  d[1].items[0].title = 'Cut blanks to size';
+  d[1].items[3].done = true;
+  moveItem(d[1], d[1].items[1], d[0]);
+  d[1].items.splice(1, 1); // Glue up
+  d[1].items.push({ title: 'Laser-engrave logo', done: false, task: null }, { title: ' ', done: false, task: null });
+  const r = taskChanges(d, tasks, { booked: true });
+  assert.deepEqual(r.change, [{ id: 'b', data: { phase: 0 } }, { id: 'a', data: { title: 'Cut blanks to size' } }, { id: 'd', data: { done: true } }]);
   assert.deepEqual(r.remove.map((t) => t.id), ['c']);
-  assert.deepEqual(r.add, [{ title: 'Laser-engrave logo', phase: 5 }]);
+  assert.deepEqual(r.add.map((x) => [x.title, x.phase, x.done]), [['Measure', 0, false], ['Laser-engrave logo', 5, false]]);
 });
 
-test('finished and carried-over tasks stay as they were; deleting a phase removes its open planned tasks only', () => {
-  const d = toDraft(phases()).filter((p) => p.n !== 5);
-  const r = taskChanges(phases(), d, [task('a', 5, 'Cut blanks', { done: true }), task('b', 5, 'Cut joinery', { carriedTo: '2026-12-20' }), task('c', 5, 'Glue up'), task('d', 5, 'My own task')]);
-  assert.deepEqual(r.remove.map((t) => t.id), ['c']);
-  assert.deepEqual(r.change, []);
-});
-
-test('a job without starter tasks gets none from an edit, and retyping a deleted task keeps the real one', () => {
+test('before a job is booked only ticked tasks become real ones', () => {
   const d = toDraft(phases());
-  d[1].items.push({ title: 'New', from: null });
-  assert.deepEqual(taskChanges(phases(), d, []).add, []);
-  d[1].items[0] = { title: 'Cut blanks', from: null };
-  assert.deepEqual(taskChanges(phases(), d, [task('a', 5, 'Cut blanks', { source: 'hub' })]), { change: [], add: [], remove: [] });
+  d[1].items[2].done = true;
+  assert.deepEqual(taskChanges(d, []).add.map((x) => [x.title, x.done]), [['Glue up', true]]);
+});
+
+test('carried-over tasks stay as they were; a finished one shows ticked, after any still to do', () => {
+  const tasks = [task('a', 5, 'Cut blanks', { done: true }), task('b', 5, 'Cut blanks'), task('c', 5, 'Cut joinery', { carriedTo: '2026-12-20' }), task('d', 5, 'Cut joinery')];
+  const d = toDraft(phases(), tasks);
+  assert.deepEqual(d[1].items.map((i) => [i.task?.id, i.done]), [['b', false], ['d', false], [undefined, false], ['a', true]]);
+  const r = taskChanges(d.filter((p) => p.n !== 5), tasks);
+  assert.deepEqual(r.remove.map((t) => t.id), ['a', 'b', 'd']);
+});
+
+test('tasks without a phase in use get a group that is never saved as a phase', () => {
+  const tasks = [task('a', null, 'Call the client'), task('b', 7, 'Build')]; // 7 is switched off
+  const d = toDraft(phases(), tasks);
+  assert.deepEqual([d[3].loose, d[3].items.map((i) => i.task.id)], [true, ['a', 'b']]);
+  assert.deepEqual(fromDraft(d), phases());
+  assert.deepEqual(taskChanges(d, tasks), { change: [], add: [], remove: [] });
+  moveItem(d[3], d[3].items[0], d[1]);
+  moveItem(d[1], d[1].items[0], d[3]);
+  const r = taskChanges(d, tasks);
+  assert.deepEqual(r.change, [{ id: 'a', data: { phase: 5 } }]);
+  assert.deepEqual(r.add.map((x) => [x.title, x.phase]), [['Cut blanks', null]]);
+});
+
+test('the job list follows a task renamed, moved or deleted on the Tasks screen', () => {
+  const steps = (p) => p.map((x) => x.steps);
+  const from = { phase: 5, title: 'glue up' };
+  assert.deepEqual(steps(relistTask(phases(), from, { phase: 5, title: 'Clamp' })), [['Measure'], ['Cut blanks', 'Cut joinery', 'Clamp'], ['Build']]);
+  assert.deepEqual(steps(relistTask(phases(), from, { phase: 0, title: 'Glue up' })), [['Measure', 'Glue up'], ['Cut blanks', 'Cut joinery'], ['Build']]);
+  assert.deepEqual(steps(relistTask(phases(), from, null)), [['Measure'], ['Cut blanks', 'Cut joinery'], ['Build']]);
+  assert.equal(relistTask(phases(), { phase: 5, title: 'Other' }, null), null);
+});
+
+test('phase hours add up without unbilled or switched-off phases', () => {
+  const d = toDraft(phases());
+  d[0].estMinutes = 120;
+  assert.equal(phaseMinutes(d), 480);
 });
 
 test('a saved template keeps names, tasks and billing, and drops hours, dates and switched-off phases', () => {
@@ -106,7 +137,10 @@ test('replacing keeps the phase of the same name, and any with time clocked on i
   const r = applyTemplate(toDraft(phases()), tpl, { mode: 'replace', keep: (p) => p.n === 0 });
   assert.deepEqual(r.map((p) => [p.n, p.items.map((i) => i.title)]), [[5, ['glue up', 'Sand']], [8, ['Top coat']], [0, ['Measure']]]);
   assert.equal(r[0].start, '2026-12-14');
-  assert.deepEqual(r[0].items[0].from, { n: 5, title: 'Glue up' });
+  // A task of the same name stays the same task, and finished ones aren't dropped.
+  const tasks = [task('g', 5, 'Glue up'), task('c', 5, 'Cut blanks', { done: true })];
+  const r2 = applyTemplate(toDraft(phases(), tasks), tpl, { mode: 'replace' });
+  assert.deepEqual(r2[0].items.map((i) => [i.title, i.task?.id]), [['glue up', 'g'], ['Sand', undefined], ['Cut blanks', 'c']]);
 });
 
 test('"not billed" travels with the template', () => {

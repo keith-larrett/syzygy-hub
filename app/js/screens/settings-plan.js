@@ -56,7 +56,7 @@ export function projectsSection(section, s) {
 export function finishingSection(section, s) {
   const tpls = structuredClone(s.finishingTemplates || []);
   const save = (label) => store.saveSettings({ finishingTemplates: tpls }, label);
-  return section('Finishing schedules', 'Replaces the Spray Schedule calendar. From a job\'s Tasks tab, "Add finishing schedule" lays the steps on the calendar with the cure gaps left free.',
+  return section('Finishing schedules', 'Replaces the Spray Schedule calendar. From the "…" menu on a job, "Finishing schedule" lays the steps on the calendar with the cure gaps left free.',
     h('div', tpls.map((t, i) => h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', padding: '10px 0', borderTop: '1px solid var(--line)', flexWrap: 'wrap' } },
       h('span', { style: { flex: 1, minWidth: '200px' } }, h('strong', t.name), h('span.muted', { style: { display: 'block', fontSize: '13px' } },
         `${t.steps.length} steps · ${span(t.steps.reduce((a, x) => a + (x.minutes || 0), 0))} work · ${span(t.steps.reduce((a, x) => a + (x.waitMinutes || 0), 0))} cure${t.finishes?.length ? ` · ${t.finishes.length} finishes` : ''}`)),

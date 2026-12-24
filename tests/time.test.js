@@ -3,8 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   entryMinutes, isRunning, weekStart, addDays, summarise, splitEntry, retime, duration, stopwatch,
-  guessPhase, aboutLabel, snap, minuteOfDay, atMinute,
-} from '../app/js/lib/time.js';
+  guessPhase, aboutLabel, snap, minuteOfDay, atMinute, editEntry } from '../app/js/lib/time.js';
 
 test('entry minutes: stored, from times, running, manual', () => {
   assert.equal(entryMinutes({ minutes: 75 }), 75);
@@ -86,4 +85,12 @@ test('lead and design notes name the job', () => {
   assert.equal(aboutLabel('- Clint and Mary Dean - Bedroom Built-In\nDraw design'), 'Clint and Mary Dean - Bedroom Built-In');
   assert.equal(aboutLabel('Office hours:\nEmail and admin'), null);
   assert.equal(aboutLabel('Take truck for service'), null);
+});
+
+test('changing an entry\'s day or hours keeps its start time and moves the end', () => {
+  const t = { date: '2026-12-14', start: atMinute('2026-12-14', 480), end: atMinute('2026-12-14', 600), minutes: 120 };
+  assert.deepEqual(editEntry(t, {}), {});
+  assert.deepEqual(editEntry(t, { minutes: 150 }), { minutes: 150, start: t.start, end: atMinute('2026-12-14', 630) });
+  assert.deepEqual(editEntry(t, { date: '2026-12-15' }), { date: '2026-12-15', minutes: 120, start: atMinute('2026-12-15', 480), end: atMinute('2026-12-15', 600) });
+  assert.deepEqual(editEntry({ date: '2026-12-14', minutes: 60 }, { minutes: 90 }), { minutes: 90 }); // TSheets rows with no times
 });
