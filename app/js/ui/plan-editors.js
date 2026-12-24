@@ -8,7 +8,7 @@ import * as planner from '../data/planner.js';
 import * as gcal from '../data/gcal.js';
 import { localDate, entryMinutes, isRunning } from '../lib/time.js';
 import {
-  blockSpan, taskSlot, hhmm, toHHMM, span, parseDuration, REPEATS, mapsUrl, clockLabelAmPm, nextWorkDay,
+  blockSpan, taskSlot, hhmm, toHHMM, span, parseDuration, REPEATS, mapsUrl, clockLabelAmPm,
 } from '../lib/plan.js';
 import { openSheet, confirmSheet } from './sheet.js';
 import { openMenu, menuFrom } from './menu.js';
@@ -427,38 +427,6 @@ export function taskMenu(t, at) {
     { label: 'Delete', icon: 'trash', danger: true, onClick: () => planner.deleteTask(t.id) },
   ];
   return at.from ? menuFrom(at.from, items) : openMenu(at.x, at.y, items);
-}
-
-// ---------- Finishing schedule ----------
-export function openFinishingSheet(jobId) {
-  const tpls = store.settings().finishingTemplates || [];
-  if (!tpls.length) { toast('Add a finishing template in Settings first'); return; }
-  const tpl = h('select.input', tpls.map((t) => h('option', { value: t.id }, t.name)));
-  const date = h('input.input.num', { type: 'date', value: nextWorkDay(localDate(), store.settings().workDays), style: { textAlign: 'left' } });
-  const start = timeInput(planner.dayStartMin());
-  const preview = h('div.muted', { style: { fontSize: '13px' } });
-  const draw = () => {
-    const t = tpls.find((x) => x.id === tpl.value);
-    preview.textContent = t ? t.steps.map((s) => `${s.name} ${span(s.minutes)}${s.waitMinutes ? `, cure ${span(s.waitMinutes)}` : ''}`).join(' → ') : '';
-  };
-  tpl.addEventListener('change', draw); draw();
-  const { close } = openSheet({
-    title: 'Add finishing schedule',
-    body: h('div', { style: { display: 'grid', gap: '14px' } },
-      h('label.field', 'Template', tpl), preview,
-      h('div.grid.cols-2', h('label.field', 'First day', date), h('label.field', 'Start', start)),
-      h('p.muted', { style: { margin: 0, fontSize: '13px' } }, 'Each step lands on the calendar as a linked block with the cure time left free. Shift-drag a step to move the rest with it.')),
-    actions: [
-      h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'),
-      h('button.btn.primary', { type: 'button', onclick: () => {
-        const a = hhmm(start.value);
-        if (a == null || !date.value) return;
-        planner.addFinishingSchedule(jobId, tpl.value, date.value, a);
-        close();
-        location.hash = `#/calendar?d=${date.value}`;
-      } }, 'Add to calendar'),
-    ],
-  });
 }
 
 export { confirmSheet };
