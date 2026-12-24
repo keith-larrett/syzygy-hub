@@ -3,6 +3,7 @@
 // The running clock is a timeEntries doc with no end, so it shows on every device and survives
 // a reload or no signal (Firestore keeps it on the device until it syncs).
 import * as store from './store.js';
+import { clientShort } from '../lib/format.js';
 import { localDate, entryMinutes, splitEntry, isRunning } from '../lib/time.js';
 
 const nowIso = () => new Date().toISOString();
@@ -12,7 +13,7 @@ export function targetLabel(t) {
   if (t.jobId) {
     const j = store.job(t.jobId);
     const c = j && store.client(j.clientId);
-    const who = c?.name?.split(/\s+/).slice(-1)[0];
+    const who = clientShort(c);
     return [who, j?.name || 'Deleted job'].filter(Boolean).join(' · ');
   }
   return overheadName(t.overhead);

@@ -976,3 +976,11 @@ textarea.claude-input { flex: 1; resize: none; min-height: 44px; height: 44px; m
 .ro-value { min-height: 44px; display: flex; align-items: center; color: var(--heading); }
 .g-row.g-found .g-name { box-shadow: inset 3px 0 0 var(--brass); font-weight: 600; }
 .ro-value + .hint a { display: inline-block; padding: 13px 0; margin: -13px 0; }
+/* New Time Block: a task and how long to spend on it, side by side */
+.task-pick { display: grid; grid-template-columns: minmax(0, 1fr) 106px; gap: 8px; }
+.task-pick select { min-width: 0; padding-left: 10px; padding-right: 4px; }
+@media (min-width: 1500px) {
+  .cal-layout.with-panel { grid-template-columns: minmax(0, 1fr) 360px; }
+  .cal-layout.with-tray.with-panel { grid-template-columns: 260px minmax(0, 1fr) 360px; }
+}
+.pick-note { margin: 0; font-size: 13px; }

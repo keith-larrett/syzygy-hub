@@ -2,7 +2,7 @@
 // and job profit detail (screens/14-JobProfitDetailLaptop.png). All maths in lib/profit.js.
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
-import { money, rate, hours } from '../lib/format.js';
+import { money, rate, hours, clientShort as shortName } from '../lib/format.js';
 import * as store from '../data/store.js';
 import { OPEN_STATUSES, statusLabel } from '../data/template.js';
 import { marginByWeek } from '../lib/profit.js';
@@ -14,10 +14,7 @@ import { navigate } from '../lib/router.js';
 const view = { tab: 'open', sort: 'risk' };
 const RISK = { bad: 0, warn: 1, good: 2 };
 
-function clientShort(j) {
-  const c = store.client(j.clientId);
-  return c ? (c.name || '').split(/\s+/).at(-1) : '';
-}
+const clientShort = (j) => shortName(store.client(j.clientId));
 
 export function renderProfit(root) {
   root.classList.add('wide');

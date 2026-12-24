@@ -21,11 +21,14 @@ import {
 } from '../ui/plan-editors.js';
 
 const PX = 1; // pixels per minute (60 px an hour)
-const view = { mode: null, date: null, selected: null, tray: 'job', weekends: localStorage.getItem('hub-cal-weekends') === '1', scrolled: false };
+const view = { mode: null, date: null, selected: null, tray: 'job', draftPanel: null, weekends: localStorage.getItem('hub-cal-weekends') === '1', scrolled: false };
 const phone = () => window.matchMedia('(max-width: 819px)').matches;
 const dayWord = (d, style = 'short') => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: style });
 const dayNum = (d) => Number(d.slice(8));
 const monthName = (d, style = 'long') => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: style });
+
+// A block being added stays open, as filled in, when the calendar redraws (a sync, another day).
+window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/calendar')) view.draftPanel = null; });
 
 export function renderCalendar(root) {
   root.classList.add('wide', 'cal-content');
@@ -108,7 +111,8 @@ export function renderCalendar(root) {
 
   // ---- Details panel (laptop) ----
   const sel = view.selected && store.rawBlock(view.selected);
-  const panel = sel && !sel.deleted && isWide() ? h('aside.cal-panel.card', blockForm(sel, { onDone: () => { view.selected = null; redraw(); }, onClose: () => { view.selected = null; redraw(); } })) : null;
+  const panel = sel && !sel.deleted && isWide() ? h('aside.cal-panel.card', blockForm(sel, { onDone: () => { view.selected = null; redraw(); }, onClose: () => { view.selected = null; redraw(); } })) : view.draftPanel;
+  if (sel) view.draftPanel = null;
 
   root.append(...[head, strip].filter(Boolean), h(`div.cal-layout${tray ? '.with-tray' : ''}${panel ? '.with-panel' : ''}`, tray, h('div.cal-main.card', scroll), panel));
   if (view.mode === 'day') swipeDays(body);
@@ -205,8 +209,8 @@ export function renderCalendar(root) {
       else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault(); e.stopPropagation();
         const dm = e.key === 'ArrowUp' ? -step : step;
-        if (e.shiftKey) planner.setTaskSlot(t.id, ts.a, ts.b + dm);
-        else if (ts.a + dm >= sp.a && ts.b + dm <= sp.b) planner.setTaskSlot(t.id, ts.a + dm, ts.b + dm);
+        if (e.shiftKey) planner.setTaskSlot(t.id, ts.a, ts.b + dm, b.id);
+        else if (ts.a + dm >= sp.a && ts.b + dm <= sp.b) planner.setTaskSlot(t.id, ts.a + dm, ts.b + dm, b.id);
         setTimeout(() => document.querySelector(`.cb-slot[data-task="${t.id}"]`)?.focus({ preventScroll: true }), 30);
       }
     });
@@ -231,7 +235,7 @@ export function renderCalendar(root) {
         if (!active) return;
         document.body.classList.remove('dragging');
         el.dataset.justDragged = '1'; setTimeout(() => { delete el.dataset.justDragged; }, 50);
-        if (cur.a !== ts.a || cur.b !== ts.b) planner.setTaskSlot(t.id, cur.a, cur.b);
+        if (cur.a !== ts.a || cur.b !== ts.b) planner.setTaskSlot(t.id, cur.a, cur.b, b.id);
         else el.classList.remove('moving');
         window.dispatchEvent(new Event('hub:dragend'));
       };
@@ -454,10 +458,11 @@ export function renderCalendar(root) {
       const host = root.querySelector('.cal-layout');
       host.querySelector('.cal-panel')?.remove();
       host.classList.add('with-panel');
-      const close = () => { host.querySelector('.cal-panel')?.remove(); host.classList.remove('with-panel'); };
+      const close = () => { view.draftPanel = null; const l = root.querySelector('.cal-layout'); l?.querySelector('.cal-panel')?.remove(); l?.classList.remove('with-panel'); };
       const p = h('aside.cal-panel.card', blockForm(draft, { onDone: close, onClose: close }));
+      view.draftPanel = p;
       host.append(p);
-      p.querySelector('input')?.focus();
+      p.querySelector('select, input')?.focus();
     } else openBlockSheet(draft);
   }
 

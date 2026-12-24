@@ -5,14 +5,14 @@ import { icon } from '../lib/icons.js';
 import * as store from '../data/store.js';
 import * as clock from '../data/clock.js';
 import { localDate, minuteOfDay, atMinute, isRunning, entryMinutes, duration } from '../lib/time.js';
-import { hours } from '../lib/format.js';
+import { hours, clientShort } from '../lib/format.js';
 import { pickableJobs } from './stock-sheets.js';
 import { openSheet, confirmSheet } from './sheet.js';
 import { isDone } from '../lib/job-lists.js';
 
 function jobLabel(j) {
   const c = store.client(j.clientId);
-  return c ? `${(c.name || '').split(' ').at(-1)} · ${j.name}` : j.name;
+  return c ? `${clientShort(c)} · ${j.name}` : j.name;
 }
 
 /** Last phase clocked on a job, so the picker opens on the phase you're in. */

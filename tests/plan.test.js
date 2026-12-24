@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   layoutColumns, pushLater, nextWorkDay, firstFreeSlot, nextRepeat, parseDay, parseDuration, parseQuickAdd,
   scheduleSteps, eventIdFor, blockIdFromEventId, blockToEvent, eventToBlock, differsFromEvent, guessCategory, span, clockLabel,
-  minuteOn, isoAt, blockSpan, mapsUrl, taskSlot, placeSlot, stripTasks,
+  minuteOn, isoAt, blockSpan, mapsUrl, taskSlot, placeSlot, stripTasks, layoutTasks,
 } from '../app/js/lib/plan.js';
 
 test('overlapping blocks sit side by side', () => {
@@ -181,4 +181,19 @@ test('timed tasks inside a block: slots, placement and the Google description', 
 test('hub events carry no Google reminders', () => {
   const ev = blockToEvent({ id: 'b1', title: 'Email and admin', date: '2026-12-17', start: isoAt('2026-12-17', 450), end: isoAt('2026-12-17', 480) });
   assert.deepEqual(ev.reminders, { useDefault: false, overrides: [] });
+});
+
+test('tasks picked for a time block go one after the other, with time to change over when there is room', () => {
+  const at = null;
+  // 8:00-11:30 with 1.5 h and 2 h: a full block, no gap.
+  assert.deepEqual(layoutTasks(210, [{ len: 90, at }, { len: 120, at }]), [{ a: 0, b: 90 }, { a: 90, b: 210 }]);
+  assert.deepEqual(layoutTasks(240, [{ len: 90, at }, { len: 120, at }]), [{ a: 0, b: 90 }, { a: 105, b: 225 }]);
+  assert.deepEqual(layoutTasks(220, [{ len: 90, at }, { len: 120, at }]), [{ a: 0, b: 90 }, { a: 100, b: 220 }]);
+  assert.equal(layoutTasks(200, [{ len: 90, at }, { len: 120, at }]), null);
+  assert.deepEqual(layoutTasks(60, []), []);
+});
+
+test('a picked task keeps the time it was dragged to, unless it no longer fits', () => {
+  assert.deepEqual(layoutTasks(240, [{ len: 60, at: 30 }, { len: 60, at: 180 }]), [{ a: 30, b: 90 }, { a: 180, b: 240 }]);
+  assert.deepEqual(layoutTasks(240, [{ len: 60, at: 30 }, { len: 90, at: 180 }]), [{ a: 0, b: 60 }, { a: 75, b: 165 }]);
 });

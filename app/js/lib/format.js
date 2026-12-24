@@ -71,6 +71,20 @@ export function initials(name = '') {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+const LEGAL = /[\s,]+(corporation|corp|incorporated|inc|llc|l\.l\.c|ltd|limited|company|co)\.?$/i;
+const BUSINESS = /\b(woodwork\w*|construction|builders?|building|homes|interiors?|designs?|cabinet\w*|studios?|services|group|partners|properties|realty|refinishing|contract\w*|millwork|industries|associates|church|school)\b/i;
+/**
+ * A client in one or two words, for labels: a person's last name ("Amandio Araujo" -> "Araujo"), a
+ * business's whole name without its ending ("Adona Corporation" -> "Adona").
+ */
+export function clientShort(client) {
+  const name = (client?.name || '').trim();
+  const bare = name.replace(LEGAL, '').trim();
+  const contact = (client?.contactName || '').trim();
+  if (bare !== name || BUSINESS.test(name) || (contact && contact.toLowerCase() !== name.toLowerCase())) return bare;
+  return name.split(/\s+/).at(-1);
+}
+
 export function plural(n, one, many = one + 's') {
   return `${n} ${n === 1 ? one : many}`;
 }

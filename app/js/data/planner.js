@@ -5,11 +5,12 @@ import * as store from './store.js';
 import * as clock from './clock.js';
 import { newId } from '../lib/ids.js';
 import { localDate, addDays, entryMinutes } from '../lib/time.js';
-import { relistTask } from '../lib/phases.js';
+import { relistTask, toDraft } from '../lib/phases.js';
+import { clientShort } from '../lib/format.js';
 import {
   blockSpan, isoAt, nextWorkDay, placeSlot, clockLabel, firstFreeSlot, hhmm, nextRepeat, pushLater, clockLabelAmPm, scheduleSteps, taskSlot, span, DAY,
 } from '../lib/plan.js';
-import { isDone, statusRank } from '../lib/job-lists.js';
+import { isDone, statusRank, BOOKED_STATUSES } from '../lib/job-lists.js';
 
 const s = () => store.settings();
 export const dayStartMin = () => hhmm(s().workingDay?.start) ?? 7 * 60;
@@ -24,7 +25,7 @@ export function jobName(jobId, { short = false } = {}) {
   const j = store.job(jobId);
   if (!j) return 'Deleted job';
   const c = store.client(j.clientId);
-  const who = c?.name?.split(/\s+/).slice(-1)[0];
+  const who = clientShort(c);
   return short || !who ? j.name : `${who} · ${j.name}`;
 }
 export function project(id) { return s().projects.find((p) => p.id === id) || null; }
@@ -45,6 +46,18 @@ export function catFor({ jobId, projectId }) {
 export function openJobs() {
   return store.jobs().filter((j) => !isDone(j))
     .sort((a, b) => statusRank(a.status) - statusRank(b.status) || (b.startDate || '').localeCompare(a.startDate || ''));
+}
+/** Jobs a time block can be for, in the order of their status: Scheduled - Design, Scheduled - Production, In Progress. */
+export function blockJobs() {
+  return store.jobs().filter((j) => BOOKED_STATUSES.has(j.status)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+/**
+ * Tasks to pick for a block: what's still to do in one phase of a job, as [{ id, title }]. A task the
+ * job only lists so far has no id yet.
+ */
+export function phaseTasks(jobId, phase) {
+  const p = toDraft(store.job(jobId)?.phases, store.tasksForJob(jobId)).find((x) => !x.loose && x.n === phase);
+  return (p?.items || []).filter((i) => !i.done && i.title.trim()).map((i) => ({ id: i.task?.id || null, title: i.title }));
 }
 /** Words quick add matches against "#mudroom", "#araujo", "#cnc". */
 export function quickAddTargets() {
@@ -94,7 +107,7 @@ function doneOps(t, done) {
     ops.push({ type: 'create', coll: 'tasks', id: nextId, data: next });
     ops[0].data.nextId = nextId;
   }
-  return [...ops, ...touch(t.blockId)];
+  return [...ops, ...touch(t.blockId), ...store.blocksAlso(id).filter((b) => b.id !== t.blockId).flatMap((b) => touch(b.id))];
 }
 export function setTaskDone(id, done = true) {
   const t = store.task(id);
@@ -148,13 +161,17 @@ export function addTaskToBlock(taskId, blockId, { atMin = null } = {}) {
     ...touch(t.blockId !== blockId ? t.blockId : null), ...touch(blockId),
   ], `"${t.title}" added to ${b.title}${slot ? ` at ${clockLabel(blockSpan(b).a + slot.a)}` : ''}`);
 }
-/** Set a task's time inside its block (minutes of the day). */
-export function setTaskSlot(taskId, a, b) {
-  const t = store.task(taskId); const blk = t && store.block(t.blockId);
+/** Set a task's time inside a block (minutes of the day): its first one, unless `blockId` says another. */
+export function setTaskSlot(taskId, a, b, blockId = null) {
+  const t = store.task(taskId); const blk = t && store.block(blockId || t.blockId);
   if (!blk) return;
   const sp = blockSpan(blk);
   const lo = Math.max(sp.a, Math.min(a, sp.b - 5)); const hi = Math.max(lo + 5, Math.min(b, sp.b));
-  store.batch([{ type: 'merge', coll: 'tasks', id: taskId, data: { slot: { a: lo - sp.a, b: hi - sp.a }, estMinutes: hi - lo } }, ...touch(blk.id)],
+  const slot = { a: lo - sp.a, b: hi - sp.a };
+  // With several sittings, one of them doesn't say how long the whole task takes.
+  const est = sittings(t).length > 1 ? {} : { estMinutes: hi - lo };
+  store.batch(blk.id === t.blockId ? [{ type: 'merge', coll: 'tasks', id: taskId, data: { slot, ...est } }, ...touch(blk.id)]
+    : [{ type: 'merge', coll: 'blocks', id: blk.id, data: { also: (blk.also || []).map((x) => (x.taskId === taskId ? { ...x, slot } : x)) } }],
     `"${t.title}" now ${clockLabel(lo)}–${clockLabel(hi)}`);
 }
 /** Clear a task's time: it stays in the block as a plain checklist item. */
@@ -163,26 +180,38 @@ export function clearTaskSlot(taskId) {
   if (!t) return;
   store.batch([{ type: 'merge', coll: 'tasks', id: taskId, data: { slot: null } }, ...touch(t.blockId)], `"${t.title}" has no set time`);
 }
-export function unscheduleTask(taskId) {
+export function unscheduleTask(taskId, blockId = null) {
   const t = store.task(taskId);
-  store.batch([{ type: 'merge', coll: 'tasks', id: taskId, data: { blockId: nextBlockId(t, t.blockId), slot: null } }, ...touch(t.blockId)], `Unscheduled "${t.title}"`);
+  const from = blockId || t.blockId;
+  store.batch(from === t.blockId ? [...leaveFirstOps(t), ...touch(from)] : [{ type: 'merge', coll: 'blocks', id: from, data: { also: alsoWithout(store.block(from), taskId) } }], `Unscheduled "${t.title}"`);
 }
-/** The block a task falls back to when it comes out of one: another of its sittings, if it has any. */
-const nextBlockId = (t, not) => store.blocksForTask(t.id).find((b) => b.id !== not)?.id || null;
+const alsoWithout = (b, taskId) => (b?.also || []).filter((x) => x.taskId !== taskId);
+/** Ops that take a task out of its first block. Another of its sittings, if it has any, becomes the first. */
+function leaveFirstOps(t) {
+  const own = store.blocksForTask(t.id).find((b) => b.id !== t.blockId);
+  if (own) return [{ type: 'merge', coll: 'tasks', id: t.id, data: { blockId: own.id, slot: null } }];
+  const b = store.blocksAlso(t.id).find((x) => x.id !== t.blockId);
+  if (!b) return [{ type: 'merge', coll: 'tasks', id: t.id, data: { blockId: null, slot: null } }];
+  return [
+    { type: 'merge', coll: 'tasks', id: t.id, data: { blockId: b.id, slot: b.also.find((x) => x.taskId === t.id).slot || null } },
+    { type: 'merge', coll: 'blocks', id: b.id, data: { also: alsoWithout(b, t.id) } },
+  ];
+}
 
 // ---------- Sittings and time worked ----------
 // A task can be planned in several sittings. The first is task.blockId (a block of its own, or a place
-// in a shared one); the others are blocks made for it, with block.taskId. Time worked is a different
-// thing: the clocked time entries with this task on them.
+// in a shared one); the others are blocks made for it (block.taskId), or places in shared ones
+// (block.also). Time worked is a different thing: the clocked time entries with this task on them.
 
 /** Every sitting planned for a task, in order: [{ block, date, a, b, minutes, own }]. own: the block is only for this task. */
 export function sittings(t) {
   const first = t.blockId && store.block(t.blockId);
-  const blocks = [...(first ? [first] : []), ...store.blocksForTask(t.id).filter((b) => b.id !== first?.id)];
+  const blocks = [...(first ? [first] : []), ...new Set([...store.blocksForTask(t.id), ...store.blocksAlso(t.id)].filter((b) => b.id !== first?.id))];
   return blocks.map((block) => {
     const sp = blockSpan(block);
     const own = block.taskId === t.id;
-    const slot = !own && !block.allDay ? taskSlot(t, sp) : null;
+    const at = block.id === first?.id ? t : (block.also || []).find((x) => x.taskId === t.id);
+    const slot = !own && !block.allDay ? taskSlot(at, sp) : null;
     const alone = own || store.tasksInBlock(block.id).length < 2;
     const { a, b } = slot || sp;
     return { block, date: block.date, a, b, own, minutes: block.allDay ? 0 : slot || alone ? b - a : Math.min(t.estMinutes || 0, b - a) };
@@ -229,7 +258,7 @@ export function addSitting(t, date, a, minutes) {
 }
 /** Take one sitting off: its own block goes; from a shared block, only the task comes out. */
 export function removeSitting(t, x) {
-  if (x.own) deleteBlock(x.block.id); else unscheduleTask(t.id);
+  if (x.own) deleteBlock(x.block.id); else unscheduleTask(t.id, x.block.id);
 }
 /** Drop a task on empty time: it becomes a block of its own (spec 7, Move). */
 export function scheduleTask(taskId, date, startMin) {
@@ -298,28 +327,57 @@ export function saveJob(id, patch, { change = [], add = [], remove = [] }, ops, 
 export function blockData({ title = '', cat, date, a, b, jobId = null, phase = null, projectId = null, ...rest }) {
   return {
     title, cat: cat || catFor({ jobId, projectId }), date, start: isoAt(date, a), end: isoAt(date, b), allDay: false,
-    jobId, phase, projectId, address: rest.address ?? (jobId ? jobAddress(jobId) : ''), notes: '', fixed: false, startClock: false, done: false,
+    jobId, phase, projectId, address: rest.fixed && jobId ? jobAddress(jobId) : '', notes: '', fixed: false, startClock: false, done: false,
     carriedTo: null, seriesId: null, seriesStep: null, source: 'hub', readOnly: false, deleted: false, ...rest,
   };
 }
 export function jobAddress(jobId) {
   const j = store.job(jobId);
-  return j?.siteAddress || store.client(j?.clientId)?.address || '';
+  return (j?.siteAddress || store.client(j?.clientId)?.address || '').trim().replace(/\s*\n\s*/g, ', ');
 }
-export function createBlock(fields, label) {
-  const data = blockData(fields);
-  return store.create('blocks', data, label || `Block added: ${data.title || categoryLabel(data.cat)}`);
-}
-export function updateBlock(id, patch, label) {
-  const b = store.block(id);
-  store.update('blocks', id, patch, label || `Changed ${b?.title || 'block'}`);
+/** What a block for a job is called when it has no name of its own (the calendar shows its phase under it). */
+export const blockTitle = (jobId) => store.job(jobId)?.name || '';
+/**
+ * Save the block form as one undo step: the block and the tasks picked for it.
+ *   id: null for a new block. fields: block fields, with date, a and b (minutes).
+ *   picks: null when the tasks haven't changed, or every task picked: [{ id, title, slot }], where id is
+ *   null for one the job only lists so far. was: ids of the tasks that were picked before.
+ * A task that's already on the calendar somewhere else keeps that time, and this is another sitting.
+ */
+export function saveBlock(id, fields, picks, was = []) {
+  const old = id && store.block(id);
+  const blockId = id || newId();
+  const { date, a, b, ...rest } = fields;
+  // An all-day event keeps its days: those are changed in Google.
+  const when = old?.allDay ? {} : { date, start: isoAt(date, a), end: isoAt(date, b) };
+  const data = id ? { ...rest, ...when } : blockData({ ...rest, date, a, b });
+  const later = [];
+  if (picks) {
+    const gone = was.filter((x) => !picks.some((p) => p.id === x));
+    let also = (old?.also || []).filter((x) => !was.includes(x.taskId));
+    picks.forEach((p, i) => {
+      const t = p.id && store.task(p.id);
+      if (!t) { later.push({ type: 'create', coll: 'tasks', id: newId(), data: { ...listedTask(p.title, rest.jobId, rest.phase, Date.now() + i), blockId, slot: p.slot, due: date } }); return; }
+      if (t.blockId && t.blockId !== blockId && store.block(t.blockId)) also = [...also, { taskId: t.id, slot: p.slot }];
+      else later.push({ type: 'merge', coll: 'tasks', id: t.id, data: { blockId, slot: p.slot, due: date } });
+    });
+    for (const x of gone) { const t = store.task(x); if (t?.blockId === blockId) later.push(...leaveFirstOps(t)); }
+    if (also.length || old?.also?.length) data.also = also;
+    if (old?.taskId) data.taskId = null; // the picks say what it's for now
+  }
+  // Tasks that stay put move to the block's new day.
+  if (when.date && old && old.date !== date) for (const t of store.tasksInBlock(id)) if (!t.also && !(picks && was.includes(t.id))) later.push({ type: 'merge', coll: 'tasks', id: t.id, data: { due: date } });
+  const ops = [id ? { type: 'merge', coll: 'blocks', id, data } : { type: 'create', coll: 'blocks', id: blockId, data }, ...later];
+  const name = data.title || categoryLabel(data.cat);
+  store.batch(ops, id ? `Saved ${name}` : `Time block added: ${name}`);
+  return blockId;
 }
 const deleteBlockOp = (b) => (b.gId ? { type: 'merge', coll: 'blocks', id: b.id, data: { deleted: true } } : { type: 'delete', coll: 'blocks', id: b.id });
 /** Delete a block. One that reached Google is marked, and the sync deletes the event, then the block. */
 export function deleteBlock(id) {
   const b = store.block(id);
   if (!b) return;
-  const ops = store.tasksInBlock(id).map((t) => ({ type: 'merge', coll: 'tasks', id: t.id, data: { blockId: nextBlockId(t, id), slot: null } }));
+  const ops = store.tasksInBlock(id).filter((t) => !t.also).flatMap((t) => leaveFirstOps(t));
   ops.unshift(deleteBlockOp(b));
   store.batch(ops, `Deleted ${b.title || 'block'}`);
 }
@@ -333,7 +391,7 @@ export function moveBlock(id, date, a, b, { push = false } = {}) {
   if (!blk || blk.readOnly) return null;
   const old = blockSpan(blk);
   const ops = [{ type: 'merge', coll: 'blocks', id, data: { date, start: isoAt(date, a), end: isoAt(date, b) } }];
-  for (const t of store.tasksInBlock(id)) if (t.due !== date) ops.push({ type: 'merge', coll: 'tasks', id: t.id, data: { due: date } });
+  for (const t of store.tasksInBlock(id)) if (!t.also && t.due !== date) ops.push({ type: 'merge', coll: 'tasks', id: t.id, data: { due: date } });
   let r = null;
   if (push) {
     r = pushPreview(blk, date, a, b);
@@ -382,8 +440,9 @@ export function copyBlockToTomorrow(id) {
     { type: 'create', coll: 'blocks', id: newBlock, data: { ...fresh(blk), allDay: false, date, start: isoAt(date, a), end: isoAt(date, a + len), done: false, carriedTo: null, seriesId: null, seriesStep: null } },
     { type: 'merge', coll: 'blocks', id, data: { carriedTo: date } },
   ];
-  // Unfinished tasks in the block come along as copies; the originals stay, carried over.
-  const open = store.tasksInBlock(id).filter((t) => !t.done);
+  // Unfinished tasks in the block come along as copies; the originals stay, carried over. One that's
+  // only here for another sitting just gets one more (block.also is copied with the block).
+  const open = store.tasksInBlock(id).filter((t) => !t.done && !t.also);
   for (const t of open) {
     const copyId = newId();
     if (blk.taskId === t.id) ops[0].data.taskId = copyId; // the copied block is for the copied task
