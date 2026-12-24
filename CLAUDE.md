@@ -20,3 +20,4 @@
 - A time block holds up to two picked tasks in the sidebar (`planner.saveBlock`, `layoutTasks` in `lib/plan.js`). A task's first sitting is `task.blockId` + `slot`; further ones are `block.taskId` (a block of its own) or `block.also` (a place in a shared block). Read them with `store.tasksInBlock` / `planner.sittings`.
 - Short client names come from `clientShort` in `lib/format.js`, never the last word of the name ("Adona Corporation" is "Adona").
 - A typed length of time is always read with `parseHours` (`lib/format.js`): 1h45m, 3h, 30m or decimal hours. A plain number is hours, and anything else is an error, never a guess. No `inputmode: 'decimal'` on those fields: phones would hide the letters.
+- Google Calendar answers 403 both for "not yours to change" and "too many requests" (`isRateLimit` in `lib/plan.js`). Only events not made by the hub (`isHubEvent`) may ever be marked `readOnly`.

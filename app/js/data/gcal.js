@@ -13,7 +13,7 @@
 // Nothing here creates undo entries: Google's changes arrive as data, like another device's.
 import * as store from './store.js';
 import { localDate, addDays } from '../lib/time.js';
-import { eventIdFor, blockIdFromEventId, blockToEvent, eventToBlock, guessCategory } from '../lib/plan.js';
+import { eventIdFor, blockIdFromEventId, blockToEvent, eventToBlock, guessCategory, isHubEvent, isRateLimit } from '../lib/plan.js';
 
 const API = 'https://www.googleapis.com/calendar/v3';
 const SCOPES = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly';
@@ -122,7 +122,8 @@ export async function disconnect() {
 }
 
 // ---------- Calendar API ----------
-async function api(path, { method = 'GET', query, body } = {}, retried = false) {
+const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
+async function api(path, { method = 'GET', query, body } = {}, retried = false, tries = 0) {
   const t = await accessToken();
   const qs = query ? `?${new URLSearchParams(Object.entries(query).filter(([, v]) => v != null && v !== ''))}` : '';
   const res = await fetch(`${API}${path}${qs}`, {
@@ -130,12 +131,15 @@ async function api(path, { method = 'GET', query, body } = {}, retried = false) 
     headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401 && !retried) { await accessToken(true); return api(path, { method, query, body }, true); }
+  if (res.status === 401 && !retried) { await accessToken(true); return api(path, { method, query, body }, true, tries); }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    const err = new Error(data?.error?.message || `Google Calendar ${res.status}`);
+    const busy = isRateLimit(res.status, data);
+    if (busy && tries < 3) { await wait(1000 * 2 ** tries + Math.random() * 500); return api(path, { method, query, body }, retried, tries + 1); }
+    const err = new Error(busy ? 'Google Calendar is busy. The hub will try again in a few minutes.' : data?.error?.message || `Google Calendar ${res.status}`);
     err.status = res.status;
+    err.busy = busy;
     throw err;
   }
   return data;
@@ -184,7 +188,7 @@ async function pushOne(b, cal) {
       }
     }
   } catch (e) {
-    if (e.status === 403) { // an invitation from someone else: Google won't let us change it
+    if (e.status === 403 && !e.busy && !isHubEvent(b)) { // an invitation from someone else: Google won't let us change it
       await store.syncWrite([{ type: 'merge', coll: 'blocks', id: b.id, data: { readOnly: true, gSyncedAt: b.updatedAt || new Date().toISOString() } }]);
       return;
     }
@@ -245,8 +249,16 @@ async function syncOnce() {
   const cal = g.calendarId;
   setStatus({ kind: 'syncing', message: '' });
   // 1. Push what changed in the hub.
-  const dirty = store.allBlocks().filter((b) => isDirty(b) && (!b.gCal || b.gCal === cal) && (b.source !== 'google' || b.gId));
-  for (const b of dirty) await pushOne(b, cal);
+  // Up to v0.9.8 any refusal locked a block, also "too many requests". The hub's own are never read-only: unlock and send them.
+  const locked = store.allBlocks().filter((b) => b.readOnly && !b.deleted && b.source !== 'google' && isHubEvent(b) && (!b.gCal || b.gCal === cal));
+  const unlock = { readOnly: false, gSyncedAt: null };
+  if (locked.length) await store.syncWrite(locked.map((b) => ({ type: 'merge', coll: 'blocks', id: b.id, data: unlock })));
+  const dirty = [...store.allBlocks().filter((b) => !locked.some((x) => x.id === b.id) && isDirty(b) && (!b.gCal || b.gCal === cal) && (b.source !== 'google' || b.gId)), ...locked.map((b) => ({ ...b, ...unlock }))];
+  let refused = null;
+  for (const b of dirty) {
+    // One the hub made that Google refuses stays editable and waits, and doesn't hold up the others.
+    try { await pushOne(b, cal); } catch (e) { if (e.status !== 403 || e.busy) throw e; refused = { b, e }; }
+  }
   // 2. Pull Keith's calendar, then the ones he only shows.
   await pullCalendar(cal, { own: true, importAsBlocks: g.importAsBlocks !== false });
   for (const other of g.showCalendars || []) if (other && other !== cal) await pullCalendar(other, { own: false });
@@ -256,7 +268,7 @@ async function syncOnce() {
   const keep = new Set([cal, ...(g.showCalendars || [])]);
   const stale = store.allBlocks().filter((b) => b.gCal && !keep.has(b.gCal) && b.readOnly);
   if (stale.length) await store.syncWrite(stale.map((b) => ({ type: 'delete', coll: 'blocks', id: b.id })));
-  setStatus({ kind: 'idle', lastSync: new Date(), message: '', connected: true });
+  setStatus({ kind: refused ? 'error' : 'idle', lastSync: new Date(), message: refused ? `Google didn't accept "${refused.b.title}": ${refused.e.message}` : '', connected: true });
 }
 
 /**
@@ -278,7 +290,7 @@ async function silenceAll(cal) {
       const ev = await api(`/calendars/${enc(cal)}/events/${enc(id)}`, { method: 'PATCH', body: quiet });
       if (!series && ev?.etag) ops.push({ type: 'merge', coll: 'blocks', id: b.id, data: { gEtag: ev.etag } });
     } catch (e) {
-      if (![403, 404, 410].includes(e.status)) throw e;
+      if (e.busy || ![403, 404, 410].includes(e.status)) throw e;
     }
   }
   ops.push({ type: 'merge', coll: 'settings', id: 'main', data: { google: { ...cfg(), remindersOff: 2 } } });
@@ -298,7 +310,7 @@ export async function moveToMyCalendar(b) {
   try {
     await api(`/calendars/${enc(b.gCal)}/events/${enc(id)}/move`, { method: 'POST', query: { destination: cal } });
   } catch (e) {
-    if (e.status === 403 || e.status === 400) throw new Error('Google won\'t let the hub move this one (it isn\'t your event). You can copy it instead.');
+    if (!e.busy && (e.status === 403 || e.status === 400)) throw new Error('Google won\'t let the hub move this one (it isn\'t your event). You can copy it instead.');
     throw e;
   }
   // The moved instances drop out of the shown calendar on this sync and come in as editable blocks.
