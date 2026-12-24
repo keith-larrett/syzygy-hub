@@ -4,6 +4,7 @@
 //   hold Shift (touch: the "Push later" chip) while moving a phase to push the job's later phases,
 //   jobs that start after the one you move follow it, right-click or long-press for the menu,
 //   click for the dates sheet. Every change is undoable from the toast or Ctrl-Z.
+// The timeline has no ends: it always reaches past every job, and grows whenever you scroll near an edge.
 // Keyboard: Tab to a bar, arrows move one working day (Shift pushes later phases, Alt changes the end),
 // Enter opens the dates sheet, the menu key opens the menu.
 import { h, clear } from '../lib/h.js';
@@ -12,7 +13,7 @@ import * as store from '../data/store.js';
 import * as sched from '../data/scheduler.js';
 import * as planner from '../data/planner.js';
 import { localDate, addDays, weekStart } from '../lib/time.js';
-import { spreadPhases, jobSpan, scheduledDates, barPhases, phasesDated, barState, jobState, daysBetween, workdayDelta, onOrAfterWorkday, onOrBeforeWorkday, addWorkdays, workdaysBetween } from '../lib/schedule.js';
+import { spreadPhases, jobSpan, scheduledDates, barPhases, phasesDated, barState, jobState, daysBetween, workdayDelta, onOrAfterWorkday, onOrBeforeWorkday, addWorkdays, workdaysBetween, timelineRange } from '../lib/schedule.js';
 import { phaseActuals } from '../lib/profit.js';
 import { hours } from '../lib/format.js';
 import { openMenu } from '../ui/menu.js';
@@ -22,7 +23,9 @@ import { navigate, currentQuery } from '../lib/router.js';
 import { openGanttImport } from './gantt-import.js';
 import { isDone, statusRank } from '../lib/job-lists.js';
 
-const MODES = { day: { px: 40, days: 42 }, week: { px: 15, days: 126 }, month: { px: 4, days: 366 } };
+// px per day, days kept ready beyond the last job on each side, and days per press of the arrows.
+const MODES = { day: { px: 40, pad: 120, step: 14 }, week: { px: 15, pad: 365, step: 56 }, month: { px: 4, pad: 1095, step: 182 } };
+const pxFor = (mode) => (phone() && mode === 'day' ? 32 : MODES[mode].px);
 const FILTERS = [
   { id: 'progress', label: 'In progress' },
   { id: 'notstarted', label: 'Not started' },
@@ -30,45 +33,66 @@ const FILTERS = [
 ];
 const STATE_WORD = { progress: 'In progress', notstarted: 'Not started', complete: 'Complete' };
 const saved = (() => { try { return JSON.parse(localStorage.getItem('hub-sched') || '{}'); } catch { return {}; } })();
-const view = { mode: saved.mode || 'week', from: null, filters: new Set(saved.filters || ['progress', 'notstarted']), push: false };
+const view = { mode: saved.mode || 'week', at: null, reach: null, top: 0, filters: new Set(saved.filters || ['progress', 'notstarted']), push: false };
+// view.at = the day (counted from EPOCH, with fractions) at the left edge of the timeline, so the
+// place on screen survives redraws and the timeline growing. view.reach = how far it has grown.
+const EPOCH = '2000-01-01';
+const dayNum = (d) => daysBetween(EPOCH, d);
 const remember = () => localStorage.setItem('hub-sched', JSON.stringify({ mode: view.mode, filters: [...view.filters] }));
 const phone = () => window.matchMedia('(max-width: 819px)').matches;
 const fmtShort = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
 const lastName = (name) => String(name || '').trim();
 
 // Leaving the Schedule forgets which job a link asked for, so the same link works again later.
-window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/schedule')) view.shown = null; });
+window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/schedule')) { view.shown = null; view.top = 0; } });
 
 let root = null;
-const redraw = () => { if (root) { const sc = root.querySelector('.gantt')?.scrollTop; clear(root); renderSchedule(root); if (sc) root.querySelector('.gantt').scrollTop = sc; } };
+const redraw = () => {
+  if (!root) return;
+  const row = document.activeElement?.closest?.('.gantt .g-bar') && document.activeElement.closest('.g-job-row');
+  const idx = row ? [...row.querySelectorAll('.g-bar')].indexOf(document.activeElement) : -1;
+  clear(root); renderSchedule(root);
+  if (row) root.querySelectorAll(`.g-job-row[data-job="${CSS.escape(row.dataset.job)}"] .g-bar`)[idx]?.focus({ preventScroll: true });
+};
 
-function rangeStart(mode, around) {
-  if (mode === 'day') return addDays(weekStart(around), -7);
-  if (mode === 'week') return addDays(weekStart(around), -21);
-  const d = new Date(`${around}T12:00:00`);
-  return localDate(new Date(d.getFullYear(), d.getMonth() - 1, 1, 12));
+// ---------- Endless scrolling ----------
+// Growing the timeline waits until scrolling has settled and nothing holds the scroll bar or the
+// screen: a held scroll bar would snap straight back to the edge and run away.
+let held = false; let settle = null;
+const growSoon = () => { clearTimeout(settle); settle = setTimeout(grow, 150); };
+const release = () => { if (held) { held = false; growSoon(); } };
+window.addEventListener('pointerup', release);
+window.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons) release(); });
+window.addEventListener('touchend', release);
+window.addEventListener('touchcancel', release);
+window.addEventListener('hub:dragend', growSoon);
+
+function grow() {
+  const g = root?.isConnected && root.querySelector('.gantt');
+  if (!g || held || !view.reach || document.body.classList.contains('dragging') || document.querySelector('dialog[open], .ctx-menu')) return;
+  const room = g.clientWidth;
+  const left = g.scrollLeft < room;
+  const right = g.scrollWidth - g.scrollLeft - room < room;
+  if (!left && !right) return;
+  const { from, to, pad } = view.reach;
+  view.reach = { from: left ? addDays(from, -pad) : from, to: right ? addDays(to, pad) : to, pad };
+  redraw();
 }
 
 export function renderSchedule(r) {
   root = r;
   r.classList.add('wide', 'sched-content');
   const today = localDate();
-  const M = MODES[view.mode];
-  view.from ||= rangeStart(view.mode, today);
   // Came from a job page: show that job's bar.
   const wanted = currentQuery().job;
   const target = wanted && wanted !== view.shown ? store.job(wanted) : null;
   view.shown = wanted || null;
+  const px = pxFor(view.mode);
   if (target && scheduledDates(target)) {
-    view.from = rangeStart(view.mode, jobSpan(target).start);
+    view.at = dayNum(jobSpan(target).start) - 40 / px;
     view.filters.add(jobState(target));
   }
-  const from = view.from;
-  const to = addDays(from, M.days - 1);
-  const px = phone() && view.mode === 'day' ? 32 : M.px;
   const nameW = phone() ? 140 : 230;
-  const xOf = (d) => daysBetween(from, d) * px;
-  const s = store.settings();
 
   // ---- Rows ----
   const all = store.jobs();
@@ -82,9 +106,13 @@ export function renderSchedule(r) {
     if (!sp) { if (st !== 'complete') unplaced.push(j); continue; }
     counts[st]++;
     if (!view.filters.has(st)) continue;
-    if (st === 'complete' && (sp.end < from || sp.start > to)) continue;
     placed.push({ j, sp, st });
   }
+  const pad = Math.max(MODES[view.mode].pad, Math.ceil((2 * innerWidth) / px));
+  const { from, to } = timelineRange(placed.map((x) => x.sp), { today, at: view.at == null ? today : addDays(EPOCH, Math.floor(view.at)), pad, reach: view.reach });
+  view.reach = { from, to, pad };
+  const nDays = daysBetween(from, to) + 1;
+  const xOf = (d) => daysBetween(from, d) * px;
   const groups = new Map();
   for (const x of placed.sort((a, b) => a.sp.start.localeCompare(b.sp.start) || (a.j.plan?.order ?? 0) - (b.j.plan?.order ?? 0))) {
     const c = store.client(x.j.clientId);
@@ -101,13 +129,17 @@ export function renderSchedule(r) {
       h('h1', 'Project Schedule')),
     h('div.seg', { role: 'tablist', 'aria-label': 'Zoom' }, Object.keys(MODES).map((m) => h('button', {
       type: 'button', role: 'tab', 'aria-selected': String(view.mode === m),
-      onclick: () => { const mid = addDays(from, Math.floor(MODES[view.mode].days / 3)); view.mode = m; view.from = rangeStart(m, mid); remember(); redraw(); },
+      onclick: () => { // keep the day a third of the way across where it is
+        const third = ((r.querySelector('.gantt')?.clientWidth || innerWidth) - nameW) / 3;
+        if (view.at != null) view.at += third / px - third / pxFor(m);
+        view.mode = m; view.reach = null; remember(); redraw();
+      },
     }, m[0].toUpperCase() + m.slice(1)))),
     anyFromGantt ? null : h('button.btn', { type: 'button', onclick: () => openGanttImport() }, icon('download', { size: 18 }), 'Import old Gantt'),
     h('a.btn.primary', { href: '#/jobs/new' }, icon('plus', { size: 18 }), 'Add Project'));
 
-  const shift = (n) => { view.from = addDays(from, n); redraw(); };
-  const step = view.mode === 'day' ? 14 : view.mode === 'week' ? 56 : 182;
+  const shift = (n) => { view.at = (view.at ?? dayNum(today)) + n; redraw(); };
+  const { step } = MODES[view.mode];
   const tools = h('div.sched-tools',
     h('div.filters', { role: 'group', 'aria-label': 'Show' }, FILTERS.map((f) => h('button.filter', {
       type: 'button', 'aria-pressed': String(view.filters.has(f.id)),
@@ -118,21 +150,21 @@ export function renderSchedule(r) {
     h('span.legend.hide-phone', h('i.leg-new'), 'New, not yet placed'),
     h('div.cal-nav',
       h('button.icon-btn', { type: 'button', 'aria-label': 'Earlier', onclick: () => shift(-step) }, icon('chevronLeft')),
-      h('button.btn', { type: 'button', onclick: () => { view.from = rangeStart(view.mode, today); redraw(); } }, 'Today'),
+      h('button.btn', { type: 'button', onclick: () => { view.at = null; view.reach = null; redraw(); } }, 'Today'),
       h('button.icon-btn', { type: 'button', 'aria-label': 'Later', onclick: () => shift(step) }, icon('chevronRight'))));
 
   // ---- Timeline header ----
-  const width = M.days * px;
+  const width = nDays * px;
   const ticks = [];
   if (view.mode === 'day') {
-    for (let i = 0; i < M.days; i++) {
+    for (let i = 0; i < nDays; i++) {
       const d = addDays(from, i);
       const wk = [0, 6].includes(new Date(`${d}T12:00:00`).getDay());
       ticks.push(h(`span.g-tick${d === today ? '.now' : ''}${wk ? '.wkend' : ''}`, { style: { left: `${i * px}px`, width: `${px}px` } },
         new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'narrow' }), h('b', String(Number(d.slice(8))))));
     }
   } else if (view.mode === 'week') {
-    for (let i = 0; i < M.days; i += 7) {
+    for (let i = 0; i < nDays; i += 7) {
       const d = addDays(from, i);
       ticks.push(h(`span.g-tick${today >= d && today < addDays(d, 7) ? '.now' : ''}`, { style: { left: `${i * px}px`, width: `${7 * px}px` } }, fmtShort(d)));
     }
@@ -141,17 +173,28 @@ export function renderSchedule(r) {
       const x = new Date(`${d}T12:00:00`);
       const next = localDate(new Date(x.getFullYear(), x.getMonth() + 1, 1, 12));
       ticks.push(h(`span.g-tick${today >= d && today < next ? '.now' : ''}`, { style: { left: `${xOf(d)}px`, width: `${daysBetween(d, next) * px}px` } },
-        x.toLocaleDateString('en-US', { month: 'short' }), x.getMonth() === 0 ? ` ${x.getFullYear()}` : ''));
+        x.toLocaleDateString('en-US', { month: 'short' })));
       d = next;
     }
   }
+  // Above the ticks: the month (the year when zoomed out), staying in sight while you scroll through it.
+  for (let d = from; d <= to;) {
+    const x = new Date(`${d}T12:00:00`);
+    const byYear = view.mode === 'month';
+    const next = localDate(byYear ? new Date(x.getFullYear() + 1, 0, 1, 12) : new Date(x.getFullYear(), x.getMonth() + 1, 1, 12));
+    ticks.push(h('span.g-band', { style: { left: `${xOf(d)}px`, width: `${Math.min(width - xOf(d), daysBetween(d, next) * px)}px` } },
+      h('span', byYear ? String(x.getFullYear()) : x.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }))));
+    d = next;
+  }
   const gridEvery = view.mode === 'day' ? px : view.mode === 'week' ? 7 * px : 0;
   const laneStyle = { width: `${width}px`, ...(gridEvery ? { backgroundSize: `${gridEvery}px 100%` } : {}) };
-  const todayX = today >= from && today <= to ? xOf(today) + px / 2 : null;
+  const todayX = xOf(today) + px / 2;
   const lane = (cls = '', kids = []) => h(`div.g-lane${cls}`, { style: laneStyle },
+    h('i.g-today', { style: { left: `${todayX}px` }, 'aria-hidden': 'true' }), kids);
+  // Month lines and weekend shading, drawn once behind every row.
+  const under = h('div.g-under', { 'aria-hidden': 'true' },
     view.mode === 'month' ? monthLines(from, to, xOf) : null,
-    view.mode === 'day' ? weekendShade(from, M.days, px) : null,
-    todayX != null ? h('i.g-today', { style: { left: `${todayX}px` }, 'aria-hidden': 'true' }) : null, kids);
+    view.mode === 'day' ? weekendShade(from, nDays, px) : null);
 
   const rows = [h('div.g-row.g-headrow', h('div.g-name.eyebrow', 'Client · Job'), h('div.g-lane.g-ticks', { style: { width: `${width}px` } }, ticks))];
   for (const g of groups.values()) {
@@ -161,11 +204,11 @@ export function renderSchedule(r) {
   if (unplaced.length) {
     rows.push(h('div.g-row.g-client', h('div.g-name.eyebrow', 'Not yet placed'), lane('.thin')));
     for (const j of unplaced.sort((a, b) => statusRank(a.status) - statusRank(b.status) || (b.startDate || '').localeCompare(a.startDate || ''))) {
-      rows.push(unplacedRow(j, { from, px, lane }));
+      rows.push(unplacedRow(j, { from, nDays, px, lane }));
     }
   }
   const empty = !groups.size && !unplaced.length;
-  const grid = h('div.gantt.card', h('div.g-inner', { style: { width: `${nameW + width}px` } }, rows));
+  const grid = h('div.gantt.card', h('div.g-inner', { style: { width: `${nameW + width}px` } }, under, rows));
 
   grid.style.setProperty('--name-w', `${nameW}px`);
   r.append(head, tools, empty
@@ -173,18 +216,22 @@ export function renderSchedule(r) {
       h('p', anyFromGantt ? 'Try the filters above, or move along the timeline.' : 'Bring your projects across from the old Gantt app, or add a job, give it a Scheduled status, and place it.'),
       anyFromGantt ? null : h('button.btn.primary', { type: 'button', onclick: () => openGanttImport() }, icon('download', { size: 18 }), 'Import old Gantt'))
     : grid);
-  // Start with today in view.
+  if (empty) return;
+  // Put back the same place on the timeline, or today about a quarter of the way across.
+  if (view.at == null) view.at = dayNum(today) - Math.min(320, (grid.clientWidth - nameW) / 4) / px;
+  grid.scrollLeft = (view.at - dayNum(from)) * px;
+  grid.scrollTop = view.top;
+  grid.addEventListener('scroll', () => { view.at = dayNum(from) + grid.scrollLeft / px; view.top = grid.scrollTop; growSoon(); }, { passive: true });
+  grid.addEventListener('pointerdown', (e) => { if (e.target === grid) held = true; }); // the scroll bar itself
+  grid.addEventListener('touchstart', () => { held = true; }, { passive: true });
+  growSoon();
   if (target) {
     requestAnimationFrame(() => {
       const row = r.querySelector(`[data-job="${CSS.escape(target.id)}"]`);
       row?.classList.add('g-found');
       row?.scrollIntoView({ block: 'center', inline: 'nearest' });
-      const g = r.querySelector('.gantt');
-      const sp = jobSpan(target);
-      if (g) { g.dataset.scrolled = '1'; g.scrollLeft = Math.max(0, (sp ? xOf(sp.start) : todayX ?? 0) - 40); }
     });
-  } else if (todayX != null) requestAnimationFrame(() => { const g = r.querySelector('.gantt'); if (g && !g.dataset.scrolled) { g.scrollLeft = Math.max(0, todayX - 3 * (view.mode === 'month' ? 30 : 7) * px); g.dataset.scrolled = '1'; } });
-  void s;
+  }
 }
 
 function monthLines(from, to, xOf) {
@@ -224,9 +271,6 @@ function jobRow({ j, sp, st }, ctx) {
     if (it.end < from || it.start > to) continue;
     bars.push(bar(j, it, { ...ctx, state: barState(j, it.phase, today) }));
   }
-  // Off the visible range: a hint that jumps there.
-  if (sp.end < from) bars.push(h('button.g-off.left', { type: 'button', onclick: () => { view.from = rangeStart(view.mode, sp.start); redraw(); } }, icon('chevronLeft', { size: 14 }), fmtShort(sp.end)));
-  if (sp.start > to) bars.push(h('button.g-off.right', { type: 'button', onclick: () => { view.from = rangeStart(view.mode, sp.start); redraw(); } }, fmtShort(sp.start), icon('chevronRight', { size: 14 })));
   // Calendar blocks for this job: small dots under the bars (click to open that day).
   const days = new Map();
   for (const b of store.blocks()) if (b.jobId === j.id && b.date >= from && b.date <= to) days.set(b.date, (days.get(b.date) || 0) + 1);
@@ -293,6 +337,7 @@ function wireBar(el, j, it, { px }) {
     const x0 = down.clientX; const y0 = down.clientY;
     const left0 = parseFloat(el.style.left); const w0 = parseFloat(el.style.width);
     let active = false; let dDays = 0; let timer = null; let ghost = null; let tip = null;
+    const sc = el.closest('.gantt'); const scroll0 = sc.scrollLeft; let last = down; let edge = null;
     const begin = () => {
       active = true;
       try { el.setPointerCapture(down.pointerId); } catch { /* ignore */ }
@@ -302,6 +347,8 @@ function wireBar(el, j, it, { px }) {
       el.classList.add('g-lifted');
       document.body.classList.add('dragging');
       tip = h('div.g-tip'); document.body.append(tip);
+      // Held near an edge, the timeline keeps scrolling under the bar.
+      edge = setInterval(() => { if (edgeScroll(sc, last.clientX, x0)) track(last); }, 16);
     };
     const move = (e) => {
       const dx = e.clientX - x0;
@@ -311,7 +358,11 @@ function wireBar(el, j, it, { px }) {
         begin();
       }
       e.preventDefault();
-      dDays = Math.round(dx / px);
+      last = e;
+      track(e);
+    };
+    const track = (e) => {
+      dDays = Math.round((e.clientX - x0 + sc.scrollLeft - scroll0) / px);
       if (kind === 'move') el.style.left = `${left0 + dDays * px}px`;
       else if (kind === 'left') { const d = Math.min(dDays, Math.round(w0 / px) - 1); dDays = d; el.style.left = `${left0 + d * px}px`; el.style.width = `${w0 - d * px}px`; }
       else { const d = Math.max(dDays, -(Math.round(w0 / px) - 1)); dDays = d; el.style.width = `${w0 + d * px}px`; }
@@ -321,7 +372,6 @@ function wireBar(el, j, it, { px }) {
       const push = phaseN != null && (e.shiftKey || view.push);
       tip.textContent = `Starts ${sched.dayLabel(s)} · ends ${sched.dayLabel(en)} · ${workdaysBetween(s, en, wdays)} working days${push ? ' · later phases pushed' : ''}${followers && (phaseN == null || push || kind !== 'left') ? ` · ${followers} after it follow` : ''}`;
       tip.style.left = `${Math.min(innerWidth - 340, e.clientX + 12)}px`; tip.style.top = `${e.clientY + 18}px`;
-      edgeScroll(el.closest('.gantt'), e.clientX);
     };
     const up = (e) => {
       const was = active; const push = phaseN != null && (e.shiftKey || view.push);
@@ -335,7 +385,7 @@ function wireBar(el, j, it, { px }) {
     const key = (e) => { if (e.key === 'Escape') { el.style.left = `${left0}px`; el.style.width = `${w0}px`; cleanup(); } };
     const noScroll = (e) => { if (active) e.preventDefault(); };
     function cleanup() {
-      clearTimeout(timer);
+      clearTimeout(timer); clearInterval(edge);
       ghost?.remove(); tip?.remove();
       el.classList.remove('g-lifted');
       document.body.classList.remove('dragging');
@@ -385,11 +435,16 @@ function refocus(jobId, n) {
     (bars[idx] || bars[0])?.focus();
   }, 60);
 }
-function edgeScroll(sc, x) {
-  if (!sc) return;
+/** Scroll while a bar is held near an edge (faster the closer it is), once it has moved that way. */
+function edgeScroll(sc, x, x0) {
+  const zone = 48;
   const r = sc.getBoundingClientRect();
-  if (x > r.right - 40) sc.scrollLeft += 12;
-  else if (x < r.left + 40 + parseFloat(getComputedStyle(sc).getPropertyValue('--name-w') || '0')) sc.scrollLeft -= 12;
+  const left = r.left + parseFloat(getComputedStyle(sc).getPropertyValue('--name-w') || '0');
+  const speed = (past) => Math.ceil((Math.min(zone, past) / zone) * (view.mode === 'day' ? 12 : view.mode === 'week' ? 8 : 4));
+  const was = sc.scrollLeft;
+  if (x > r.right - zone && x > x0) sc.scrollLeft += speed(x - r.right + zone);
+  else if (x < left + zone && x < x0) sc.scrollLeft -= speed(left + zone - x);
+  return sc.scrollLeft !== was;
 }
 
 function barMenu(j, it, x, y) {
@@ -409,13 +464,12 @@ function barMenu(j, it, x, y) {
 }
 
 // ---------- Unplaced jobs ----------
-function unplacedRow(j, { from, px, lane }) {
+function unplacedRow(j, { from, nDays, px, lane }) {
   const name = h('div.g-name', h('a.g-job', { href: `#/jobs/${j.id}` }, j.name), h('span.g-after', `${store.client(j.clientId)?.name || ''}`));
-  const days = Math.max(1, Math.round(MODES[view.mode].days));
   const pick = (e) => {
     if (e.target.closest('button')) return;
     const r = e.currentTarget.getBoundingClientRect();
-    const i = Math.max(0, Math.min(days - 1, Math.floor((e.clientX - r.left) / px)));
+    const i = Math.max(0, Math.min(nDays - 1, Math.floor((e.clientX - r.left) / px)));
     sched.place(j.id, addDays(from, i));
   };
   const ln = lane('.g-place', [h('span.g-place-hint', h('button.btn.small', { type: 'button', onclick: () => sched.place(j.id) }, 'Place after the last job'), h('span.muted', ' or click a day'))]);

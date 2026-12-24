@@ -1,7 +1,7 @@
 // Status and Job Type lists, and how older jobs read: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliseJob, statusLabel, workTypeLabel, sizeFromQuote, JOB_STATUSES, OPEN_STATUSES, DONE_STATUSES, filterJobRows, sortJobRows, nextSort } from '../app/js/lib/job-lists.js';
+import { normaliseJob, statusLabel, workTypeLabel, sizeFromQuote, JOB_STATUSES, OPEN_STATUSES, DONE_STATUSES, filterJobRows, sortJobRows, nextSort, fillFinished } from '../app/js/lib/job-lists.js';
 
 test('every old status lands on one of the new ones, and the old one is remembered', () => {
   const map = (status) => { const j = normaliseJob({ status, jobType: null }); return [statusLabel(j.status), j.wasStatus]; };
@@ -83,4 +83,19 @@ test('the start date follows the bar on the Schedule until the job is finished',
   assert.equal(normaliseJob({ ...j, status: 'closed' }).startDate, '2026-11-19');
   assert.equal(normaliseJob({ ...j, status: 'closed', startDate: null }).startDate, '2027-01-04');
   assert.equal(normaliseJob({ ...j, plan: null }).startDate, '2026-11-19');
+});
+
+test('marking a job Complete fills in the day it finished, and never over a date already there', () => {
+  const d = { status: 'closed', endDate: null };
+  fillFinished(d, '2026-12-24');
+  assert.equal(d.endDate, '2026-12-24');
+  d.status = 'in-progress'; fillFinished(d, '2026-12-24'); // changed your mind before saving
+  assert.equal(d.endDate, null);
+  const typed = { status: 'closed', endDate: '2026-12-19' };
+  fillFinished(typed, '2026-12-24');
+  typed.status = 'in-progress'; fillFinished(typed, '2026-12-24');
+  assert.equal(typed.endDate, '2026-12-19');
+  const lost = { status: 'unproductive', endDate: null };
+  fillFinished(lost, '2026-12-24');
+  assert.equal(lost.endDate, null);
 });
