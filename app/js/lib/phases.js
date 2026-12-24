@@ -10,18 +10,18 @@
 // or null when no real task exists yet.
 
 /**
- * Close-out (invoice, photos, profit review) is never billed, like Preliminaries: it isn't shop work.
- * There's no switch for it, so the name decides, on new jobs, older ones and templates alike.
+ * Preliminaries and Close-out (setup, ordering, invoice, profit review), the first and last phase of
+ * a job, are never billed: they aren't shop work. There's no switch for it, so the name decides, on new jobs, older ones and templates alike.
  */
-export const isCloseOut = (name) => /^\s*close[\s-]*out\s*$/i.test(name || '');
-export function markCloseOut(phases) {
-  return phases?.some((p) => p.billable !== false && isCloseOut(p.name))
-    ? phases.map((p) => (isCloseOut(p.name) ? { ...p, billable: false } : p)) : phases;
+export const isUnbilledPhase = (name) => /^\s*(prelims?|preliminar(y|ies)|close[\s-]*out)\s*$/i.test(name || '');
+export function markUnbilled(phases) {
+  return phases?.some((p) => p.billable !== false && isUnbilledPhase(p.name))
+    ? phases.map((p) => (isUnbilledPhase(p.name) ? { ...p, billable: false } : p)) : phases;
 }
-/** Rename a phase being edited. Its "not billed" mark follows the name into and out of Close-out. */
+/** Rename a phase being edited. Its "not billed" mark follows the name. */
 export function renamePhase(p, name) {
-  if (isCloseOut(name)) p.billable = false;
-  else if (isCloseOut(p.name) && p.n !== 0) p.billable = true;
+  if (isUnbilledPhase(name)) p.billable = false;
+  else if (isUnbilledPhase(p.name) && p.n !== 0) p.billable = true;
   p.name = name;
 }
 

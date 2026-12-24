@@ -12,13 +12,13 @@
 import { JOB_STATUSES, DEFAULT_WORK_TYPES, statusLabel, workTypeLabel } from './job-lists.js';
 import { jobProfit, phaseActuals, shopRateReport, estimatedMinutes, STATUS_WORD } from './profit.js';
 import { entryMinutes, weekStart, isBilled, overheadOf } from './time.js';
-import { markCloseOut } from './phases.js';
+import { markUnbilled } from './phases.js';
 import { isLow, isStale } from './inventory.js';
 
 export const SYSTEM_PROMPT = `You are Claude, working inside the Syzygy Hub, the private web app that Keith uses to run Syzygy Woodworks, his one-person custom cabinetry and built-ins shop. You are talking with Keith himself.
 
 What the hub holds:
-- Clients and jobs. Each job has a quote, a materials estimate, one time estimate for the whole job, and phases with tasks (from a 13-phase starter template: 0 Lead and design, 1 Preliminaries, 2 Cabinet boxes ... 12 Close-out). Phases marked billable: false (phase 0, Close-out) are overhead: time on them never counts as job labor or in the rate. Phases can also have estimated hours of their own. Those are optional and only for comparing with the hours clocked on that phase; money always uses the job's one time estimate.
+- Clients and jobs. Each job has a quote, a materials estimate, one time estimate for the whole job, and phases with tasks (from a 13-phase starter template: 0 Lead and design, 1 Preliminaries, 2 Cabinet boxes ... 12 Close-out). Phases marked billable: false (phase 0, Preliminaries, Close-out) are overhead: time on them never counts as job labor or in the rate. Phases can also have estimated hours of their own. Those are optional and only for comparing with the hours clocked on that phase; money always uses the job's one time estimate.
 - Each job has a job type: ★ Career Capital (improves skills or leads to better projects), ≈ Shallow Work (keeps the lights on: leads, designs, shop upkeep), or Deep Work, the paying jobs, in three sizes written $, $$ and $$$. Older jobs without a type were sized from their quote. oldKind is what the work was (Built-ins, Vanity, ...) on jobs from before December 2026; use it to find similar past jobs, but Keith no longer keeps it.
 - Time entries from the hub's clock and Keith's TSheets history (Jan to Nov 2026). Only hours on a job bill to it. Overhead time (admin, design, estimates, shop upkeep) is about 30 to 40 percent of his hours and is meant to be covered by the shop rate.
 - Inventory (wood, finishes, hardware) costed at a weighted average of landed cost (invoice price plus a share of tax and freight). Stock pulled to a job charges it at the average at that time.
@@ -78,7 +78,7 @@ const phaseSchema = { type: 'object', properties: {
   name: str,
   on: { type: 'boolean', description: 'false to switch an optional phase off for this job' },
   estHours: num,
-  billable: { type: 'boolean', description: 'false for phase 0 and Close-out: time on them counts as overhead, not job labor' },
+  billable: { type: 'boolean', description: 'false for phase 0, Preliminaries and Close-out: time on them counts as overhead, not job labor' },
   optional: { type: 'boolean' },
   steps: { type: 'array', items: str },
 }, required: ['name'] };
@@ -330,7 +330,7 @@ export function runReadTool(name, input, db, now = Date.now()) {
 
 function phasesFrom(list, base) {
   if (!Array.isArray(list) || !list.length) throw new Error('phases must list at least one phase');
-  return markCloseOut(list.map((p, k) => {
+  return markUnbilled(list.map((p, k) => {
     const tpl = base.find((b) => (p.n != null && b.n === p.n) || lc(b.name) === lc(p.name)) || {};
     const name = String(p.name || tpl.name || '').trim();
     if (!name) throw new Error(`phase ${k + 1} needs a name`);

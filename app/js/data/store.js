@@ -5,7 +5,7 @@ import { newId } from '../lib/ids.js';
 import { jobActuals, jobProfit } from '../lib/profit.js';
 import { isRunning, isBilled } from '../lib/time.js';
 import { normaliseJob } from '../lib/job-lists.js';
-import { markCloseOut } from '../lib/phases.js';
+import { markUnbilled } from '../lib/phases.js';
 
 const COLLECTIONS = ['clients', 'jobs', 'settings', 'items', 'stockMoves', 'purchaseOrders', 'jobCosts', 'timeEntries', 'tasks', 'blocks', 'equipment'];
 
@@ -50,11 +50,11 @@ export function projectId() { return state.backend?.projectId || null; }
 export function files() { return state.backend?.files || null; }
 export function user() { return state.user; }
 
-/** Settings with Close-out marked "not billed" in every template saved before it was. */
-function withCloseOut(doc) {
+/** Settings with Preliminaries and Close-out marked "not billed" in every template saved before it was. */
+function withUnbilled(doc) {
   const out = { ...doc };
-  if (doc.phaseTemplate) out.phaseTemplate = markCloseOut(doc.phaseTemplate);
-  for (const k of ['templates', 'typeTemplates']) if (doc[k]) out[k] = doc[k].map((t) => ({ ...t, phases: markCloseOut(t.phases) }));
+  if (doc.phaseTemplate) out.phaseTemplate = markUnbilled(doc.phaseTemplate);
+  for (const k of ['templates', 'typeTemplates']) if (doc[k]) out[k] = doc[k].map((t) => ({ ...t, phases: markUnbilled(t.phases) }));
   return out;
 }
 
@@ -64,7 +64,7 @@ export function startSync(u) {
   state.user = u;
   unsubs.forEach((f) => f());
   unsubs = COLLECTIONS.map((coll) => state.backend.subscribe(coll, (docs, meta) => {
-    if (coll === 'settings') state.settingsDoc = withCloseOut(docs.find((d) => d.id === 'main') || {});
+    if (coll === 'settings') state.settingsDoc = withUnbilled(docs.find((d) => d.id === 'main') || {});
     else if (coll === 'jobs') { rawJobs = new Map(docs.map((d) => [d.id, d])); state.jobs = new Map(docs.map((d) => [d.id, normaliseJob(d)])); }
     else state[coll] = new Map(docs.map((d) => [d.id, d]));
     if (coll === 'stockMoves' || coll === 'jobCosts' || coll === 'timeEntries') byJob.delete(coll);

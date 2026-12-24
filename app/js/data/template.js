@@ -1,7 +1,7 @@
 // The 13-phase job starter template (design/HANDOFF-ADDENDUM.md, section A.3),
 // built from Keith's Todoist history. Phases are data: they live in settings and
 // are copied onto each job, so editing the template never changes existing jobs.
-// Phase 0 and Close-out aren't billed, so their hours never count toward the estimate.
+// Phase 0, Preliminaries and Close-out aren't billed, so their hours never count toward the estimate.
 import { DEFAULT_WORK_TYPES } from '../lib/job-lists.js';
 import { DEFAULT_OVERHEAD } from '../lib/time.js';
 import { DEFAULT_CATEGORIES, DEFAULT_PROJECTS, DEFAULT_FINISHING } from '../lib/plan.js';
@@ -9,7 +9,7 @@ import { DEFAULT_CATEGORIES, DEFAULT_PROJECTS, DEFAULT_FINISHING } from '../lib/
 export const STARTER_PHASES = [
   { n: 0, name: 'Lead and design', optional: false, billable: false,
     steps: ['Site meeting', 'Measure', 'SketchUp or eCabinets design', 'Revisions', 'Estimate', 'Contract and final renderings', 'Deposit'] },
-  { n: 1, name: 'Preliminaries', optional: false,
+  { n: 1, name: 'Preliminaries', optional: false, billable: false,
     steps: ['Set up job', 'Add to schedule', 'Finalize SketchUp and Aspire cut files', 'Check glue, stain, veneer and finish stock', 'Order sheet goods', 'Order hardware', 'Log orders', 'Plan the rest of the work'] },
   { n: 2, name: 'Cabinet boxes', optional: false,
     steps: ['Cut parts on CNC', 'Sand edges', 'Edgeband decks, tops and soffits', 'Biscuit, Tenso or pocket-hole joinery', 'Assemble'] },

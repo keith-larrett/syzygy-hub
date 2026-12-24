@@ -1,7 +1,7 @@
-// Close-out isn't billed, and time on phases that aren't billed never counts as job labor: `npm test`.
+// Preliminaries and Close-out aren't billed, and time on phases that aren't billed never counts as job labor: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isCloseOut, markCloseOut, renamePhase } from '../app/js/lib/phases.js';
+import { isUnbilledPhase, markUnbilled, renamePhase } from '../app/js/lib/phases.js';
 import { normaliseJob } from '../app/js/lib/job-lists.js';
 import { STARTER_PHASES, phasesFromTemplate } from '../app/js/data/template.js';
 import { jobActuals, jobProfit, marginByWeek, shopRateReport, phaseActuals } from '../app/js/lib/profit.js';
@@ -15,17 +15,18 @@ const settings = { shopRateCents: 7500, amberBand: 0.1 };
 const te = (phase, minutes) => ({ jobId: 'o100', phase, minutes, date: '2026-11-20' });
 const entries = [te(1, 300), te(0, 30), te(2, 45), { jobId: null, overhead: 'admin', minutes: 60, date: '2026-11-20' }];
 
-test('Close-out is known by name, however it is spelled', () => {
-  for (const n of ['Close Out', 'Closeout', 'close-out', ' Close out ']) assert.equal(isCloseOut(n), true, n);
-  for (const n of ['Close', 'Close out panels', 'Finishing', '', null]) assert.equal(isCloseOut(n), false, String(n));
+test('Preliminaries and Close-out are known by name, however they are spelled', () => {
+  for (const n of ['Preliminaries', 'preliminary', 'Prelims', 'Close Out', 'Closeout', 'close-out', ' Close out ']) assert.equal(isUnbilledPhase(n), true, n);
+  for (const n of ['Close', 'Close out panels', 'Preliminary sanding', 'Finishing', '', null]) assert.equal(isUnbilledPhase(n), false, String(n));
   assert.equal(job.phases[2].billable, false);
   assert.equal(stored.phases[2].billable, undefined); // reading never changes the stored job
   assert.equal(phasesFromTemplate(STARTER_PHASES).at(-1).billable, false);
+  assert.deepEqual(STARTER_PHASES.filter((p) => p.billable === false).map((p) => p.name), ['Lead and design', 'Preliminaries', 'Close-out']);
   const same = [{ n: 1, name: 'Boxes' }];
-  assert.equal(markCloseOut(same), same);
+  assert.equal(markUnbilled(same), same);
 });
 
-test('the mark follows a rename in and out of Close-out, but Preliminaries keeps its own', () => {
+test('the mark follows a rename in and out, but phase 0 keeps its own', () => {
   const p = { n: 4, name: '', billable: true };
   renamePhase(p, 'Closeout'); assert.equal(p.billable, false);
   renamePhase(p, 'Closeout panels'); assert.equal(p.billable, true);
@@ -48,4 +49,12 @@ test('it counts as overhead in the week and the shop rate report', () => {
   assert.deepEqual([s.jobMinutes, s.overheadMinutes, s.byOverhead.get('shallow-work')], [300, 135, 75]);
   const r = shopRateReport({ jobs: [{ job, actuals: jobActuals(job, { timeEntries: entries }) }], entries, settings, billed });
   assert.deepEqual([r.billed.jobMinutes, r.billed.allMinutes], [300, 435]);
+});
+
+test('an old job with its whole estimate on Preliminaries keeps it as the job estimate', () => {
+  const old = { quoteCents: 276500, phases: [{ n: 1, name: 'Preliminaries', estMinutes: 1920 }, { n: 2, name: 'Boxes', estMinutes: 0 }] };
+  assert.equal(jobProfit(normaliseJob(old), {}, settings).estMinutes, 1920);
+  const mixed = { ...old, phases: [old.phases[0], { n: 2, name: 'Boxes', estMinutes: 600 }] };
+  assert.equal(jobProfit(normaliseJob(mixed), {}, settings).estMinutes, 600);
+  assert.equal(normaliseJob({ phases: [{ n: 1, name: 'Boxes' }] }).estMinutes, undefined);
 });
