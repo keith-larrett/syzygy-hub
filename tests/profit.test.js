@@ -146,14 +146,14 @@ test('remaining margin by week', () => {
 });
 
 test('shop rate report: pooled rate, by type, overrun, billed share and overhead', () => {
-  const mk = (id, type, quote, mat, minutes, end, phases = []) => ({ job: { id, type, status: 'closed', quoteCents: quote, endDate: end }, actuals: { minutes, materialsCents: mat }, phases });
+  const mk = (id, type, quote, mat, minutes, end, phases = []) => ({ job: { id, jobType: type, status: 'closed', quoteCents: quote, endDate: end }, actuals: { minutes, materialsCents: mat }, phases });
   const r = shopRateReport({
     jobs: [
-      mk('a', 'Built-ins', 1000000, 200000, 600 * 10, '2026-05-01', [{ n: 4, name: 'Doors', billable: true, estMinutes: 480, minutes: 660 }]), // $80/h
-      mk('b', 'Fireplace surround', 600000, 100000, 60 * 70, '2026-08-01', [{ n: 4, name: 'Doors', billable: true, estMinutes: 480, minutes: 1560 }]), // $71.43/h
-      mk('c', 'Built-ins', 300000, 0, 0, '2026-09-01'), // no hours: skipped
+      mk('a', 'deep-m', 1000000, 200000, 600 * 10, '2026-05-01', [{ n: 4, name: 'Doors', billable: true, estMinutes: 480, minutes: 660 }]), // $80/h
+      mk('b', 'career', 600000, 100000, 60 * 70, '2026-08-01', [{ n: 4, name: 'Doors', billable: true, estMinutes: 480, minutes: 1560 }]), // $71.43/h
+      mk('c', 'deep-m', 300000, 0, 0, '2026-09-01'), // no hours: skipped
       { job: { id: 'd', type: 'Built-ins', status: 'closed', quoteCents: null, endDate: '2026-09-01' }, actuals: { minutes: 600, materialsCents: 0 } },
-      mk('e', 'Built-ins', 500000, 0, 600, '2025-01-01'), // outside range
+      mk('e', 'deep-m', 500000, 0, 600, '2025-01-01'), // outside range
       { job: { id: 'f', type: 'Built-ins', status: 'in-progress', quoteCents: 500000 }, actuals: { minutes: 600, materialsCents: 0 } },
     ],
     entries: [
@@ -168,7 +168,7 @@ test('shop rate report: pooled rate, by type, overrun, billed share and overhead
   assert.equal(r.missingQuote, 1);
   near(r.average, (800000 + 500000) / 170 * 1);
   assert.equal(r.status, 'good');
-  assert.deepEqual(r.byType.map((t) => [t.type, t.status]), [['Built-ins', 'good'], ['Fireplace surround', 'warn']]);
+  assert.deepEqual(r.byType.map((t) => [t.type, t.status]), [['$$', 'good'], ['★ Career Capital', 'warn']]);
   assert.equal(r.overrun[0].name, 'Doors');
   near(r.overrun[0].ratio, (2220 - 960) / 960, 0.001);
   assert.equal(r.billed.share, 0.64);
@@ -184,11 +184,11 @@ test('overrun ignores jobs whose hours were not clocked by phase', () => {
   assert.equal(r.overrun.length, 0);
 });
 
-test('one time estimate on the job wins over old phase hours, even when it is 0', () => {
+test('money uses the job\'s one estimate, never the phase hours, even when it is 0', () => {
   const phases = [{ n: 1, name: 'Prelim', estMinutes: 1920 }, { n: 2, name: 'Boxes', on: false, estMinutes: 600 }];
   assert.equal(jobProfit({ quoteCents: 276500, phases }, {}, settings).estMinutes, 1920);
   assert.equal(jobProfit({ quoteCents: 276500, estMinutes: 2400, phases }, {}, settings).estMinutes, 2400);
   assert.equal(quoteCheck({ quoteCents: 276500, estMinutes: 0, phases }, settings).estMinutes, 0);
-  assert.deepEqual(phaseActuals({ id: 'x', estMinutes: 2400, phases }, []).map((r) => r.estMinutes), [0, 0]);
+  assert.deepEqual(phaseActuals({ id: 'x', estMinutes: 2400, phases }, []).map((r) => r.estMinutes), [1920, 0]); // still there to compare with
   assert.deepEqual(phaseActuals({ id: 'x', phases }, []).map((r) => r.estMinutes), [1920, 0]);
 });

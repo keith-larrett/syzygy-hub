@@ -7,6 +7,7 @@ import {
   endFor, addWorkdays, onOrAfterWorkday, followerStart, workdaysBetween, workdayDelta,
 } from '../lib/schedule.js';
 import { localDate } from '../lib/time.js';
+import { isDone } from '../lib/job-lists.js';
 
 const wd = () => store.settings().workDays || [1, 2, 3, 4, 5];
 export const hoursPerDay = () => store.settings().scheduleHoursPerDay || 6;
@@ -83,7 +84,7 @@ export function nextFreeDay() {
   const today = localDate();
   let last = null;
   for (const j of store.jobs()) {
-    if (j.status === 'closed') continue;
+    if (isDone(j)) continue;
     const sp = jobSpan(j);
     if (sp && (!last || sp.end > last)) last = sp.end;
   }

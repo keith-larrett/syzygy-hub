@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS } from './template.js';
 import { newId } from '../lib/ids.js';
 import { jobActuals, jobProfit } from '../lib/profit.js';
 import { isRunning } from '../lib/time.js';
+import { normaliseJob } from '../lib/job-lists.js';
 
 const COLLECTIONS = ['clients', 'jobs', 'settings', 'items', 'stockMoves', 'purchaseOrders', 'jobCosts', 'timeEntries', 'tasks', 'blocks', 'equipment'];
 
@@ -48,16 +49,18 @@ export function projectId() { return state.backend?.projectId || null; }
 export function files() { return state.backend?.files || null; }
 export function user() { return state.user; }
 
+let rawJobs = new Map(); // jobs as stored, so an undo puts back exactly what was there
 let unsubs = [];
 export function startSync(u) {
   state.user = u;
   unsubs.forEach((f) => f());
   unsubs = COLLECTIONS.map((coll) => state.backend.subscribe(coll, (docs, meta) => {
     if (coll === 'settings') state.settingsDoc = docs.find((d) => d.id === 'main') || {};
+    else if (coll === 'jobs') { rawJobs = new Map(docs.map((d) => [d.id, d])); state.jobs = new Map(docs.map((d) => [d.id, normaliseJob(d)])); }
     else state[coll] = new Map(docs.map((d) => [d.id, d]));
     if (coll === 'stockMoves' || coll === 'jobCosts' || coll === 'timeEntries') byJob.delete(coll);
-    if (coll === 'timeEntries') { byDate = null; aboutIdx = null; }
-    if (coll === 'blocks') blocksIdx = null;
+    if (coll === 'timeEntries') { byDate = null; aboutIdx = null; byTask = null; }
+    if (coll === 'blocks') { blocksIdx = null; taskBlocks = null; }
     if (coll === 'tasks') tasksIdx = null;
     state.loaded.add(coll);
     if (!meta.fromCache && !meta.pending && state.pending === 0) state.lastSyncedAt = new Date();
@@ -169,6 +172,32 @@ function taskIndex() {
   }
   return tasksIdx;
 }
+let taskBlocks = null;
+/** Blocks made for one task (block.taskId). A task worked on over several sittings has several. */
+export function blocksForTask(taskId) {
+  if (!taskBlocks) {
+    taskBlocks = new Map();
+    for (const b of state.blocks.values()) {
+      if (!b.taskId || b.deleted) continue;
+      if (!taskBlocks.has(b.taskId)) taskBlocks.set(b.taskId, []);
+      taskBlocks.get(b.taskId).push(b);
+    }
+  }
+  return taskBlocks.get(taskId) || [];
+}
+let byTask = null;
+/** Clocked time recorded against one task. */
+export function entriesForTask(taskId) {
+  if (!byTask) {
+    byTask = new Map();
+    for (const t of state.timeEntries.values()) {
+      if (!t.taskId) continue;
+      if (!byTask.has(t.taskId)) byTask.set(t.taskId, []);
+      byTask.get(t.taskId).push(t);
+    }
+  }
+  return byTask.get(taskId) || [];
+}
 export function tasksInBlock(blockId) { return taskIndex().byBlock.get(blockId) || []; }
 export function tasksForJob(jobId) { return taskIndex().byJob.get(jobId) || []; }
 
@@ -225,7 +254,7 @@ function track(promise) {
 
 function current(coll, id) {
   if (coll === 'settings') return id === 'main' ? { ...state.settingsDoc } : null;
-  const d = state[coll]?.get(id);
+  const d = coll === 'jobs' ? rawJobs.get(id) : state[coll]?.get(id);
   if (!d) return null;
   const { id: _omit, ...rest } = d;
   return structuredClone(rest);

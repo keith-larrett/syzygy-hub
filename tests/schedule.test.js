@@ -96,7 +96,7 @@ test('dependent jobs follow, down a chain, keeping their length', () => {
 test('bar and row states', () => {
   const t = '2026-12-16';
   assert.equal(barState(job('a', { status: 'closed', plan: { start: '2026-12-01', end: '2026-12-05' } }), null, t), 'complete');
-  assert.equal(barState(job('a', { status: 'on-hold' }), null, t), 'hold');
+  assert.equal(jobState(job('a', { status: 'unproductive' }), t), 'complete'); // off the schedule
   assert.equal(barState(job('a'), null, t), 'new');
   assert.equal(barState(job('a', { plan: { start: '2026-12-14', end: '2026-12-18' } }), null, t), 'progress');
   assert.equal(barState(job('a', { status: 'quoted', plan: { start: '2026-12-21', end: '2026-12-28' } }), null, t), 'notstarted');
@@ -118,8 +118,9 @@ test('old Gantt app projects resolve like the old app drew them', () => {
   assert.deepEqual([r[2].start, r[2].end], ['2026-10-30', '2026-11-02']); // 2 working days, over a weekend
 });
 
-test('a job with one estimate: sized from it, split evenly, and kept in proportion when stretched', () => {
-  const j = { ...job('a'), estMinutes: 30 * 60 };
+test('a job with one estimate and no phase hours: sized from it, split evenly, and kept in proportion when stretched', () => {
+  const a = job('a');
+  const j = { ...a, estMinutes: 30 * 60, phases: a.phases.map((p) => ({ ...p, estMinutes: 0 })) };
   assert.equal(daysFromEstimate(j, 6), 5);
   const first = spreadPhases(j, '2026-12-14', '2026-12-21').filter((p) => p.start); // 6 working days, 3 phases
   assert.deepEqual(first.map((p) => workdaysBetween(p.start, p.end)), [2, 2, 2]);

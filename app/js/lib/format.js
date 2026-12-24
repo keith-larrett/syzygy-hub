@@ -79,3 +79,14 @@ export function plural(n, one, many = one + 's') {
 export function mapsUrl(address) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
 }
+
+/** Minutes from hours as typed: "32", "32.5" or "32 h". Blank is 0, anything else NaN. */
+export function parseHours(text) {
+  const t = String(text || '').trim().replace(/,/g, '').replace(/\s*(h|hr|hrs|hours?)$/i, '');
+  if (!t) return 0;
+  return /^\d*\.?\d+$|^\d+\.$/.test(t) ? Math.round(parseFloat(t) * 60) : NaN;
+}
+/** Minutes as hours for an input: 1950 -> "32.5". Blank for none. */
+export function hoursInput(minutes) {
+  return minutes ? String(Math.round((minutes / 60) * 100) / 100) : '';
+}

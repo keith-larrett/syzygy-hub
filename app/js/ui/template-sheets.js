@@ -17,7 +17,7 @@ function choices() {
   const s = store.settings();
   return [
     ...[...(s.templates || [])].sort((a, b) => a.name.localeCompare(b.name)).map((t) => ({ name: t.name, phases: t.phases, own: true })),
-    ...[...(s.typeTemplates || [])].sort((a, b) => a.type.localeCompare(b.type)).map((t) => ({ name: `${t.type} (by job type)`, phases: t.phases })),
+    ...[...(s.typeTemplates || [])].sort((a, b) => a.type.localeCompare(b.type)).map((t) => ({ name: `${t.type} (from past jobs)`, phases: t.phases })),
     { name: 'Starter template', phases: s.phaseTemplate },
   ];
 }

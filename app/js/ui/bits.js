@@ -3,7 +3,8 @@ import { h } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 import { money, rate, hours } from '../lib/format.js';
 import { STATUS_WORD } from '../lib/profit.js';
-import { statusLabel } from '../data/template.js';
+import * as store from '../data/store.js';
+import { statusLabel, workTypeLabel } from '../lib/job-lists.js';
 
 const STATUS_ICON = { good: 'check', warn: 'warn', bad: 'down' };
 
@@ -24,6 +25,14 @@ export function statusWordChip(status) {
 
 export function jobStatusChip(status) {
   return h(`span.chip.status-chip.s-${status}`, statusLabel(status));
+}
+
+/** The job's type as a word or symbol, with its full name for screen readers and on hover. */
+export function jobTypeText(job) {
+  const types = store.settings().workTypes;
+  const t = types.find((x) => x.id === job.jobType);
+  if (!t) return h('span.muted', 'Not set');
+  return h('span.job-type', { title: t.name }, h('span', { 'aria-hidden': 'true' }, workTypeLabel(t.id, types)), h('span.sr-only', t.name));
 }
 
 /** Running profit: red with a down arrow whenever below $0 (addendum A.1). */

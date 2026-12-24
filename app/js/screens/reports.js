@@ -1,9 +1,10 @@
 // Reports: the shop rate report (screens/27-ShopRateLaptop.png, storyboard G).
-// "Should I change my rate?" answered from closed jobs and the hours behind them. Maths in lib/profit.js.
+// "Should I change my rate?" answered from complete jobs and the hours behind them. Maths in lib/profit.js.
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 import { money, rate, hours, parseMoney, moneyInput } from '../lib/format.js';
 import * as store from '../data/store.js';
+import { workTypeLabel } from '../lib/job-lists.js';
 import { shopRateReport, phaseActuals, rateForTarget, classify } from '../lib/profit.js';
 import { localDate, addDays, entryMinutes } from '../lib/time.js';
 import { statusWordChip } from '../ui/bits.js';
@@ -22,8 +23,10 @@ export function renderReports(root) {
 
   // Every closed job with its actuals; jobs without an end date use their last time entry.
   const entries = store.timeEntries();
-  const types = [...new Set(store.jobs().filter((j) => j.status === 'closed').map((j) => j.type || 'Other'))].sort();
-  const rows = store.jobs().filter((j) => j.status === 'closed' && (!view.type || (j.type || 'Other') === view.type)).map((job) => {
+  const typeOf = (j) => workTypeLabel(j.jobType, s.workTypes);
+  const has = new Set(store.jobs().filter((j) => j.status === 'closed').map(typeOf));
+  const types = [...s.workTypes.map((t) => workTypeLabel(t.id, s.workTypes)), 'Not set'].filter((t) => has.has(t));
+  const rows = store.jobs().filter((j) => j.status === 'closed' && (!view.type || typeOf(j) === view.type)).map((job) => {
     const own = store.entriesForJob(job.id);
     return { job, actuals: store.actualsFor(job), phases: phaseActuals(job, own), lastDate: own.reduce((m, t) => (t.date > m ? t.date : m), job.startDate || '') };
   });
@@ -36,7 +39,7 @@ export function renderReports(root) {
   const redraw = () => { clear(root); renderReports(root); };
   const span = view.period === 'all' ? 'All years' : view.period === 'year' ? `Jan to ${new Date(`${today}T12:00:00`).toLocaleDateString('en-US', { month: 'short' })} ${today.slice(0, 4)}` : 'Last 12 months';
   root.append(h('div.page-head',
-    h('div.grow', h('p.eyebrow', `${r.jobs.length} closed jobs · ${span}`), h('h1', 'Shop rate')),
+    h('div.grow', h('p.eyebrow', `${r.jobs.length} complete jobs · ${span}`), h('h1', 'Shop rate')),
     h('div.seg', { role: 'tablist' }, [['year', 'This year'], ['12m', 'Last 12 months'], ['all', 'All']].map(([id, l]) =>
       h('button', { type: 'button', role: 'tab', 'aria-selected': String(view.period === id), onclick: () => { view.period = id; redraw(); } }, l))),
     h('select.input', { 'aria-label': 'Job type', style: { width: 'auto' }, onchange: (e) => { view.type = e.target.value; redraw(); } },
@@ -60,8 +63,8 @@ export function renderReports(root) {
       h('div.rate-bar', h(`i.st-fill-${t.status}`, { style: { width: `${Math.max(0, (t.rate / maxRate) * 100)}%` } }), h('b', { style: { left: `${(s.shopRateCents / maxRate) * 100}%` }, title: `Shop rate ${money(s.shopRateCents)}` })),
       h('span.num.r', rate(t.rate)),
       statusWordChip(t.status)))
-      : h('p.muted', 'No closed jobs with a quote and hours in this period yet.'),
-    r.missingQuote ? h('p.notice', { style: { marginTop: '12px' } }, icon('warn'), `${r.missingQuote} closed ${r.missingQuote === 1 ? 'job has' : 'jobs have'} hours but no quote, so ${r.missingQuote === 1 ? "it isn't" : "they aren't"} counted. `, h('a', { href: '#/profit' }, 'Add quotes on the Profit screen (Closed jobs).')) : null));
+      : h('p.muted', 'No complete jobs with a quote and hours in this period yet.'),
+    r.missingQuote ? h('p.notice', { style: { marginTop: '12px' } }, icon('warn'), `${r.missingQuote} complete ${r.missingQuote === 1 ? 'job has' : 'jobs have'} hours but no quote, so ${r.missingQuote === 1 ? "it isn't" : "they aren't"} counted. `, h('a', { href: '#/profit' }, 'Add quotes on the Profit screen (Complete jobs).')) : null));
 
   // ---- Overrun / billed / overhead ----
   const catName = (id) => s.overheadCategories.find((c) => c.id === id)?.name || id;
@@ -75,7 +78,7 @@ export function renderReports(root) {
         h('span', o.name),
         h('div.bar', { style: { width: '100%' } }, h(`i${o.ratio > 0.2 ? '.bad' : ''}`, { style: { width: `${Math.min(100, Math.abs(o.ratio) * 100)}%` } })),
         h(`span.num.r${o.ratio > 0 ? '.neg' : ''}`, `${o.ratio > 0 ? '+' : ''}${Math.round(o.ratio * 100)}%`)))
-        : h('p.muted', 'Only covers closed jobs that had estimated hours on each phase. Jobs now carry one time estimate, so compare estimate and actual on the job itself.')),
+        : h('p.muted', 'Fills in from complete jobs that had estimated hours on their phases.')),
     h('div',
       h('h2.section-title', 'Billed vs all hours'),
       h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '10px', margin: '10px 0' } },
@@ -115,7 +118,7 @@ export function renderReports(root) {
         h('thead', h('tr', h('th', 'Job'), h('th', 'Type'), h('th.r', 'Quote'), h('th.r', 'Materials'), h('th.r', 'Hours'), h('th.r', 'Rate'), h('th', 'Status'))),
         h('tbody', r.jobs.map((x) => h('tr.link', { onclick: () => { location.hash = `#/profit/${x.job.id}`; } },
           h('td', h('span.title', x.job.name), h('span.sub', store.client(x.job.clientId)?.name || '')),
-          h('td', x.job.type || 'Other'),
+          h('td', typeOf(x.job)),
           h('td.r.num', money(x.job.quoteCents)), h('td.r.num', money(x.actuals.materialsCents)),
           h('td.r.num', hours(x.minutes)), h('td.r.num', rate(x.rate)),
           h('td', statusWordChip(classify(x.rate, s.shopRateCents, s.amberBand))))))))));
@@ -127,11 +130,11 @@ function verdict(r, billed, overhead, perHour, s) {
   const shop = money(s.shopRateCents, { whole: true });
   const out = [];
   if (r.average == null) {
-    out.push(`Not enough closed jobs with a quote and hours to say yet. Add quotes to finished jobs and close them, and this fills in.`);
+    out.push(`Not enough complete jobs with a quote and hours to say yet. Add quotes to finished jobs and mark them Complete, and this fills in.`);
   } else if (r.status === 'good') {
-    out.push(`${shop} is holding: closed jobs earned ${rate(r.average)} for each job hour after materials.`);
+    out.push(`${shop} is holding: complete jobs earned ${rate(r.average)} for each job hour after materials.`);
   } else if (r.status === 'warn') {
-    out.push(`Close. Closed jobs earned ${rate(r.average)} per job hour, just under ${shop}. Quotes are a little short on hours rather than the rate being wrong.`);
+    out.push(`Close. Complete jobs earned ${rate(r.average)} per job hour, just under ${shop}. Quotes are a little short on hours rather than the rate being wrong.`);
   } else {
     out.push(`Jobs are earning ${rate(r.average)} per job hour, below ${shop}. Either quotes carry too few hours or the rate is too low.`);
   }

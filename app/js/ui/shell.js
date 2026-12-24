@@ -174,7 +174,7 @@ function searchBox() {
       .slice(0, 6).map((c) => ({ href: `#/clients/${c.id}`, title: c.name, sub: c.address?.split('\n')[0] || '', kind: 'Client' }));
     const jb = store.jobs().filter((j) => {
       const c = store.client(j.clientId);
-      return [j.name, j.legacyName, j.type, c?.name].some((v) => v?.toLowerCase().includes(q));
+      return [j.name, j.legacyName, c?.name].some((v) => v?.toLowerCase().includes(q));
     }).sort((a, b) => (b.startDate || '').localeCompare(a.startDate || '')).slice(0, 8)
       .map((j) => ({ href: `#/jobs/${j.id}`, title: j.name, sub: `${store.client(j.clientId)?.name || ''} · ${statusLabel(j.status)}`, kind: 'Job' }));
     const st = store.items().filter((i) => !i.archived && [i.name, i.code, i.supplierCode, i.supplier].some((v) => String(v || '').toLowerCase().includes(q)))

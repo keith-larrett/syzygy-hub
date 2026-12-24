@@ -7,7 +7,7 @@ import { icon } from '../lib/icons.js';
 import * as store from '../data/store.js';
 import * as planner from '../data/planner.js';
 import { localDate, addDays } from '../lib/time.js';
-import { parseQuickAdd, span, blockSpan, clockLabelAmPm } from '../lib/plan.js';
+import { parseQuickAdd, span, clockLabelAmPm } from '../lib/plan.js';
 import { taskForm, taskMenu, openTaskSheet } from '../ui/plan-editors.js';
 import { dueText } from './calendar.js';
 
@@ -127,7 +127,9 @@ export function renderTasks(root) {
         g.list.map((t) => row(t))))));
   }
   function row(t) {
-    const blk = t.blockId && store.block(t.blockId);
+    const list = planner.sittings(t);
+    const next = list.find((x) => x.date >= today) || list.at(-1);
+    const worked = planner.workedMinutes(t);
     const late = t.due && t.due < today && isOpen(t);
     const tr = h(`tr.link.task-row${t.id === view.selected ? '.selected' : ''}${t.carriedTo || t.done ? '.muted-row' : ''}`, {
       tabindex: '0',
@@ -145,7 +147,8 @@ export function renderTasks(root) {
       h('td.r.num', t.estMinutes ? span(t.estMinutes) : ''),
       h(`td.num${late ? '.neg' : ''}`, t.due ? dueText(t.due) : ''),
       h(`td.num${t.priority === 1 ? '.neg' : ''}`, t.priority && t.priority < 4 ? `P${t.priority}` : h('span.muted', 'P4')),
-      h('td', blk ? h('a.chip.sched-chip', { href: `#/calendar?d=${blk.date}&b=${blk.id}` }, icon('calendar'), `${new Date(`${blk.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' })} ${clockLabelAmPm(blockSpan(blk).a)}`) : h('span.muted', 'Not scheduled')),
+      h('td', next ? h('a.chip.sched-chip', { href: `#/calendar?d=${next.date}&b=${next.block.id}` }, icon('calendar'), `${new Date(`${next.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' })} ${clockLabelAmPm(next.a)}`) : worked ? null : h('span.muted', 'Not scheduled'),
+        list.length > 1 ? h('span.sub', `${list.length} times`) : null, worked ? h('span.sub.num', `${span(worked)} worked`) : null),
       h('td.r', h('button.icon-btn', { type: 'button', 'aria-label': `Actions for ${t.title}`, onclick: (e) => taskMenu(t, { from: e.currentTarget }) }, icon('more'))));
     return tr;
   }
@@ -207,31 +210,4 @@ function swipeLeft(el, act) {
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
   el.style.touchAction = 'pan-y';
-}
-
-/** The job's tasks by phase, for the Job detail Tasks tab. */
-export function jobTasksPanel(job) {
-  const list = store.tasksForJob(job.id);
-  const phases = (job.phases || []).filter((p) => p.on !== false);
-  const known = new Set(phases.map((p) => p.n));
-  const groups = phases.map((p) => ({ p, list: list.filter((t) => t.phase === p.n) }));
-  const other = list.filter((t) => t.phase == null || !known.has(t.phase));
-  const today = localDate();
-  const row = (t) => {
-    const blk = t.blockId && store.block(t.blockId);
-    return h(`div.jt-row${t.carriedTo || t.done ? '.muted-row' : ''}`, { oncontextmenu: (e) => { e.preventDefault(); taskMenu(t, { x: e.clientX, y: e.clientY }); } },
-      h('label.tick', h('input', { type: 'checkbox', checked: !!t.done, 'aria-label': `Done: ${t.title}`, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) })),
-      h('button.tp-main', { type: 'button', onclick: () => openTaskSheet({ id: t.id }) },
-        h('span.tp-title', { style: { textDecoration: t.done ? 'line-through' : 'none' } }, t.title),
-        h(`span.tp-meta.num${t.due && t.due < today && isOpen(t) ? '.neg' : ''}`, [t.estMinutes ? span(t.estMinutes) : null, t.due ? dueText(t.due) : null, t.carriedTo ? `carried over to ${dueText(t.carriedTo)}` : null].filter(Boolean).join(' · '))),
-      blk ? h('a.chip.sched-chip', { href: `#/calendar?d=${blk.date}&b=${blk.id}` }, icon('calendar'), `${new Date(`${blk.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' })} ${clockLabelAmPm(blockSpan(blk).a)}`) : null,
-      h('button.icon-btn', { type: 'button', 'aria-label': `Actions for ${t.title}`, onclick: (e) => taskMenu(t, { from: e.currentTarget }) }, icon('more')));
-  };
-  const openCount = list.filter(isOpen).length;
-  return h('div', { style: { display: 'grid', gap: '14px' } },
-    h('p.muted', { style: { margin: 0 } }, list.length ? `${openCount} open, ${list.filter((t) => t.done).length} done.` : 'No tasks yet. Add the starter tasks from this job\'s phases, or add your own.'),
-    [...groups, ...(other.length ? [{ p: { n: '', name: 'No phase' }, list: other }] : [])].filter((g) => g.list.length).map((g) =>
-      h('div.card', { style: { overflow: 'hidden' } },
-        h('div.group-row', g.p.n === '' ? g.p.name : `Ph ${g.p.n} · ${g.p.name}`),
-        g.list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map(row))));
 }

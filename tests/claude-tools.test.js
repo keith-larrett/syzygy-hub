@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TOOLS, READ_TOOLS, PROPOSE_TOOLS, runReadTool, buildProposal, isProposal } from '../app/js/lib/claude-tools.js';
 import { jobActuals } from '../app/js/lib/profit.js';
-import { DEFAULT_SETTINGS, templateFor } from '../app/js/data/template.js';
+import { DEFAULT_SETTINGS } from '../app/js/data/template.js';
 
 const NOW = Date.parse('2026-12-17T18:00:00Z');
 
@@ -124,7 +124,7 @@ test('find_items: all words must match; archived hidden unless asked; low and st
 test('hub_overview and purchase_orders', () => {
   const o = runReadTool('hub_overview', {}, fakeDb(), NOW);
   assert.equal(o.shopRate, 75);
-  assert.equal(o.jobsByStatus.closed, 2);
+  assert.equal(o.jobsByStatus.Complete, 2);
   assert.equal(o.timeRecords.first, '2026-02-20');
   assert.equal(o.inventory.low, 1);
   const p = runReadTool('purchase_orders', { supplier: 'certainly' }, fakeDb(), NOW);
@@ -177,11 +177,4 @@ test('propose_job_template, propose_job_cost, propose_shop_rate', () => {
   const r = buildProposal('propose_shop_rate', { rate: 85, why: 'Overhead is 41%' }, db);
   assert.equal(r.data.shopRateCents, 8500);
   assert.throws(() => buildProposal('propose_shop_rate', { rate: 5, why: '' }, db), /between/);
-});
-
-test('templateFor: a job type template wins over the starter template', () => {
-  const s = { phaseTemplate: [{ n: 0, name: 'Starter' }], typeTemplates: [{ type: 'Vanity', phases: [{ n: 0, name: 'Vanity phase' }] }] };
-  assert.equal(templateFor(s, 'Vanity')[0].name, 'Vanity phase');
-  assert.equal(templateFor(s, 'Kitchen')[0].name, 'Starter');
-  assert.equal(templateFor({ phaseTemplate: [1] }, 'Kitchen')[0], 1);
 });

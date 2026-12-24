@@ -1,94 +1,222 @@
-// Job detail (screens/11-JobDetailTablet.png, 10-JobDetailPhone.png).
+// The job page: everything on a job, edited in place and saved with one Save button.
+//
+// What you change is kept in an edit session (S) until Save writes it all as one undo step: the job's
+// fields, its phases and tasks, and any time entries, costs, stock pulls and client details changed on
+// the tabs. While nothing is unsaved, the session is rebuilt from the store on every draw, so changes
+// from other screens and devices show at once.
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
-import { money, rate, hours, mapsUrl, shortDate } from '../lib/format.js';
+import { money, rate, hours, mapsUrl, shortDate, parseMoney, moneyInput, parseHours, hoursInput } from '../lib/format.js';
 import * as store from '../data/store.js';
-import { JOB_STATUSES } from '../data/template.js';
-import { rateChip, profitText, statusWordChip } from '../ui/bits.js';
-import { navigate } from '../lib/router.js';
+import { BOOKED_STATUSES, isDone } from '../lib/job-lists.js';
+import { profitText, statusWordChip } from '../ui/bits.js';
+import { navigate, currentPath } from '../lib/router.js';
 import { confirmSheet, openSheet } from '../ui/sheet.js';
+import { menuFrom } from '../ui/menu.js';
+import { toast } from '../ui/toast.js';
+import { guardUnsaved } from '../ui/unsaved.js';
+import { jobFields, templateButtons } from '../ui/job-fields.js';
+import { planTree, phaseHoursField } from '../ui/plan-tree.js';
 import { openPullSheet, openJobCostSheet, stepper } from '../ui/stock-sheets.js';
 import * as stock from '../data/stock.js';
-import { qtyText, unitInfo } from '../lib/inventory.js';
+import { qtyText, unitInfo, pullQty } from '../lib/inventory.js';
 import { jobMatcher } from '../lib/history.js';
-import { phaseActuals } from '../lib/profit.js';
-import { entryMinutes, isRunning, hm } from '../lib/time.js';
-import { openClockSheet, openEntrySheet } from '../ui/time-sheets.js';
+import { phaseActuals, jobProfit, estimatedMinutes } from '../lib/profit.js';
+import { toDraft, fromDraft, taskChanges, nextPhaseNumber, phaseMinutes } from '../lib/phases.js';
+import { entryMinutes, isRunning, editEntry, localDate, minuteOfDay, atMinute } from '../lib/time.js';
+import { openClockSheet, openEntrySheet, taskChoices } from '../ui/time-sheets.js';
 import { entryMenu, catOf } from './time.js';
-import * as clock from '../data/clock.js';
 import * as planner from '../data/planner.js';
-import { jobTasksPanel } from './tasks.js';
-import { openTaskSheet, openFinishingSheet } from '../ui/plan-editors.js';
-import { toast } from '../ui/toast.js';
+import { openScheduleSheet, openFinishingSheet } from '../ui/plan-editors.js';
 
-const tabState = { tab: 'overview' };
+// ---------- The edit session ----------
+let S = null;
+const FIELDS = ['clientId', 'name', 'jobType', 'status', 'startDate', 'endDate', 'estMinutes', 'materialsEstimateCents', 'quoteCents', 'notes'];
+const EMPTY = { notes: '', name: '', clientId: '' };
+const clientFields = (c) => ({ phone: c?.phone || '', email: c?.email || '', gate: c?.siteCard?.gate || '', parking: c?.siteCard?.parking || '', notes: c?.siteCard?.notes || '' });
+
+function newSession(job, keep = {}) {
+  const tasks = store.tasksForJob(job.id);
+  const fields = Object.fromEntries(FIELDS.map((k) => [k, job[k] ?? EMPTY[k] ?? null]));
+  fields.estMinutes = estimatedMinutes(job);
+  const s = {
+    id: job.id, tab: keep.tab || 'overview', folded: keep.folded || new Set(), allTime: keep.allTime || false,
+    job: { ...fields, jobTypeGuessed: job.jobTypeGuessed, wasStatus: job.wasStatus }, was: fields, text: {},
+    tasks, phases: toDraft(job.phases, tasks),
+    client: clientFields(store.client(job.clientId)),
+    entries: {}, costs: {}, moves: {}, // id -> the fields changed
+    bad: {}, // key -> { tab, text, msg }: a number that can't be read yet
+  };
+  s.wasPhases = JSON.stringify(fromDraft(s.phases));
+  s.base = snapshot(s);
+  return s;
+}
+
+/** Everything that counts as an edit, as text. A task or phase added and left blank doesn't. */
+function snapshot(s) {
+  const plan = s.phases.map((p) => [p.n, p.name.trim(), p.on !== false, p.billable !== false, p.estMinutes || 0, p.hoursText, p.items.filter((i) => i.title.trim()).map((i) => [i.title.trim(), i.done, i.task?.id])])
+    .filter((p) => p[1] || p[6].length);
+  const some = (o) => Object.entries(o).filter(([, v]) => Object.keys(v).length).sort(([a], [b]) => (a < b ? -1 : 1));
+  return JSON.stringify([FIELDS.map((k) => s.job[k]), s.text, plan, s.client, some(s.entries), some(s.costs), some(s.moves), Object.keys(s.bad)]);
+}
+const isDirty = () => !!S && snapshot(S) !== S.base;
+
+/** Keep `value` as an edit of doc `id`, or drop it when it's back to what it was. */
+function setEdit(bag, id, key, value, was) {
+  const e = (S[bag][id] ||= {});
+  if (value === was) delete e[key]; else e[key] = value;
+  if (!Object.keys(e).length) delete S[bag][id];
+}
+const edited = (bag, doc, key) => (S[bag][doc.id] && key in S[bag][doc.id] ? S[bag][doc.id][key] : doc[key]);
+
+const TABS = [['overview', 'Overview'], ['tasks', 'Phases and tasks'], ['time', 'Time'], ['materials', 'Materials'], ['notes', 'Notes']];
 
 export function renderJobDetail(root, { id }) {
   const job = store.job(id);
   if (!job) {
+    if (S?.id === id) S = null;
     root.append(h('div.card.empty', h('h2', 'Job not found'), h('p', 'It may have been deleted.'), h('a.btn', { href: '#/jobs' }, 'Back to jobs')));
     return;
   }
-  if (tabState.jobId !== id) { tabState.jobId = id; tabState.tab = 'overview'; }
-  const client = store.client(job.clientId);
-  const s = store.settings();
-  const p = store.profitFor(job);
+  // Just saved: keep showing the edit until the store has it, so nothing flickers back.
+  const waiting = S?.savedOver && job.updatedAt === S.savedOver;
+  if (S?.id !== id) S = newSession(job);
+  else if (!isDirty() && !waiting) S = newSession(job, S);
+
+  const client = store.client(S.job.clientId);
+  const settings = store.settings();
   const address = job.address || client?.address || '';
+  const redraw = () => { clear(root); renderJobDetail(root, { id }); };
+  const goTab = (tab) => { S.tab = tab; redraw(); };
 
-  const statusSelect = h('select.input', {
-    'aria-label': 'Job status',
-    style: { width: 'auto', minHeight: '36px', background: 'var(--brass-soft)', borderColor: 'transparent', fontSize: '14px' },
-    onchange: (e) => store.update('jobs', id, { status: e.target.value }, `${job.name}: status changed`),
-  }, JOB_STATUSES.map((st) => h('option', { value: st.id, selected: st.id === job.status }, st.label)));
+  // ---- Save ----
+  const saveBtn = h('button.btn.primary.lg.job-save', { type: 'button', onclick: () => save() }, icon('check', { size: 18 }), 'Save');
+  const statsHost = h('div');
+  const changed = () => { saveBtn.disabled = !isDirty(); };
+  const recount = () => {
+    clear(statsHost).append(statsCard(S.job, jobProfit(S.job, store.actualsFor(job), settings), settings));
+  };
+  const ctx = { job, client, changed, redraw, goTab, recount, save, profit: () => jobProfit(S.job, store.actualsFor(job), settings) };
 
-  const menu = h('div.menu.card', { hidden: true },
-    h('a', { href: `#/jobs/${id}/edit` }, icon('edit', { size: 20 }), 'Edit job'),
-    h('button', { type: 'button', onclick: async () => {
-      menu.hidden = true;
+  async function save() {
+    document.activeElement?.blur?.(); // finish what's being typed
+    if (!isDirty()) return true;
+    if (!fields.check()) {
+      if (S.tab !== 'overview') { goTab('overview'); toast('Something at the top needs fixing first.'); }
+      return false;
+    }
+    S.phases = S.phases.filter((p) => p.loose || p.name.trim() || p.items.some((i) => i.title.trim()));
+    if (S.phases.some((p) => p.on !== false && !p.name.trim())) { S.focus = 'badPhase'; goTab('tasks'); toast('Give this phase a name, or delete it.'); return false; }
+    if (S.phases.some((p) => p.on !== false && p.hoursText != null)) { S.focus = 'badHours'; goTab('tasks'); toast('Use hours for the phase, like 8 or 8.5.'); return false; }
+    // A number that can't be read doesn't matter once its row is gone.
+    const rows = { entries: store.timeEntry, costs: store.jobCost, moves: (x) => store.movesForJob(id).some((m) => m.id === x) };
+    for (const k of Object.keys(S.bad)) { const [bag, doc] = k.split('.'); if (!rows[bag](doc)) delete S.bad[k]; }
+    const bad = Object.values(S.bad)[0];
+    if (bad) { goTab(bad.tab); toast(bad.msg); document.querySelector('.edit-table [aria-invalid="true"]')?.focus(); return false; }
+
+    const patch = {};
+    for (const k of FIELDS) if (S.job[k] !== S.was[k]) patch[k] = S.job[k];
+    if (patch.name) patch.name = patch.name.trim();
+    const phases = fromDraft(S.phases);
+    const planEdited = JSON.stringify(phases) !== S.wasPhases;
+    if (planEdited) patch.phases = phases;
+    // From here on the job has its own estimate, and hours on phases mean just that phase.
+    if (planEdited || 'estMinutes' in patch) { patch.estMinutes = S.job.estMinutes; patch.phaseHours = true; }
+
+    // A job that's going ahead has its whole list on the Tasks screen, from when it's booked or its
+    // list is next edited. Changing only a price doesn't bring a long list in.
+    const booked = BOOKED_STATUSES.has(S.job.status) && (planEdited || !BOOKED_STATUSES.has(S.was.status) || S.tasks.some((t) => t.source === 'template'));
+    const plan = taskChanges(S.phases, S.tasks, { booked });
+    const kept = plan.remove.map((t) => store.task(t.id)).filter((t) => t && (t.done || t.due || planner.sittings(t).length || planner.workedMinutes(t)));
+    if (kept.length && !(await confirmSheet({
+      title: kept.length === 1 ? 'Delete this task?' : `Delete ${kept.length} tasks?`,
+      message: `You took ${kept.length === 1 ? 'a task' : 'tasks'} off the job that ${kept.length === 1 ? 'is' : 'are'} finished, scheduled or due: ${kept.slice(0, 8).map((t) => t.title).join(', ')}${kept.length > 8 ? ` and ${kept.length - 8} more` : ''}. Saving also takes coming calendar blocks made for ${kept.length === 1 ? 'it' : 'them'} off. Time worked stays on the job.`,
+      confirmLabel: 'Save and delete',
+    }))) return false;
+
+    S.savedOver = job.updatedAt;
+    planner.saveJob(id, patch, plan, otherOps(), `Saved ${S.job.name.trim()}${plan.add.length > 1 ? `, ${plan.add.length} tasks added to Tasks` : ''}`);
+    S.base = snapshot(S);
+    saveBtn.disabled = true;
+    return true;
+  }
+
+  /** The other docs edited on the page. */
+  function otherOps() {
+    const ops = [];
+    const c = store.client(S.job.clientId);
+    if (c && JSON.stringify(S.client) !== JSON.stringify(clientFields(c))) {
+      const { phone, email, ...siteCard } = S.client;
+      ops.push({ type: 'merge', coll: 'clients', id: c.id, data: { phone: phone.trim(), email: email.trim(), siteCard } });
+    }
+    for (const [eid, e] of Object.entries(S.entries)) {
+      const t = store.timeEntry(eid);
+      if (!t) continue;
+      const { date, minutes, ...rest } = e;
+      ops.push({ type: 'merge', coll: 'timeEntries', id: eid, data: { ...rest, ...editEntry(t, { date, minutes }), ...('phase' in e ? { phaseGuessed: false } : {}) } });
+    }
+    for (const [cid, e] of Object.entries(S.costs)) if (store.jobCost(cid)) ops.push({ type: 'merge', coll: 'jobCosts', id: cid, data: e });
+    const moves = store.movesForJob(id);
+    const qtys = [];
+    for (const [mid, e] of Object.entries(S.moves)) {
+      const move = moves.find((m) => m.id === mid);
+      if (!move) continue;
+      if (e.pulled != null) qtys.push({ move, qty: e.pulled });
+      if (e.date) ops.push({ type: 'merge', coll: 'stockMoves', id: mid, data: { at: atMinute(e.date, minuteOfDay(move.at)) } });
+    }
+    return [...ops, ...stock.pullEditOps(qtys)];
+  }
+
+  guardUnsaved({ what: () => S.job.name, dirty: () => S?.id === id && isDirty(), save, discard: () => { S = null; } });
+
+  // ---- Page ----
+  const title = h('h1', S.job.name || 'Job');
+  const fields = jobFields({ draft: S.job, text: S.text, onChange: (key) => {
+    if (key === 'name') title.textContent = S.job.name || 'Job';
+    if (key === 'clientId') { S.client = clientFields(store.client(S.job.clientId)); redraw(); return; }
+    recount(); tab?.refresh?.(); changed();
+  } });
+  ctx.fields = fields;
+  fields.el.classList.add('job-fields');
+  if (S.tab !== 'overview') fields.el.classList.add('not-overview');
+
+  const more = h('button.icon-btn', { type: 'button', 'aria-label': 'More actions', 'aria-haspopup': 'menu', onclick: (e) => menuFrom(e.currentTarget, [
+    { label: 'Finishing schedule…', icon: 'calendar', onClick: () => openFinishingSheet(id) },
+    { label: 'Delete job', icon: 'trash', danger: true, onClick: async () => {
       if (await confirmSheet({ title: 'Delete this job?', message: `${job.name} will be removed. You can undo for a few seconds afterwards.` })) {
+        S = null;
         store.remove('jobs', id, `Deleted ${job.name}`);
         navigate('/jobs');
       }
-    } }, icon('trash', { size: 20 }), 'Delete job'));
-  const menuWrap = h('div', { style: { position: 'relative' } },
-    h('button.icon-btn', { type: 'button', 'aria-label': 'More actions', 'aria-haspopup': 'menu', onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } }, icon('more')),
-    menu);
-  document.addEventListener('click', () => { menu.hidden = true; }, { once: true });
+    } }]) }, icon('more'));
 
-  const eyebrow = [client?.name, job.number ? `Job ${job.number}` : null, job.type].filter(Boolean).join(' · ');
-
+  const host = h('div', { id: 'job-tab' });
   root.append(
     h('nav.crumbs', { 'aria-label': 'Breadcrumb' },
       h('a', { href: '#/jobs' }, 'Jobs'), icon('chevronRight'),
       client ? h('a', { href: `#/clients/${client.id}` }, client.name) : h('span', 'No client')),
-    h('div.page-head',
+    h('div.page-head.job-head',
       h('div.grow',
-        h('p.eyebrow', eyebrow),
-        h('h1', job.name),
-        h('div', { style: { display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap', marginTop: '8px' } },
-          address ? h('a', { href: mapsUrl(address), target: '_blank', rel: 'noopener', style: { display: 'inline-flex', gap: '6px', alignItems: 'center' } },
-            icon('pin', { size: 18 }), address.split('\n')[0]) : null,
-          statusSelect)),
-      h('a.btn', { href: `#/jobs/${id}/edit` }, icon('edit', { size: 18 }), 'Edit'),
-      menuWrap),
-    statsCard(job, p, s),
-    tabsBar(),
-    h('div', { id: 'job-tab' }));
+        job.number ? h('p.eyebrow', `Job ${job.number}`) : null,
+        title),
+      saveBtn, more),
+    address ? h('p', { style: { margin: '0 0 16px' } }, h('a', { href: mapsUrl(address), target: '_blank', rel: 'noopener', style: { display: 'inline-flex', gap: '6px', alignItems: 'center' } },
+      icon('pin', { size: 18 }), address.split('\n')[0])) : null,
+    h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '16px' } }, fields.el, statsHost),
+    h('div.tabs', { role: 'tablist' }, TABS.map(([tid, label]) =>
+      h('button', { type: 'button', role: 'tab', 'aria-selected': String(S.tab === tid), onclick: () => goTab(tid) }, label))),
+    host);
+  root.onkeydown = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && currentPath() === `/jobs/${id}`) { e.preventDefault(); save(); } };
 
-  function tabsBar() {
-    const tabs = [['overview', 'Overview'], ['tasks', 'Tasks'], ['phases', 'Phases'], ['time', 'Time'], ['materials', 'Materials'], ['notes', 'Notes']];
-    return h('div.tabs', { role: 'tablist' }, tabs.map(([tid, label]) =>
-      h('button', { type: 'button', role: 'tab', 'aria-selected': String(tabState.tab === tid), onclick: () => { tabState.tab = tid; clear(root); renderJobDetail(root, { id }); } }, label)));
-  }
-
-  const host = root.querySelector('#job-tab');
-  ({ overview: overviewTab, tasks: tasksTab, phases: phasesTab, time: timeTab, materials: materialsTab, notes: notesTab })[tabState.tab](host, job, client, p);
+  recount();
+  changed();
+  const tab = ({ overview: overviewTab, tasks: tasksTab, time: timeTab, materials: materialsTab, notes: notesTab })[S.tab](host, ctx);
 }
 
+/** What the numbers come to. Worked out from the fields as you type, never typed in. */
 function statsCard(job, p, s) {
   const stat = (label, value, note) => h('div.stat', h('p.eyebrow', label), h('div.val', value), note ? h('div.note', note) : null);
   return h('div.card.pad', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '20px' } },
-    stat('Quote', money(job.quoteCents)),
     stat('Hours', `${hours(p.minutes)} / ${p.estMinutes ? hours(p.estMinutes) : '—'}`, p.percentOfEstimate != null ? `${Math.round(p.percentOfEstimate * 100)}% of estimate` : null),
     stat(`Labor at ${money(s.shopRateCents, { whole: true })}`, money(p.laborCents)),
     stat('Materials', money(p.materialsCents)),
@@ -112,38 +240,38 @@ export function estActualBars(row, max) {
     h(`i.act${over ? '.over' : ''}`, { style: { width: w(row.minutes) } }));
 }
 
-function overviewTab(host, job, client, p) {
-  const rows = phaseHours(job).filter((r) => r.on || r.minutes);
+// ---------- Overview ----------
+function overviewTab(host, { job, client, changed }) {
+  const minutes = new Map(phaseHours(job).map((r) => [r.n, r.minutes]));
+  const rows = S.phases.filter((p) => !p.loose && p.on !== false);
+  const other = minutes.get(null);
   const phaseList = h('div.card.pad',
-    h('div', { style: { display: 'flex', alignItems: 'baseline', marginBottom: '12px' } },
+    h('div', { style: { display: 'flex', alignItems: 'baseline', marginBottom: '8px' } },
       h('h2.section-title', { style: { flex: 1 } }, 'Phases'),
-      h('span.num.muted', { style: { fontSize: '13px' } }, `est ${hours(p.estMinutes)} h`)),
-    rows.length ? h('div', rows.map((r) => h('div', { style: { display: 'grid', gridTemplateColumns: '28px 1fr auto', gap: '12px', alignItems: 'center', padding: '9px 0', borderTop: '1px solid var(--line)' } },
-      h('span.num.muted', r.n ?? '–'),
-      h('span', r.name),
-      h(`span.num${r.overMinutes ? '.neg' : '.muted'}`, { style: { fontSize: '13px' } }, phaseHoursText(r)))))
-      : h('p.muted', 'No phases. Imported jobs keep their totals only; add phases from Edit if you want them.'),
-    h('p.muted', { style: { fontSize: '13px', margin: '12px 0 0' } }, 'Hours clocked on each phase. Lead and design is overhead, so it never counts against the quote.'));
+      h('span.muted', { style: { fontSize: '13px' } }, 'Worked, of estimate')),
+    rows.length ? h('div', rows.map((p) => {
+      const done = minutes.get(p.n) || 0;
+      return h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '12px', alignItems: 'center', padding: '4px 0', borderTop: '1px solid var(--line)' } },
+        h('span', p.name || 'Unnamed phase', p.billable === false ? h('span.muted', { style: { fontSize: '13px' } }, ' · not billed') : null),
+        h('span.pt-hours.num', h(`span${p.estMinutes && done > p.estMinutes ? '.neg' : ''}`, `${hours(done)} of`), phaseHoursField(p, changed), 'h'));
+    }))
+      : h('p.muted', 'No phases yet. Add them under Phases and tasks.'),
+    other ? h('div', { style: { display: 'flex', padding: '10px 0', borderTop: '1px solid var(--line)' } }, h('span', { style: { flex: 1 } }, 'No phase'), h('span.num.muted', `${hours(other)} h`)) : null);
 
   const side = h('div', { style: { display: 'grid', gap: '16px', alignContent: 'start' } });
   if (client) {
-    side.append(h('div.card.pad',
-      h('p.eyebrow', { style: { marginBottom: '8px' } }, 'Client'),
-      h('a', { href: `#/clients/${client.id}`, style: { fontWeight: 600, fontSize: '16px' } }, client.name),
-      client.phone ? h('div', { style: { marginTop: '6px' } }, h('a', { href: `tel:${client.phone}` }, client.phone)) : null,
-      client.email ? h('div', h('a', { href: `mailto:${client.email}` }, client.email)) : null));
-    const sc = client.siteCard || {};
-    if (sc.gate || sc.parking || sc.notes) {
-      side.append(h('div.card.pad', { style: { display: 'flex', gap: '12px' } }, icon('lock'),
-        h('div', h('strong', 'Site card'),
-          sc.gate ? h('div', `Gate ${sc.gate}`) : null, sc.parking ? h('div', sc.parking) : null, sc.notes ? h('div', sc.notes) : null)));
-    }
+    const field = (key, label, attrs = {}) => h('label.field', label, h('input.input', { value: S.client[key], ...attrs, oninput: (e) => { S.client[key] = e.target.value; changed(); } }));
+    side.append(h('div.card.pad', { style: { display: 'grid', gap: '12px' } },
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
+        h('div', { style: { flex: 1 } }, h('p.eyebrow', { style: { marginBottom: '4px' } }, 'Client'), h('a', { href: `#/clients/${client.id}`, style: { fontWeight: 600, fontSize: '16px' } }, client.name)),
+        client.phone ? h('a.btn', { href: `tel:${client.phone}` }, 'Call') : null,
+        client.email ? h('a.btn', { href: `mailto:${client.email}` }, 'Email') : null),
+      h('div.grid.cols-2', { style: { gap: '12px' } }, field('phone', 'Phone', { type: 'tel' }), field('email', 'Email', { type: 'email' }),
+        field('gate', 'Gate code'), field('parking', 'Parking')),
+      field('notes', 'Site notes', { placeholder: 'Pets, access, power' })));
   }
+  side.append(h('div.card.pad', h('label.field', 'Finished on', h('input.input', { type: 'date', value: S.job.endDate || '', style: { maxWidth: '200px' }, onchange: (e) => { S.job.endDate = e.target.value || null; changed(); } }))));
   if (job.legacy?.source === 'airtable') side.append(legacyCard(job));
-  side.append(h('div.card.pad',
-    h('p.eyebrow', { style: { marginBottom: '8px' } }, 'Dates'),
-    h('div', `Started ${job.startDate ? shortDate(job.startDate) : '—'}`),
-    job.endDate ? h('div', `Finished ${shortDate(job.endDate)}`) : null));
 
   host.append(h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: '20px' }, class: 'detail-grid' }, phaseList, side));
 }
@@ -163,41 +291,96 @@ function legacyCard(job) {
     h('p.muted', { style: { fontSize: '12.5px', margin: '8px 0 0' } }, 'Imported totals. Hub profit values your hours at the shop rate, so it can differ from Airtable\'s net rate.'));
 }
 
-const phaseHoursText = (r) => (!r.billable
-  ? `${r.minutes ? `${hours(r.minutes)} h · ` : ''}overhead`
-  : `${hours(r.minutes)}${r.estMinutes ? ` / ${hours(r.estMinutes)}` : ''} h`);
+// ---------- Phases and tasks ----------
+function tasksTab(host, { job, changed, recount, fields, save }) {
+  const clocked = new Map(phaseHours(job).map((r) => [r.n, r.minutes]));
+  /** Phase numbers that something recorded on the job points at. */
+  const used = () => [...(job.phases || []), ...store.allBlocks().filter((b) => b.jobId === job.id).map((b) => ({ n: b.phase })),
+    ...[...store.entriesForJob(job.id), ...store.tasksForJob(job.id), ...store.movesForJob(job.id), ...store.costsForJob(job.id)].map((x) => ({ n: x.phase }))].map((x) => x.n);
+  const setEstimate = (m) => { S.job.estMinutes = m; delete S.text.estMinutes; fields.setEstimate(); recount(); changed(); };
 
-/** The job's plan, read only: phases with their tasks. It's edited on the job form. */
-function phasesTab(host, job) {
-  const rows = new Map(phaseHours(job).map((r) => [r.n, r]));
-  const phases = (job.phases || []).filter((p) => p.on !== false);
-  host.append((job.phases || []).length
-    ? h('div.card.pad',
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' } },
-          h('h2.section-title', { style: { flex: 1 } }, 'Phases and tasks'),
-          h('a.btn', { href: `#/jobs/${job.id}/edit` }, icon('edit', { size: 18 }), 'Edit')),
-        phases.map((p) => h('div', { style: { padding: '10px 0', borderTop: '1px solid var(--line)' } },
-          h('div', { style: { display: 'flex', gap: '12px' } }, h('span', { style: { flex: 1, fontWeight: 600 } }, p.name),
-            h('span.num.muted', { style: { fontSize: '13px' } }, phaseHoursText(rows.get(p.n)))),
-          p.steps?.length ? h('ul.plan-read', p.steps.map((t) => h('li', t))) : null)))
-    : h('div.card.empty', h('h2', 'No phases'), h('p', 'This job has no phases yet.'),
-        h('button.btn.primary', { type: 'button', onclick: async () => {
-          const { phasesFromTemplate } = await import('../data/template.js');
-          store.update('jobs', job.id, { phases: phasesFromTemplate(store.settings().phaseTemplate) }, 'Added template phases');
-        } }, 'Add the starter phases')));
+  const tree = planTree({
+    phases: () => S.phases,
+    closed: S.folded,
+    hoursEditable: true,
+    newNumber: () => nextPhaseNumber(S.phases, used()),
+    clockedHours: (n) => (n != null && clocked.get(n) ? `${hours(clocked.get(n))} h` : ''),
+    onChange: changed,
+    actions: templateButtons({
+      plan: { get: () => S.phases, set: (p) => { S.phases = p; changed(); } },
+      canAdd: () => S.phases.some((p) => p.on !== false),
+      used, keep: (p) => clocked.get(p.n) > 0,
+      suggest: () => S.job.name.trim(),
+      onEstimate: (m) => {
+        if (S.job.estMinutes || !m) return null;
+        setEstimate(m);
+        return () => setEstimate(0);
+      },
+      tree: () => tree,
+    }),
+    tasks: {
+      timeText: (item) => { const t = item.task && store.task(item.task.id); return t ? planner.taskTimeText({ ...t, done: item.done }) : ''; },
+      onTime: async (p, item) => {
+        // The calendar needs the task as it will be saved.
+        if (isDirty()) {
+          if (!(await confirmSheet({ title: 'Save the job first?', message: 'You have changes that aren\'t saved. Save them, then schedule this task.', confirmLabel: 'Save and schedule', danger: false })) || !(await save())) return;
+        }
+        const t = item.task && store.task(item.task.id);
+        openScheduleSheet(t || { id: item.task?.id, title: item.title.trim(), jobId: job.id, phase: p.n, estMinutes: null });
+      },
+    },
+    summary: () => {
+      const sum = phaseMinutes(S.phases);
+      if (!sum) return null;
+      const est = S.job.estMinutes || 0;
+      return [h('span.num', sum === est ? `The phases add up to ${hours(sum)} h, the same as the time estimate.` : `The phases add up to ${hours(sum)} h. The job's time estimate is ${hours(est)} h.`),
+        sum === est ? null : h('button.btn.small', { type: 'button', style: { minHeight: '44px' }, onclick: () => { setEstimate(sum); tree.refresh(); } }, `Make the estimate ${hours(sum)} h`)];
+    },
+  });
+  host.append(h('div.card.pad', tree.el));
+  if (S.focus) { const f = S.focus; delete S.focus; tree[f]?.(); }
+  return tree;
 }
 
-const timeState = { all: false };
-function timeTab(host, job, client, p) {
-  const rows = phaseHours(job).filter((r) => r.on || r.minutes);
+// ---------- Cells that are fields ----------
+const phaseOptions = (cur) => [h('option', { value: '', selected: cur == null }, 'No phase'),
+  ...S.phases.filter((p) => !p.loose && (p.on !== false || p.n === cur)).map((p) => h('option', { value: p.n, selected: p.n === cur }, p.name || 'Unnamed phase'))];
+
+function dateCell(bag, doc, was, label, changed) {
+  const cur = edited(bag, { id: doc.id, date: was }, 'date');
+  return h('input.input.num.w-date', { type: 'date', value: cur || '', 'aria-label': label, onchange: (e) => { if (!e.target.value) { e.target.value = cur || was; return; } setEdit(bag, doc.id, 'date', e.target.value, was); changed(); } });
+}
+function textCell(bag, doc, key, label, changed, attrs = {}) {
+  return h('input.input.w-note', { value: edited(bag, doc, key) || '', 'aria-label': label, ...attrs, oninput: (e) => { setEdit(bag, doc.id, key, e.target.value, doc[key] || ''); changed(); } });
+}
+/** A number: what's typed is kept while it can't be read, and stops the save with `msg`. */
+function numberCell({ bag, id, key, was, show, parse, label, tab, msg, changed, after }) {
+  const k = `${bag}.${id}.${key}`;
+  const cur = edited(bag, { id, [key]: was }, key);
+  return h('input.input.num.w-num', { inputmode: 'decimal', value: S.bad[k]?.text ?? show(cur), 'aria-label': label, 'aria-invalid': S.bad[k] ? 'true' : null, oninput: (e) => {
+    const v = parse(e.target.value);
+    if (v == null || Number.isNaN(v)) { S.bad[k] = { tab, msg, text: e.target.value }; e.target.setAttribute('aria-invalid', 'true'); } else {
+      delete S.bad[k]; e.target.removeAttribute('aria-invalid');
+      setEdit(bag, id, key, v, was);
+      after?.(v);
+    }
+    changed();
+  } });
+}
+
+// ---------- Time ----------
+function timeTab(host, ctx) {
+  const { job, changed } = ctx;
+  const rows = phaseHours({ ...job, phases: S.phases.filter((x) => !x.loose) }).filter((r) => r.on || r.minutes);
   const max = Math.max(1, ...rows.map((r) => Math.max(r.estMinutes, r.minutes)));
   const entries = [...store.entriesForJob(job.id), ...store.leadEntriesFor(job.id)]
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.start || '').localeCompare(a.start || ''));
   const lead = store.leadEntriesFor(job.id).reduce((a, t) => a + entryMinutes(t), 0);
   const guessed = store.entriesForJob(job.id).filter((t) => t.phaseGuessed).length;
-  const shown = timeState.all ? entries : entries.slice(0, 40);
+  const shown = S.allTime ? entries : entries.slice(0, 40);
   const r = store.running();
   const onThis = r && r.jobId === job.id;
+  const shopRate = store.settings().shopRateCents;
 
   const byPhase = h('div.card.pad',
     h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '12px', marginBottom: '10px', flexWrap: 'wrap' } },
@@ -209,84 +392,126 @@ function timeTab(host, job, client, p) {
       h('span.num', `${hours(row.minutes)}/${row.estMinutes ? hours(row.estMinutes) : '–'} h`,
         row.overMinutes ? h('span.sub.neg', `+${hours(row.overMinutes)} h`) : null))))
       : h('p.muted', 'This job has no phases. Hours still count toward profit.'),
-    guessed ? h('p.muted', { style: { fontSize: '13px', margin: '12px 0 0' } }, `${guessed} TSheets entries have a phase guessed from the note. Open one to fix it; money isn't affected.`) : null);
+    guessed ? h('p.muted', { style: { fontSize: '13px', margin: '12px 0 0' } }, `${guessed} TSheets entries have a phase guessed from the note. Pick another below to fix one; money isn't affected.`) : null);
 
-  const table = entries.length ? h('div', { style: { overflowX: 'auto' } }, h('table.table',
-    h('thead', h('tr', h('th', 'Date'), h('th', 'Phase'), h('th', 'Note'), h('th.r', 'Hours'), h('th.r', `At ${money(store.settings().shopRateCents, { whole: true })}`), h('th', h('span.sr-only', 'Actions')))),
-    h('tbody', shown.map((t) => h('tr.link', { onclick: () => openEntrySheet({ id: t.id }), oncontextmenu: (e) => { e.preventDefault(); entryMenu(t, { x: e.clientX, y: e.clientY }); } },
-      h('td.num', { style: { whiteSpace: 'nowrap' } }, shortDate(t.date)),
-      h('td', t.jobId ? (t.phase != null ? clock.phaseLabel(t) : h('span.muted', 'No phase')) : h('span', h(`span.cat-dot.cat-${catOf(t)}`), ' Lead and design'),
-        t.phaseGuessed ? h('span.sub', 'guessed') : null),
-      h('td', h('span.clip2', t.note || '')),
-      h('td.r.num', isRunning(t) ? h('span.chip.st-warn', 'Running') : hm(entryMinutes(t))),
-      h('td.r.num', t.jobId ? money(Math.round((entryMinutes(t) / 60) * store.settings().shopRateCents)) : h('span.muted', 'overhead')),
-      h('td.r', h('button.icon-btn', { type: 'button', 'aria-label': 'Entry actions', onclick: (e) => { e.stopPropagation(); entryMenu(t, { from: e.currentTarget }); } }, icon('more'))))))))
+  function row(t) {
+    const actions = h('td.r', h('button.icon-btn', { type: 'button', 'aria-label': 'Entry actions', onclick: (e) => entryMenu(t, { from: e.currentTarget }) }, icon('more')));
+    if (isRunning(t)) {
+      return h('tr', h('td.num', shortDate(t.date)), h('td', S.phases.find((x) => x.n === t.phase)?.name || h('span.muted', 'No phase')), h('td', store.task(t.taskId)?.title || ''), h('td', t.note || ''),
+        h('td.r', h('span.chip.st-warn', 'Running')), h('td'), actions);
+    }
+    const value = h('td.r.num');
+    const showValue = (m) => { value.replaceChildren(t.jobId ? money(Math.round((m / 60) * shopRate)) : h('span.muted', 'overhead')); };
+    const taskCell = h('td');
+    const drawTask = () => {
+      const cur = edited('entries', t, 'taskId') || null;
+      const list = taskChoices({ jobId: job.id, phase: edited('entries', t, 'phase') ?? null, taskId: cur }, true);
+      taskCell.replaceChildren(list.length ? h('select.input.w-pick', { 'aria-label': 'Task', onchange: (e) => {
+        const task = store.task(e.target.value);
+        setEdit('entries', t.id, 'taskId', e.target.value || null, t.taskId || null);
+        if (task?.phase != null) { setEdit('entries', t.id, 'phase', task.phase, t.phase ?? null); phase.value = String(task.phase); drawTask(); }
+        changed();
+      } }, h('option', { value: '' }, 'No task'), list.map((x) => h('option', { value: x.id, selected: x.id === cur }, x.title))) : h('span.muted', { style: { paddingLeft: '12px' } }, '—'));
+    };
+    const phase = h('select.input.w-pick', { 'aria-label': 'Phase', onchange: (e) => {
+      const n = e.target.value === '' ? null : Number(e.target.value);
+      setEdit('entries', t.id, 'phase', n, t.phase ?? null);
+      const cur = edited('entries', t, 'taskId');
+      if (cur && store.task(cur)?.phase !== n) setEdit('entries', t.id, 'taskId', null, t.taskId || null);
+      drawTask(); changed();
+    } }, phaseOptions(edited('entries', t, 'phase')));
+    if (t.jobId) drawTask();
+    showValue(edited('entries', { id: t.id, minutes: entryMinutes(t) }, 'minutes'));
+    return h('tr', { oncontextmenu: (e) => { if (e.target.matches('input')) return; e.preventDefault(); entryMenu(t, { x: e.clientX, y: e.clientY }); } },
+      h('td', dateCell('entries', t, t.date, 'Date', changed)),
+      h('td', t.jobId ? phase : h('span', { style: { paddingLeft: '12px', whiteSpace: 'nowrap' } }, h(`span.cat-dot.cat-${catOf(t)}`), ' Lead and design'), t.phaseGuessed ? h('span.sub', { style: { paddingLeft: '12px' } }, 'guessed') : null),
+      taskCell,
+      h('td', textCell('entries', t, 'note', 'Note', changed, { placeholder: 'Note' })),
+      h('td.r', numberCell({ bag: 'entries', id: t.id, key: 'minutes', was: entryMinutes(t), show: hoursInput, parse: (x) => parseHours(x) || NaN, label: 'Hours', tab: 'time', msg: 'Use hours for the time entry, like 2.5.', changed, after: showValue })),
+      value, actions);
+  }
+
+  const table = entries.length ? h('div', { style: { overflowX: 'auto' } }, h('table.table.edit-table',
+    h('thead', h('tr', h('th', 'Date'), h('th', 'Phase'), h('th', 'Task'), h('th', 'Note'), h('th.r', 'Hours'), h('th.r', `At ${money(shopRate, { whole: true })}`), h('th', h('span.sr-only', 'Actions')))),
+    h('tbody', shown.map(row))))
     : h('p.muted', { style: { margin: 0 } }, 'No time on this job yet.');
 
-  host.append(h('div', { style: { display: 'grid', gap: '20px' } },
-    h('div.card.pad', { style: { display: 'flex', gap: '24px', flexWrap: 'wrap', alignItems: 'center' } },
-      h('div.stat', h('p.eyebrow', 'Job hours'), h('div.val', `${hours(p.minutes)} h`), p.estMinutes ? h('div.note', `of ${hours(p.estMinutes)} h estimated`) : null),
-      h('div.stat', h('p.eyebrow', 'Labor value'), h('div.val', money(p.laborCents))),
+  host.append(h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '20px' } },
+    h('div.card.pad', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' } },
       lead ? h('div.stat', h('p.eyebrow', 'Lead and design'), h('div.val', `${hours(lead)} h`), h('div.note', 'Overhead, not billed')) : null,
-      h('div', { style: { flex: 1 } }),
       onThis ? h('span.chip.st-warn', icon('time'), 'Clock running on this job')
-        : job.status !== 'closed' ? h('button.btn.primary.lg.clock-go', { type: 'button', onclick: () => openClockSheet({ jobId: job.id }) }, icon('play', { size: 20 }), r ? 'Switch clock here' : 'Start clock') : null,
+        : !isDone(job) ? h('button.btn.primary.lg.clock-go', { type: 'button', onclick: () => openClockSheet({ jobId: job.id }) }, icon('play', { size: 20 }), r ? 'Switch clock here' : 'Start clock') : null,
       h('button.btn', { type: 'button', onclick: () => openEntrySheet({ jobId: job.id }) }, icon('plus', { size: 18 }), 'Add time'),
       h('a.btn', { href: `#/profit/${job.id}` }, icon('profit', { size: 18 }), 'Profit detail')),
-    byPhase,
-    h('div.card.pad', { style: { display: 'grid', gap: '12px' } },
+    h('div.card.pad', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '12px' } },
       h('div', { style: { display: 'flex', alignItems: 'baseline' } }, h('h2.section-title', { style: { flex: 1 } }, 'Entries'), h('span.muted.num', `${entries.length}`)),
       table,
-      entries.length > shown.length ? h('button.btn', { type: 'button', onclick: () => { timeState.all = true; clear(host); timeTab(host, job, client, p); } }, `Show all ${entries.length}`) : null)));
+      entries.length > shown.length ? h('button.btn', { type: 'button', onclick: () => { S.allTime = true; ctx.redraw(); } }, `Show all ${entries.length}`) : null),
+    byPhase));
 }
-// Materials (addendum B): "From stock" pulls at the average cost when pulled, plus "Other costs"
-// that never pass through inventory. Both count in running profit.
-function materialsTab(host, job, client, p) {
+
+// ---------- Materials ----------
+// Addendum B: "From stock" pulls at the average cost when pulled, plus "Other costs" that never pass
+// through inventory. Both count in running profit.
+function materialsTab(host, ctx) {
+  const { job, changed } = ctx;
+  const p = ctx.profit();
   const moves = store.movesForJob(job.id);
   const costs = [...store.costsForJob(job.id)].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const stockCents = moves.reduce((s, m) => s + Math.round(-(m.qty || 0) * (m.unitCostCents || 0)), 0);
   const otherCents = costs.reduce((s, c) => s + (c.amountCents || 0), 0);
   const legacy = (job.legacy?.materialsCents || 0) + (job.legacy?.hiredLaborCents || 0);
-  const phaseName = (n) => (job.phases || []).find((x) => x.n === n)?.name;
   const returned = new Map();
   for (const m of moves) if (m.kind === 'return' && m.returnOf) returned.set(m.returnOf, (returned.get(m.returnOf) || 0) + m.qty);
 
   const stockRows = moves.map((m) => {
     const it = store.item(m.itemId);
-    const left = m.kind === 'pull' ? -m.qty - (returned.get(m.id) || 0) : 0;
+    const unit = m.unit || it?.unit || '';
+    const back = returned.get(m.id) || 0;
+    const left = m.kind === 'pull' ? -m.qty - back : 0;
+    const day = localDate(new Date(m.at));
+    const total = h('td.r.num', money(Math.round(-(m.qty || 0) * (m.unitCostCents || 0))));
+    const name = h('td', it ? h('a', { href: `#/inventory/${it.id}` }, it.name) : (m.itemName || 'Deleted item'), m.kind === 'return' ? h('span.sub', 'Returned to stock') : null);
+    if (m.kind !== 'pull') return h('tr', h('td.num', { style: { paddingLeft: '18px' } }, shortDate(m.at)), name, h('td.r.num', `${qtyText(-m.qty)} ${unit}`), h('td.r.num', money(Math.round(m.unitCostCents || 0))), total, h('td'));
     return h('tr',
-      h('td.num', shortDate(m.at)),
-      h('td', it ? h('a', { href: `#/inventory/${it.id}` }, it.name) : (m.itemName || 'Deleted item'), m.kind === 'return' ? h('span.sub', 'Returned to stock') : null),
-      h('td.r.num', `${qtyText(-m.qty)} ${m.unit || it?.unit || ''}`),
-      h('td.r.num', money(Math.round(m.unitCostCents || 0))),
-      h('td.r.num', money(Math.round(-(m.qty || 0) * (m.unitCostCents || 0)))),
+      h('td', dateCell('moves', m, day, 'Date', changed)), name,
+      h('td.r', h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
+        numberCell({ bag: 'moves', id: m.id, key: 'pulled', was: -m.qty, show: (v) => String(v), label: `Quantity of ${m.itemName || it?.name || 'item'}`, tab: 'materials',
+          msg: back ? `Quantity can't be less than the ${qtyText(back)} already returned.` : 'Use a quantity above zero.',
+          parse: (x) => { const v = /^\s*\d*\.?\d+\s*$/.test(x) ? pullQty(unit, Number(x)) : NaN; return v > 0 && v >= back ? v : NaN; },
+          changed, after: (v) => { total.textContent = money(Math.round(v * (m.unitCostCents || 0))); } }), h('span.num', unit))),
+      h('td.r.num', money(Math.round(m.unitCostCents || 0))), total,
       h('td.r', left > 0 ? h('button.btn', { type: 'button', onclick: () => returnSheet(m, left) }, 'Return') : null));
   });
-  const costRows = costs.map((c) => h('tr.link', { onclick: () => openJobCostSheet({ jobId: job.id, costId: c.id }) },
-    h('td.num', shortDate(c.date)),
-    h('td', h('span.title', c.vendor || '—'), h('span.sub', [c.description, c.phase != null ? `Ph ${c.phase} ${phaseName(c.phase) || ''}`.trim() : null].filter(Boolean).join(' · '))),
-    h('td.r.num', money(c.amountCents)),
-    h('td.r', h('button.btn', { type: 'button', onclick: (e) => { e.stopPropagation(); openJobCostSheet({ jobId: job.id, costId: c.id }); } }, 'Edit'))));
+  const costRows = costs.map((c) => h('tr',
+    h('td', dateCell('costs', c, c.date || '', 'Date', changed)),
+    h('td', textCell('costs', c, 'vendor', 'Vendor', changed, { placeholder: 'Vendor' })),
+    h('td', textCell('costs', c, 'description', 'What for', changed, { placeholder: 'What for' })),
+    h('td', h('select.input.w-pick', { 'aria-label': 'Phase', onchange: (e) => { setEdit('costs', c.id, 'phase', e.target.value === '' ? null : Number(e.target.value), c.phase ?? null); changed(); } }, phaseOptions(edited('costs', c, 'phase')))),
+    h('td.r', numberCell({ bag: 'costs', id: c.id, key: 'amountCents', was: c.amountCents, show: moneyInput, parse: parseMoney, label: 'Amount', tab: 'materials', msg: 'Use a number for the cost, like 850 or 850.00.', changed })),
+    h('td.r', h('button.icon-btn', { type: 'button', 'aria-label': `Delete ${c.vendor || c.description || 'cost'}`, title: 'Delete', onclick: async () => {
+      if (await confirmSheet({ title: 'Delete this cost?', message: `${c.vendor || c.description} · ${money(c.amountCents)} comes off ${job.name}.` })) { delete S.costs[c.id]; delete S.bad[`costs.${c.id}.amountCents`]; store.remove('jobCosts', c.id, `Deleted ${c.vendor || 'cost'} from ${job.name}`); }
+    } }, icon('trash', { size: 18 })))));
 
-  const section = (title, total, actions, table, empty) => h('div.card.pad', { style: { display: 'grid', gap: '12px' } },
+  const section = (title, total, table, empty) => h('div.card.pad', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '12px' } },
     h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '12px', flexWrap: 'wrap' } },
-      h('h2.section-title', { style: { flex: 1 } }, title), h('span.num', { style: { fontWeight: 600 } }, money(total)), actions),
+      h('h2.section-title', { style: { flex: 1 } }, title), h('span.num', { style: { fontWeight: 600 } }, money(total))),
     table || h('p.muted', { style: { margin: 0 } }, empty));
+  const sheet = (heads, rows) => h('div', { style: { overflowX: 'auto' } }, h('table.table.edit-table', h('thead', h('tr', heads, h('th', h('span.sr-only', 'Actions')))), h('tbody', rows)));
 
-  host.append(h('div', { style: { display: 'grid', gap: '20px' } },
+  host.append(h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '20px' } },
     h('div.card.pad', { style: { display: 'flex', gap: '24px', flexWrap: 'wrap', alignItems: 'center' } },
-      h('div.stat', h('p.eyebrow', 'Materials so far'), h('div.val', money(p.materialsCents))),
-      h('div.stat', h('p.eyebrow', 'Estimate'), h('div.val', money(job.materialsEstimateCents || 0)),
-        job.materialsEstimateCents ? h('div.note', `${Math.round((p.materialsCents / job.materialsEstimateCents) * 100)}% used`) : null),
+      h('div.stat', h('p.eyebrow', 'Materials so far'), h('div.val', money(p.materialsCents)),
+        S.job.materialsEstimateCents ? h('div.note', `${Math.round((p.materialsCents / S.job.materialsEstimateCents) * 100)}% of the ${money(S.job.materialsEstimateCents)} estimate`) : null),
       legacy ? h('div.stat', h('p.eyebrow', 'From Airtable'), h('div.val', money(legacy)), h('div.note', 'Imported totals')) : null,
       h('div', { style: { flex: 1 } }),
       h('button.btn.primary', { type: 'button', onclick: () => openPullSheet({ jobId: job.id }) }, icon('box', { size: 18 }), 'Pull from stock'),
       h('button.btn', { type: 'button', onclick: () => openJobCostSheet({ jobId: job.id }) }, icon('plus', { size: 18 }), 'Other cost')),
-    section('From stock', stockCents, null,
-      stockRows.length ? h('div', { style: { overflowX: 'auto' } }, h('table.table', h('thead', h('tr', h('th', 'Date'), h('th', 'Item'), h('th.r', 'Qty'), h('th.r', 'Unit cost'), h('th.r', 'Cost'), h('th', h('span.sr-only', 'Actions')))), h('tbody', stockRows))) : null,
+    section('From stock', stockCents,
+      stockRows.length ? sheet([h('th', 'Date'), h('th', 'Item'), h('th.r', 'Qty'), h('th.r', 'Unit cost'), h('th.r', 'Cost')], stockRows) : null,
       'Nothing pulled yet. Use Pull from stock after a CNC run or when you take finish off the shelf.'),
-    section('Other costs', otherCents, null,
-      costRows.length ? h('div', { style: { overflowX: 'auto' } }, h('table.table', h('thead', h('tr', h('th', 'Date'), h('th', 'Vendor and what for'), h('th.r', 'Amount'), h('th', h('span.sr-only', 'Actions')))), h('tbody', costRows))) : null,
+    section('Other costs', otherCents,
+      costRows.length ? sheet([h('th', 'Date'), h('th', 'Vendor'), h('th', 'What for'), h('th', 'Phase'), h('th.r', 'Amount')], costRows) : null,
       'Outsourced finishing (e.g. Roberts Refinishing), one-off purchases, delivery fees and subcontractors go here.'),
     airtableUseSection(job)));
 }
@@ -338,23 +563,7 @@ function returnSheet(move, max) {
   });
 }
 
-function tasksTab(host, job) {
-  const hasTemplate = (job.phases || []).some((p) => p.on !== false && p.steps?.length);
-  host.append(h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '16px' } },
-    h('button.btn.primary', { type: 'button', onclick: () => openTaskSheet({ draft: { jobId: job.id } }) }, icon('plus', { size: 18 }), 'Add task'),
-    hasTemplate ? h('button.btn', { type: 'button', title: 'Puts every task listed under this job\'s phases on your Tasks screen. Ones already there are skipped.', onclick: () => {
-      const n = planner.addStarterTasks(job.id);
-      if (!n) toast('Every task in the phases is already on your Tasks screen');
-    } }, icon('tasks', { size: 18 }), 'Add starter tasks from phases') : null,
-    h('button.btn', { type: 'button', onclick: () => openFinishingSheet(job.id) }, icon('calendar', { size: 18 }), 'Add finishing schedule'),
-    h('a.btn.ghost', { href: '#/tasks' }, 'All tasks')),
-  jobTasksPanel(job));
-}
-
-function notesTab(host, job) {
-  const ta = h('textarea.input', { rows: 12, 'aria-label': 'Job notes' }, job.notes || '');
-  let t;
-  ta.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => store.update('jobs', job.id, { notes: ta.value }), 600); });
-  ta.addEventListener('blur', () => { clearTimeout(t); if (ta.value !== (job.notes || '')) store.update('jobs', job.id, { notes: ta.value }); });
-  host.append(h('div.card.pad', h('label.field', 'Notes', ta, h('span.hint', 'Saves as you type, on this device first.'))));
+// ---------- Notes ----------
+function notesTab(host, { changed }) {
+  host.append(h('div.card.pad', h('label.field', 'Notes', h('textarea.input', { rows: 14, oninput: (e) => { S.job.notes = e.target.value; changed(); } }, S.job.notes || ''))));
 }

@@ -4,10 +4,12 @@
 import * as store from './store.js';
 import * as clock from './clock.js';
 import { newId } from '../lib/ids.js';
-import { localDate, addDays } from '../lib/time.js';
+import { localDate, addDays, entryMinutes } from '../lib/time.js';
+import { relistTask } from '../lib/phases.js';
 import {
-  blockSpan, isoAt, nextWorkDay, placeSlot, clockLabel, firstFreeSlot, hhmm, nextRepeat, pushLater, clockLabelAmPm, scheduleSteps, DAY,
+  blockSpan, isoAt, nextWorkDay, placeSlot, clockLabel, firstFreeSlot, hhmm, nextRepeat, pushLater, clockLabelAmPm, scheduleSteps, taskSlot, span, DAY,
 } from '../lib/plan.js';
+import { isDone, statusRank } from '../lib/job-lists.js';
 
 const s = () => store.settings();
 export const dayStartMin = () => hhmm(s().workingDay?.start) ?? 7 * 60;
@@ -41,9 +43,8 @@ export function catFor({ jobId, projectId }) {
 }
 /** Jobs that take tasks: open jobs first (most recent), then nothing closed. */
 export function openJobs() {
-  const order = { 'in-progress': 0, finishing: 1, installing: 2, quoted: 3, lead: 4, 'on-hold': 5 };
-  return store.jobs().filter((j) => j.status !== 'closed')
-    .sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || (b.startDate || '').localeCompare(a.startDate || ''));
+  return store.jobs().filter((j) => !isDone(j))
+    .sort((a, b) => statusRank(a.status) - statusRank(b.status) || (b.startDate || '').localeCompare(a.startDate || ''));
 }
 /** Words quick add matches against "#mudroom", "#araujo", "#cnc". */
 export function quickAddTargets() {
@@ -67,28 +68,44 @@ export function createTask(data, label) {
 }
 export function updateTask(id, patch, label) {
   const t = store.task(id);
-  store.update('tasks', id, patch, label || `Changed "${t?.title || 'task'}"`);
+  const ops = [{ type: 'merge', coll: 'tasks', id, data: patch }];
+  if (t && ('title' in patch || 'phase' in patch || 'jobId' in patch)) {
+    const to = { ...t, ...patch };
+    ops.push(...relistOps(t, to.jobId === t.jobId && to.phase != null ? to : null));
+  }
+  store.batch(ops, label || `Changed "${t?.title || 'task'}"`);
 }
-export function setTaskDone(id, done = true) {
-  const t = store.task(id);
-  if (!t) return;
+/** The job lists its tasks too; keep that in step when one is renamed, moved or deleted here. */
+function relistOps(t, to) {
+  const j = t.jobId && store.job(t.jobId);
+  if (!j || t.phase == null || t.carriedTo) return [];
+  const twin = store.tasksForJob(j.id).some((x) => x.id !== t.id && !x.carriedTo && x.phase === t.phase && x.title.trim().toLowerCase() === t.title.trim().toLowerCase());
+  const phases = twin ? null : relistTask(j.phases, t, to);
+  return phases ? [{ type: 'merge', coll: 'jobs', id: j.id, data: { phases } }] : [];
+}
+/** Ops that tick or untick a task. A repeating one makes its next when ticked, Todoist style. */
+function doneOps(t, done) {
+  const { id } = t;
   const ops = [{ type: 'merge', coll: 'tasks', id, data: { done, doneAt: done ? new Date().toISOString() : null } }];
-  // A repeating task makes its next one when ticked, Todoist style.
-  let repeated = false;
   if (done && t.repeat && !(t.nextId && store.task(t.nextId))) {
     const due = nextRepeat(t.due, t.repeat);
     const nextId = newId();
     const next = { ...strip(t), done: false, doneAt: null, due, blockId: null, carriedTo: null, carriedFrom: null, nextId: null, checklist: (t.checklist || []).map((c) => ({ ...c, done: false })) };
     ops.push({ type: 'create', coll: 'tasks', id: nextId, data: next });
     ops[0].data.nextId = nextId;
-    repeated = true;
   }
-  ops.push(...touch(t.blockId));
-  store.batch(ops, done ? `Done: ${t.title}${repeated ? ' (next one added)' : ''}` : `Not done: ${t.title}`);
+  return [...ops, ...touch(t.blockId)];
+}
+export function setTaskDone(id, done = true) {
+  const t = store.task(id);
+  if (!t) return;
+  const ops = doneOps(t, done);
+  store.batch(ops, done ? `Done: ${t.title}${ops.some((o) => o.type === 'create') ? ' (next one added)' : ''}` : `Not done: ${t.title}`);
 }
 export function deleteTask(id) {
   const t = store.task(id);
-  store.remove('tasks', id, `Deleted task: ${t?.title || ''}`);
+  if (!t) return;
+  store.batch([{ type: 'delete', coll: 'tasks', id }, ...relistOps(t, null), ...touch(t.blockId)], `Deleted task: ${t.title}`);
 }
 export function duplicateTask(id) {
   const t = store.task(id);
@@ -148,14 +165,78 @@ export function clearTaskSlot(taskId) {
 }
 export function unscheduleTask(taskId) {
   const t = store.task(taskId);
-  store.batch([{ type: 'merge', coll: 'tasks', id: taskId, data: { blockId: null, slot: null } }, ...touch(t.blockId)], `Unscheduled "${t.title}"`);
+  store.batch([{ type: 'merge', coll: 'tasks', id: taskId, data: { blockId: nextBlockId(t, t.blockId), slot: null } }, ...touch(t.blockId)], `Unscheduled "${t.title}"`);
+}
+/** The block a task falls back to when it comes out of one: another of its sittings, if it has any. */
+const nextBlockId = (t, not) => store.blocksForTask(t.id).find((b) => b.id !== not)?.id || null;
+
+// ---------- Sittings and time worked ----------
+// A task can be planned in several sittings. The first is task.blockId (a block of its own, or a place
+// in a shared one); the others are blocks made for it, with block.taskId. Time worked is a different
+// thing: the clocked time entries with this task on them.
+
+/** Every sitting planned for a task, in order: [{ block, date, a, b, minutes, own }]. own: the block is only for this task. */
+export function sittings(t) {
+  const first = t.blockId && store.block(t.blockId);
+  const blocks = [...(first ? [first] : []), ...store.blocksForTask(t.id).filter((b) => b.id !== first?.id)];
+  return blocks.map((block) => {
+    const sp = blockSpan(block);
+    const own = block.taskId === t.id;
+    const slot = !own && !block.allDay ? taskSlot(t, sp) : null;
+    const alone = own || store.tasksInBlock(block.id).length < 2;
+    const { a, b } = slot || sp;
+    return { block, date: block.date, a, b, own, minutes: block.allDay ? 0 : slot || alone ? b - a : Math.min(t.estMinutes || 0, b - a) };
+  }).sort((x, y) => x.date.localeCompare(y.date) || x.a - y.a);
+}
+/** The task and any earlier ones it was carried over from: time worked on those is still this task's. */
+function withCarried(t) {
+  const out = [t];
+  for (let p = t.carriedFrom && store.task(t.carriedFrom); p && !out.includes(p); p = p.carriedFrom && store.task(p.carriedFrom)) out.push(p);
+  return out;
+}
+export const workedEntries = (t) => withCarried(t).flatMap((x) => store.entriesForTask(x.id)).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.start || '').localeCompare(b.start || ''));
+export const workedMinutes = (t) => workedEntries(t).reduce((n, e) => n + entryMinutes(e), 0);
+/** A task's time in a few words: "7h 30m worked", or what's planned while nothing is clocked. '' for neither. */
+export function taskTimeText(t) {
+  const worked = workedMinutes(t);
+  const list = sittings(t);
+  const planned = list.reduce((n, x) => n + x.minutes, 0);
+  const out = worked ? [`${span(worked)} worked`] : [];
+  if (t.done) return out[0] || (planned ? `${span(planned)} planned` : '');
+  const now = localDate();
+  const next = list.find((x) => x.date >= now) || (worked ? null : list.at(-1));
+  if (next) out.push(`${new Date(`${next.date}T12:00:00`).toLocaleDateString('en-US', next.date > addDays(now, 6) || next.date < now ? { month: 'short', day: 'numeric' } : { weekday: 'short' })} ${next.block.allDay ? '' : clockLabelAmPm(next.a)}`.trim() + (list.length > 1 ? `, ${list.length} times` : ''));
+  return out.join(' · ');
+}
+/** How long the next sitting should be: what's left of the estimate, or an hour. */
+export function nextLength(t) {
+  const left = (t.estMinutes || 0) - sittings(t).reduce((n, x) => n + x.minutes, 0);
+  return left >= 15 ? left : 60;
+}
+/**
+ * Plan another sitting for a task. `t` can be a draft without an id (a task that's only listed on the
+ * job so far); it becomes a real one in the same step. Returns the task's id.
+ */
+export function addSitting(t, date, a, minutes) {
+  const id = t.id || newId();
+  const ops = [];
+  const blockId = newId();
+  if (!t.id) ops.push({ type: 'create', coll: 'tasks', id, data: { ...listedTask(t.title, t.jobId, t.phase ?? null, Date.now()), blockId, due: date } });
+  else if (!(t.blockId && store.block(t.blockId))) ops.push({ type: 'merge', coll: 'tasks', id, data: { blockId, slot: null, due: date } });
+  ops.unshift({ type: 'create', coll: 'blocks', id: blockId, data: blockData({ title: t.title, jobId: t.jobId, phase: t.phase, projectId: t.projectId, date, a, b: Math.min(DAY, a + minutes), taskId: id }) });
+  store.batch(ops, `Scheduled "${t.title}" ${dayWord(date)} ${clockLabelAmPm(a)}`);
+  return id;
+}
+/** Take one sitting off: its own block goes; from a shared block, only the task comes out. */
+export function removeSitting(t, x) {
+  if (x.own) deleteBlock(x.block.id); else unscheduleTask(t.id);
 }
 /** Drop a task on empty time: it becomes a block of its own (spec 7, Move). */
 export function scheduleTask(taskId, date, startMin) {
   const t = store.task(taskId);
   if (!t) return null;
   const len = Math.max(15, t.estMinutes || 60);
-  const data = blockData({ title: t.title, jobId: t.jobId, phase: t.phase, projectId: t.projectId, date, a: startMin, b: startMin + len });
+  const data = blockData({ title: t.title, jobId: t.jobId, phase: t.phase, projectId: t.projectId, date, a: startMin, b: startMin + len, taskId });
   const blockId = newId();
   store.batch([
     { type: 'create', coll: 'blocks', id: blockId, data },
@@ -163,40 +244,54 @@ export function scheduleTask(taskId, date, startMin) {
   ], `Scheduled "${t.title}" ${dayWord(date)} ${clockLabelAmPm(startMin)}`);
   return blockId;
 }
-const starterTask = (title, jobId, phase, order) => ({ title, jobId, projectId: null, phase, estMinutes: null, due: null, priority: 4, repeat: '', notes: '', checklist: [], blockId: null, done: false, doneAt: null, carriedTo: null, carriedFrom: null, order, source: 'template' });
-
-/** Make the job's real tasks from the ones listed under its phases (skipping any it already has). */
-export function addStarterTasks(jobId) {
-  const j = store.job(jobId);
-  if (!j) return 0;
-  const have = new Set(store.tasksForJob(jobId).map((t) => `${t.phase}|${t.title.toLowerCase()}`));
-  const ops = [];
+const listedTask = (title, jobId, phase, order, done = false) => ({ title, jobId, projectId: null, phase, estMinutes: null, due: null, priority: 4, repeat: '', notes: '', checklist: [], blockId: null, done, doneAt: done ? new Date().toISOString() : null, carriedTo: null, carriedFrom: null, order, source: 'template' });
+/** Ops that turn listed tasks into real ones. Each item is told its new task, so it can be scheduled at once. */
+function addTaskOps(jobId, add) {
   let order = Date.now();
-  for (const p of j.phases || []) {
-    if (p.on === false) continue;
-    for (const step of p.steps || []) {
-      if (have.has(`${p.n}|${step.toLowerCase()}`)) continue;
-      ops.push({ type: 'create', coll: 'tasks', data: starterTask(step, jobId, p.n, order++) });
-    }
-  }
-  if (ops.length) store.batch(ops, `Added ${ops.length} starter tasks to ${j.name}`);
-  return ops.length;
+  return add.map((x) => {
+    const id = newId();
+    if (x.item) x.item.task = { id, title: x.title, phase: x.phase, done: x.done };
+    return { type: 'create', coll: 'tasks', id, data: listedTask(x.title, jobId, x.phase, order++, x.done) };
+  });
+}
+
+export function makeListedTask(t) {
+  const [op] = addTaskOps(t.jobId, [{ title: t.title, phase: t.phase ?? null, done: false }]);
+  store.batch([op], `On your Tasks list: ${t.title}`);
+  return op.id;
+}
+
+/** A new job, with its tasks when it's already going ahead. Returns its id. */
+export function createJob(data, add, label) {
+  const id = newId();
+  store.batch([{ type: 'create', coll: 'jobs', id, data }, ...addTaskOps(id, add)], label);
+  return id;
 }
 
 /**
- * Save an edited job together with what the edit means for its tasks (lib/phases.js taskChanges),
- * as one undo step.
+ * Save the job page as one undo step: the job's changed fields, what that means for its tasks
+ * (lib/phases.js taskChanges), and any other docs edited on the page (`ops`).
  */
-export function saveJob(id, data, { change, add, remove }, label) {
-  let order = Date.now();
-  const blockIds = new Set([...change.map((c) => c.task), ...remove].map((t) => t.blockId).filter(Boolean));
-  store.batch([
-    { type: 'set', coll: 'jobs', id, data },
-    ...change.map((c) => ({ type: 'merge', coll: 'tasks', id: c.task.id, data: { title: c.title, phase: c.phase } })),
-    ...add.map((a) => ({ type: 'create', coll: 'tasks', data: starterTask(a.title, id, a.phase, order++) })),
-    ...remove.map((t) => ({ type: 'delete', coll: 'tasks', id: t.id })),
-    ...[...blockIds].flatMap(touch),
-  ], label);
+export function saveJob(id, patch, { change = [], add = [], remove = [] }, ops, label) {
+  const today = localDate();
+  const all = [{ type: 'merge', coll: 'jobs', id, data: patch }, ...ops, ...addTaskOps(id, add)];
+  for (const { id: tid, data } of change) {
+    const t = store.task(tid);
+    if (!t) continue; // deleted somewhere else meanwhile
+    const { done, ...rest } = data;
+    if (Object.keys(rest).length) all.push({ type: 'merge', coll: 'tasks', id: tid, data: rest }, ...touch(t.blockId));
+    if (done !== undefined && done !== !!t.done) all.push(...doneOps({ ...t, ...rest }, done));
+  }
+  for (const { id: tid } of remove) {
+    const t = store.task(tid);
+    if (!t) continue;
+    all.push({ type: 'delete', coll: 'tasks', id: tid }, ...touch(t.blockId));
+    // Blocks still to come that were only for this task go with it; past ones stay as history.
+    for (const b of store.blocksForTask(tid)) if (b.date >= today) all.push(deleteBlockOp(b));
+  }
+  // A block both touched and deleted: the delete has to win.
+  const gone = new Set(all.filter((o) => o.coll === 'blocks' && (o.type === 'delete' || o.data.deleted)).map((o) => o.id));
+  store.batch(all.filter((o) => !(o.coll === 'blocks' && gone.has(o.id) && o.type === 'merge' && !o.data.deleted)), label);
 }
 
 // ---------- Blocks ----------
@@ -219,12 +314,13 @@ export function updateBlock(id, patch, label) {
   const b = store.block(id);
   store.update('blocks', id, patch, label || `Changed ${b?.title || 'block'}`);
 }
+const deleteBlockOp = (b) => (b.gId ? { type: 'merge', coll: 'blocks', id: b.id, data: { deleted: true } } : { type: 'delete', coll: 'blocks', id: b.id });
 /** Delete a block. One that reached Google is marked, and the sync deletes the event, then the block. */
 export function deleteBlock(id) {
   const b = store.block(id);
   if (!b) return;
-  const ops = store.tasksInBlock(id).map((t) => ({ type: 'merge', coll: 'tasks', id: t.id, data: { blockId: null } }));
-  ops.unshift(b.gId ? { type: 'merge', coll: 'blocks', id, data: { deleted: true } } : { type: 'delete', coll: 'blocks', id });
+  const ops = store.tasksInBlock(id).map((t) => ({ type: 'merge', coll: 'tasks', id: t.id, data: { blockId: nextBlockId(t, id), slot: null } }));
+  ops.unshift(deleteBlockOp(b));
   store.batch(ops, `Deleted ${b.title || 'block'}`);
 }
 
@@ -289,7 +385,9 @@ export function copyBlockToTomorrow(id) {
   // Unfinished tasks in the block come along as copies; the originals stay, carried over.
   const open = store.tasksInBlock(id).filter((t) => !t.done);
   for (const t of open) {
-    ops.push({ type: 'create', coll: 'tasks', data: { ...strip(t), due: date, blockId: newBlock, carriedFrom: t.id, carriedTo: null, nextId: null } });
+    const copyId = newId();
+    if (blk.taskId === t.id) ops[0].data.taskId = copyId; // the copied block is for the copied task
+    ops.push({ type: 'create', coll: 'tasks', id: copyId, data: { ...strip(t), due: date, blockId: newBlock, carriedFrom: t.id, carriedTo: null, nextId: null } });
     ops.push({ type: 'merge', coll: 'tasks', id: t.id, data: { carriedTo: date } });
   }
   store.batch(ops, `Copied ${blk.title || 'block'} to ${dayWord(date)} ${clockLabelAmPm(a)}`);
@@ -299,13 +397,18 @@ export function setBlockDone(id, done = true) {
   const blk = store.block(id);
   if (!blk) return;
   const ops = [{ type: 'merge', coll: 'blocks', id, data: { done } }];
-  if (done) for (const t of store.tasksInBlock(id)) if (!t.done) ops.push({ type: 'merge', coll: 'tasks', id: t.id, data: { done: true, doneAt: new Date().toISOString() } });
+  // Finishing one sitting doesn't finish a task that has others still to come.
+  if (done) for (const t of store.tasksInBlock(id)) if (!t.done && sittings(t).every((x) => x.block.id === id || x.block.done)) ops.push({ type: 'merge', coll: 'tasks', id: t.id, data: { done: true, doneAt: new Date().toISOString() } });
   store.batch(ops, done ? `Done: ${blk.title}` : `Not done: ${blk.title}`);
 }
 
 /** Start the clock on what a block is for (the big Start button, spec 7 Clock). */
 export function clockTargetFor(blk) {
-  if (blk.jobId) return { jobId: blk.jobId, phase: blk.phase ?? null };
+  if (blk.jobId) {
+    const inside = blk.id ? store.tasksInBlock(blk.id) : [];
+    const t = store.task(blk.taskId) || (inside.length === 1 ? inside[0] : null);
+    return { jobId: blk.jobId, phase: blk.phase ?? null, taskId: t && t.jobId === blk.jobId ? t.id : null };
+  }
   const oh = s().overheadCategories;
   const hit = oh.find((c) => c.cat === blk.cat) || oh.find((c) => c.id === 'shallow-work') || oh[0];
   return { overhead: hit?.id || 'shallow-work' };

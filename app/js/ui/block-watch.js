@@ -15,7 +15,7 @@ import { openSheet } from './sheet.js';
 const seen = new Set(JSON.parse(sessionStorage.getItem('hub-block-watch') || '[]'));
 const remember = (k) => { seen.add(k); sessionStorage.setItem('hub-block-watch', JSON.stringify([...seen].slice(-200))); };
 const nowMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
-const sameTarget = (r, t) => !!r && (t.jobId ? r.jobId === t.jobId && (t.phase == null || r.phase === t.phase) : !r.jobId && r.overhead === t.overhead);
+const sameTarget = (r, t) => !!r && (t.jobId ? r.jobId === t.jobId && (t.phase == null || r.phase === t.phase) && (!t.taskId || !r.taskId || r.taskId === t.taskId) : !r.jobId && r.overhead === t.overhead);
 
 export function startBlockWatch() {
   setInterval(check, 30000);

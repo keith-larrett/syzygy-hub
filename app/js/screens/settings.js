@@ -55,11 +55,16 @@ export function renderSettings(root) {
   dayIn.addEventListener('change', () => { const v = parseFloat(dayIn.value); if (v > 0 && v <= 24 && v !== s.scheduleHoursPerDay) store.saveSettings({ scheduleHoursPerDay: v }, 'Schedule hours a day changed'); });
 
   // ---- Job types ----
-  const typesInput = h('textarea.input', { rows: 8 }, s.jobTypes.join('\n'));
-  typesInput.addEventListener('change', () => {
-    const types = typesInput.value.split('\n').map((t) => t.trim()).filter(Boolean);
-    if (types.length) store.saveSettings({ jobTypes: types }, 'Job types changed');
-  });
+  const workTypes = structuredClone(s.workTypes);
+  const typeRows = h('div', workTypes.map((t, i) => {
+    const input = (key, label, style) => h('input.input', { value: t[key], 'aria-label': `${label} for ${t.name}`, style, onchange: (e) => {
+      const v = e.target.value.trim();
+      if (!v) { e.target.value = t[key]; return; }
+      workTypes[i][key] = v;
+      store.saveSettings({ workTypes }, 'Job types changed');
+    } });
+    return h('div', { style: { display: 'flex', gap: '12px', padding: '6px 0' } }, input('symbol', 'Symbol', { width: '84px', textAlign: 'center' }), input('name', 'Name', { maxWidth: '320px' }));
+  }));
 
   // ---- Template ----
   const template = structuredClone(s.phaseTemplate);
@@ -88,7 +93,7 @@ export function renderSettings(root) {
       h('div', { style: { display: 'flex', gap: '20px', flexWrap: 'wrap' } }, h('label.field', 'Week target (hours)', weekIn), h('label.field', 'Shop hours a day on jobs', dayIn))),
     section('Inventory', 'A price is stale when an item hasn\'t been bought for this many days, so you know to check it before quoting.',
       h('label.field', 'Stale price after (days)', staleInput)),
-    section('Job types', 'One per line. Used on the New job form.', typesInput),
+    section('Job types', 'The symbol and name of each type. Deep Work jobs show just their symbol.', typeRows),
     savedTemplatesSection(section, s),
     section('Job starter template', 'Phases and tasks copied onto every new job. Changing the template never changes existing jobs.',
       templateList,
@@ -270,18 +275,18 @@ function savedTemplatesSection(section, s) {
       h('span', h('span', { style: { fontWeight: 500 } }, t.name), h('span.muted', { style: { fontSize: '13px' } }, ` · ${countText(t.phases)}`)),
       h('a.btn', { href: `#/templates/${t.id}` }, 'Edit'),
       h('button.btn', { type: 'button', 'aria-label': `Delete template ${t.name}`, onclick: () => store.saveSettings({ templates: (store.settings().templates || []).filter((x) => x.id !== t.id) }, `Template "${t.name}" deleted`) }, 'Delete'))))
-      : h('p.muted', { style: { margin: 0 } }, 'None yet. Open a job, press Edit, then "Save as template".'));
+      : h('p.muted', { style: { margin: 0 } }, 'None yet. Open a job, go to Phases and tasks, then "Save as template".'));
 }
 
 // Job type templates: phases with hours for one job type, built with Ask Claude from past jobs.
 function typeTemplatesSection(section, s) {
   const tt = [...(s.typeTemplates || [])].sort((a, b) => a.type.localeCompare(b.type));
   const total = (phases) => phases.filter((p) => p.on !== false && p.billable !== false).reduce((a, p) => a + (p.estMinutes || 0), 0);
-  return section('Job type templates', 'A new job of one of these types starts from its own phases and time estimate instead of the starter template. Ask Claude to build one from your past jobs.',
+  return section('Templates by kind of job', 'Phases with hours, built from your past jobs. They are in the list when you press "Use a template" on a job. Ask Claude to build one.',
     tt.length ? h('div', tt.map(({ type: t, phases, basis }) => h('div', { style: { display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--line)' } },
       h('span', h('span', { style: { fontWeight: 500 } }, t), h('span.muted', { style: { fontSize: '13px' } }, ` · ${plural(phases.length, 'phase')} · ${Math.round(total(phases) / 6) / 10} h${basis ? ` · ${basis}` : ''}`)),
       h('button.btn', { type: 'button', onclick: async () => {
-        if (await confirmSheet({ title: `Remove the ${t} template?`, message: `New ${t} jobs will start from the starter template again. Existing jobs don't change.`, confirmLabel: 'Remove' })) {
+        if (await confirmSheet({ title: `Remove the ${t} template?`, message: 'Existing jobs don\'t change.', confirmLabel: 'Remove' })) {
           store.saveSettings({ typeTemplates: (store.settings().typeTemplates || []).filter((x) => x.type !== t) }, `${t} template removed`);
         }
       } }, 'Remove'))))

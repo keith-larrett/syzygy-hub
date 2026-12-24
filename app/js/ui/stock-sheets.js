@@ -9,6 +9,7 @@ import { unitInfo, pullQty, pullCostCents, isLow, qtyRound, qtyText } from '../l
 import { jobActuals, jobProfit } from '../lib/profit.js';
 import { openSheet, confirmSheet } from './sheet.js';
 import { toast } from './toast.js';
+import { isDone } from '../lib/job-lists.js';
 
 /** Whole-unit stepper with 56 px buttons. Non-whole units (gallons, board feet) also accept typing. */
 export function stepper({ value, unit, min = 0, onChange, label = 'Quantity' }) {
@@ -39,7 +40,7 @@ function jobLabel(j) {
 /** Jobs to offer first: active work, then other open jobs, most recent first. */
 export function pickableJobs() {
   const rank = (j) => (ACTIVE_STATUSES.has(j.status) ? 0 : OPEN_STATUSES.has(j.status) ? 1 : 2);
-  return store.jobs().filter((j) => j.status !== 'closed')
+  return store.jobs().filter((j) => !isDone(j))
     .sort((a, b) => rank(a) - rank(b) || (b.startDate || b.createdAt || '').localeCompare(a.startDate || a.createdAt || ''));
 }
 
@@ -49,7 +50,7 @@ export function pickableJobs() {
  */
 export function openPullSheet({ itemId = null, jobId = null } = {}) {
   // Default to the job you last pulled for (usually the one on the bench), else the newest active job.
-  const lastPull = store.stockMoves().filter((m) => m.kind === 'pull' && store.job(m.jobId)?.status !== 'closed').sort((a, b) => (b.at || '').localeCompare(a.at || ''))[0];
+  const lastPull = store.stockMoves().filter((m) => m.kind === 'pull' && !isDone(store.job(m.jobId))).sort((a, b) => (b.at || '').localeCompare(a.at || ''))[0];
   const s = { itemId, jobId: jobId || lastPull?.jobId || pickableJobs()[0]?.id || null, qty: 1, q: '' };
 
   const offline = h('span.chip.st-warn', { hidden: navigator.onLine }, icon('cloudOff'), 'Offline · saves here');

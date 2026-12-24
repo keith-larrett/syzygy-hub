@@ -2,6 +2,7 @@
 // built from Keith's Todoist history. Phases are data: they live in settings and
 // are copied onto each job, so editing the template never changes existing jobs.
 // Phase 0 is overhead (not billed), so its hours never count toward the estimate.
+import { DEFAULT_WORK_TYPES } from '../lib/job-lists.js';
 import { DEFAULT_OVERHEAD } from '../lib/time.js';
 import { DEFAULT_CATEGORIES, DEFAULT_PROJECTS, DEFAULT_FINISHING } from '../lib/plan.js';
 
@@ -47,25 +48,8 @@ export function phasesFromTemplate(template = STARTER_PHASES) {
   }));
 }
 
-export const JOB_STATUSES = [
-  { id: 'lead', label: 'Lead' },
-  { id: 'quoted', label: 'Quoted' },
-  { id: 'in-progress', label: 'In progress' },
-  { id: 'finishing', label: 'Finishing' },
-  { id: 'installing', label: 'Installing' },
-  { id: 'on-hold', label: 'On hold' },
-  { id: 'closed', label: 'Closed' },
-];
-export const OPEN_STATUSES = new Set(['lead', 'quoted', 'in-progress', 'finishing', 'installing', 'on-hold']);
-export const ACTIVE_STATUSES = new Set(['in-progress', 'finishing', 'installing']);
-/** The phases a new job of this type starts from: its type template, else the starter template. */
-export function templateFor(settings, type) {
-  return (settings.typeTemplates || []).find((t) => t.type === type)?.phases || settings.phaseTemplate;
-}
-export function statusLabel(id) {
-  return JOB_STATUSES.find((s) => s.id === id)?.label || id || '—';
-}
-
+export { JOB_STATUSES, OPEN_STATUSES, ACTIVE_STATUSES, statusLabel } from '../lib/job-lists.js';
+// The old Job type list, from before v0.9.0. Only names for Ask Claude's templates by kind of job.
 export const DEFAULT_JOB_TYPES = [
   'Built-ins', 'Fireplace surround', 'Floating shelves', 'Millwork', 'Kitchen', 'Vanity',
   'Furniture', 'CNC services', 'Repair', 'Other',
@@ -77,6 +61,8 @@ export const DEFAULT_SETTINGS = {
   snapMinutes: 15,
   workingDay: { start: '04:00', end: '17:00' },
   stalePriceDays: 90,
+  // Career Capital, Shallow Work and Deep Work, with their symbols (lib/job-lists.js). [{ id, symbol, name }]
+  workTypes: DEFAULT_WORK_TYPES,
   jobTypes: DEFAULT_JOB_TYPES,
   phaseTemplate: STARTER_PHASES,
   // Per job type: phases with estimated hours, built with Ask Claude from past jobs. [{ type, phases, basis }]

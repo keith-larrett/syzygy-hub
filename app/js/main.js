@@ -77,7 +77,7 @@ function defineRoutes() {
   const view = (section, title, render, { live = true } = {}) => { currentView = { section, title, render, live }; draw(); };
   route('/jobs', () => view('jobs', 'Jobs', renderJobs));
   route('/jobs/new', (_, q) => view('jobs', 'New job', (r) => renderJobForm(r, { clientId: q.client }), { live: false }));
-  route('/jobs/:id/edit', ({ id }) => view('jobs', 'Edit job', (r) => renderJobForm(r, { jobId: id }), { live: false }));
+  route('/jobs/:id/edit', ({ id }) => navigate(`/jobs/${id}`, { replace: true })); // links from before the job page was editable
   route('/jobs/:id', ({ id }) => view('jobs', store.job(id)?.name || 'Job', (r) => renderJobDetail(r, { id })));
   route('/clients', () => view('clients', 'Clients', (r) => renderClients(r, {})));
   route('/clients/new', (_, q) => view('clients', 'New client', (r) => renderClientForm(r, { returnTo: q.returnTo }), { live: false }));
