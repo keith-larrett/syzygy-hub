@@ -69,7 +69,7 @@ export function startSync(u) {
     else state[coll] = new Map(docs.map((d) => [d.id, d]));
     if (coll === 'stockMoves' || coll === 'jobCosts' || coll === 'timeEntries') byJob.delete(coll);
     if (coll === 'timeEntries') { byDate = null; aboutIdx = null; byTask = null; }
-    if (coll === 'blocks') { blocksIdx = null; taskBlocks = null; }
+    if (coll === 'blocks') { blocksIdx = null; taskBlocks = null; alsoBlocks = null; tasksIdx = null; }
     if (coll === 'tasks') tasksIdx = null;
     state.loaded.add(coll);
     if (!meta.fromCache && !meta.pending && state.pending === 0) state.lastSyncedAt = new Date();
@@ -175,6 +175,16 @@ function taskIndex() {
       if (t.blockId) { if (!tasksIdx.byBlock.has(t.blockId)) tasksIdx.byBlock.set(t.blockId, []); tasksIdx.byBlock.get(t.blockId).push(t); }
       if (t.jobId) { if (!tasksIdx.byJob.has(t.jobId)) tasksIdx.byJob.set(t.jobId, []); tasksIdx.byJob.get(t.jobId).push(t); }
     }
+    // Tasks here for another sitting: the same task, shown with the time it has in this block.
+    for (const b of state.blocks.values()) {
+      if (b.deleted) continue;
+      for (const x of b.also || []) {
+        const t = state.tasks.get(x.taskId);
+        if (!t || t.blockId === b.id) continue;
+        if (!tasksIdx.byBlock.has(b.id)) tasksIdx.byBlock.set(b.id, []);
+        tasksIdx.byBlock.get(b.id).push({ ...t, slot: x.slot || null, also: true });
+      }
+    }
     const ord = (a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.createdAt || '').localeCompare(b.createdAt || '');
     for (const l of tasksIdx.byBlock.values()) l.sort(ord);
     for (const l of tasksIdx.byJob.values()) l.sort(ord);
@@ -194,6 +204,21 @@ export function blocksForTask(taskId) {
   }
   return taskBlocks.get(taskId) || [];
 }
+let alsoBlocks = null;
+/** Shared blocks where a task has another sitting (block.also), besides its first one (task.blockId). */
+export function blocksAlso(taskId) {
+  if (!alsoBlocks) {
+    alsoBlocks = new Map();
+    for (const b of state.blocks.values()) {
+      if (b.deleted) continue;
+      for (const x of b.also || []) {
+        if (!alsoBlocks.has(x.taskId)) alsoBlocks.set(x.taskId, []);
+        alsoBlocks.get(x.taskId).push(b);
+      }
+    }
+  }
+  return alsoBlocks.get(taskId) || [];
+}
 let byTask = null;
 /** Clocked time recorded against one task. */
 export function entriesForTask(taskId) {
@@ -207,6 +232,7 @@ export function entriesForTask(taskId) {
   }
   return byTask.get(taskId) || [];
 }
+/** Tasks in a block. One marked `also` is here for another sitting: its slot belongs to the block. */
 export function tasksInBlock(blockId) { return taskIndex().byBlock.get(blockId) || []; }
 export function tasksForJob(jobId) { return taskIndex().byJob.get(jobId) || []; }
 

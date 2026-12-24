@@ -1,7 +1,7 @@
 // Sheets for the shop floor: Pull to job (screens/15-PullToJobPhone.png), stock count, job cost.
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
-import { money, moneyInput, parseMoney, todayIso } from '../lib/format.js';
+import { money, moneyInput, parseMoney, todayIso, clientShort } from '../lib/format.js';
 import * as store from '../data/store.js';
 import * as stock from '../data/stock.js';
 import { ACTIVE_STATUSES, OPEN_STATUSES } from '../data/template.js';
@@ -34,7 +34,7 @@ export function stepper({ value, unit, min = 0, onChange, label = 'Quantity' }) 
 
 function jobLabel(j) {
   const c = store.client(j.clientId);
-  return c ? `${(c.name || '').split(' ').at(-1)} · ${j.name}` : j.name;
+  return c ? `${clientShort(c)} · ${j.name}` : j.name;
 }
 
 /** Jobs to offer first: active work, then other open jobs, most recent first. */

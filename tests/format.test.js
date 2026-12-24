@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { money, parseMoney, hours, initials, rate, moneyInput } from '../app/js/lib/format.js';
+import { money, parseMoney, hours, initials, rate, moneyInput, clientShort } from '../app/js/lib/format.js';
 
 test('money formats cents', () => {
   assert.equal(money(620000), '$6,200.00');
@@ -36,4 +36,15 @@ test('initials', () => {
   assert.equal(initials('Nikki Vandenbord'), 'NV');
   assert.equal(initials('Adona'), 'AD');
   assert.equal(initials('Supreme Wood Workings Inc.'), 'SI');
+});
+
+test('a client in short: a last name, or a business without its ending', () => {
+  const short = (name, contactName) => clientShort({ name, contactName });
+  assert.equal(short('Amandio Araujo'), 'Araujo');
+  assert.equal(short('Adona Corporation'), 'Adona');
+  assert.equal(short('Adona Corporation', 'A Person'), 'Adona');
+  assert.equal(short('Smith & Sons, Inc.'), 'Smith & Sons');
+  assert.equal(short('Blue Heron Construction'), 'Blue Heron Construction');
+  assert.equal(short('Adona'), 'Adona');
+  assert.equal(clientShort(null), '');
 });

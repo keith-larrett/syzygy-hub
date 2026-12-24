@@ -6,6 +6,8 @@
 //   fixed (a client visit: push-later never moves it), startClock (start the clock when it begins),
 //   done, carriedTo ('YYYY-MM-DD' when copied to a later day), seriesId + seriesStep (finishing schedules),
 //   Google: gId (event id), gCal (calendar id), gEtag, gSyncedAt, gRecurring, readOnly, source ('hub' | 'google'),
+//   taskId (a block made for one task),
+//   also [{ taskId, slot }] (tasks that sit here for another sitting; their first one is task.blockId),
 //   deleted (a synced block waiting for its Google event to be deleted).
 //
 // A task (Firestore `tasks`):
@@ -358,6 +360,29 @@ export function placeSlot(sp, tasks, { atMin = null, len = 60, step = 15 } = {})
   }
   a = Math.max(0, Math.min(a, blockLen - step));
   return { a, b: Math.min(blockLen, a + Math.max(step, len)) };
+}
+
+/**
+ * Where a block's picked tasks go, one after the other (New Time Block).
+ *   rows: [{ len, at }]: minutes long, and the start it already has in this block (null when new).
+ * A task keeps the start it has unless that would overlap the one before. New ones leave up to `gap`
+ * minutes to change over, when the block has room. Returns [{ a, b }] from the block's start, or null
+ * when the tasks are longer than the block.
+ */
+export function layoutTasks(blockLen, rows, { gap = 15 } = {}) {
+  const total = rows.reduce((n, r) => n + r.len, 0);
+  if (total > blockLen) return null;
+  const between = rows.length > 1 ? Math.min(gap, Math.floor((blockLen - total) / (rows.length - 1) / 5) * 5) : 0;
+  const place = (keep) => {
+    let end = 0;
+    return rows.map((r, i) => {
+      const a = keep && r.at != null && r.at >= end ? r.at : i ? end + between : 0;
+      end = a + r.len;
+      return { a, b: end };
+    });
+  };
+  const kept = place(true);
+  return kept.every((s) => s.b <= blockLen) ? kept : place(false);
 }
 
 const TASKS_HEAD = '— Tasks in this block —';
