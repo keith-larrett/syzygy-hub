@@ -15,3 +15,5 @@
 - The job page (`app/js/screens/job-detail.js`) is the editor: every tab edits one session, and Save writes it with `planner.saveJob` as one undo step. Screens with unsaved edits call `guardUnsaved` (`app/js/ui/unsaved.js`).
 - Statuses and Job Types live in `app/js/lib/job-lists.js`. Older values are translated when read (`normaliseJob`), never bulk-rewritten. Money uses the job's own `estMinutes`; phase hours are for comparing.
 - Preliminaries and Close-out are never billed, whatever the spelling (`isUnbilledPhase` in `lib/phases.js`). Time on any phase with `billable: false` is overhead, not job labor: test entries with `isBilled` / `store.billedTime`, not `t.jobId`.
+- The Schedule owns a job's start and finish (`scheduledDates` in `lib/schedule.js`). The job page shows them read-only, new jobs have none, and nothing else writes them. `normaliseJob` makes an open job's `startDate` follow its bar; a finished job keeps its own.
+- What the Schedule shows goes by Job Status alone (`jobState`): both Scheduled statuses are Not started, then In progress and Complete. Estimate Submitted and Unproductive Bid never appear there; any dates they have are kept.

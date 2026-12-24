@@ -3,7 +3,7 @@
 // the whole schedule back.
 import * as store from './store.js';
 import {
-  cascade, shiftJob, setJobDates, setPhaseDates, spreadPhases, joinPhases, jobSpan, makesLoop, daysFromEstimate,
+  cascade, shiftJob, setJobDates, setPhaseDates, spreadPhases, joinPhases, jobSpan, makesLoop, daysFromEstimate, scheduledDates,
   endFor, addWorkdays, onOrAfterWorkday, followerStart, workdaysBetween, workdayDelta,
 } from '../lib/schedule.js';
 import { localDate } from '../lib/time.js';
@@ -84,8 +84,7 @@ export function nextFreeDay() {
   const today = localDate();
   let last = null;
   for (const j of store.jobs()) {
-    if (isDone(j)) continue;
-    const sp = jobSpan(j);
+    const sp = isDone(j) ? null : scheduledDates(j);
     if (sp && (!last || sp.end > last)) last = sp.end;
   }
   return last && last >= today ? addWorkdays(last, 1, wd()) : onOrAfterWorkday(today, wd());

@@ -13,6 +13,7 @@ import { JOB_STATUSES, DEFAULT_WORK_TYPES, statusLabel, workTypeLabel } from './
 import { jobProfit, phaseActuals, shopRateReport, estimatedMinutes, STATUS_WORD } from './profit.js';
 import { entryMinutes, weekStart, isBilled, overheadOf } from './time.js';
 import { markUnbilled } from './phases.js';
+import { scheduledDates } from './schedule.js';
 import { isLow, isStale } from './inventory.js';
 
 export const SYSTEM_PROMPT = `You are Claude, working inside the Syzygy Hub, the private web app that Keith uses to run Syzygy Woodworks, his one-person custom cabinetry and built-ins shop. You are talking with Keith himself.
@@ -143,7 +144,7 @@ function jobRow(db, j, s) {
   const c = db.client(j.clientId);
   return {
     id: j.id, name: j.name, client: c?.name || null, type: workTypeLabel(j.jobType, s.workTypes), oldKind: j.type || undefined, status: statusLabel(j.status),
-    start: j.startDate || null, end: j.endDate || null,
+    start: j.startDate || null, end: j.endDate || null, scheduledFinish: scheduledDates(j)?.end || undefined,
     quote: usd(j.quoteCents), materials: usd(a.materialsCents), materialsEstimate: usd(j.materialsEstimateCents),
     hours: hrs(a.minutes), estHours: hrs(p.estMinutes) || null,
     rateSoFar: rateUsd(p.rateSoFar), projectedRate: rateUsd(p.projectedRate), runningProfit: usd(p.runningProfitCents),

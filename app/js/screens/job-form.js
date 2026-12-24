@@ -1,7 +1,7 @@
 // New job (screens/20-NewJobLaptop.png). Once it's created, the job page is where it's edited.
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
-import { money, rate, hours, todayIso } from '../lib/format.js';
+import { money, rate, hours } from '../lib/format.js';
 import { quoteCheck, estimatedMinutes, STATUS_WORD } from '../lib/profit.js';
 import * as store from '../data/store.js';
 import * as planner from '../data/planner.js';
@@ -21,7 +21,7 @@ export function renderJobForm(root, { clientId } = {}) {
   const text = {};
   const draft = {
     clientId: clientId || '', name: '', jobType: null, status: 'quoted',
-    quoteCents: null, materialsEstimateCents: null, startDate: todayIso(), notes: '',
+    quoteCents: null, materialsEstimateCents: null, notes: '',
     phases: toDraft(phasesFromTemplate(s.phaseTemplate)),
   };
   draft.estMinutes = estimatedMinutes(draft);

@@ -9,6 +9,7 @@
 // ("Built-ins", ...), which no screen shows any more.
 
 import { markUnbilled, phaseMinutes } from './phases.js';
+import { scheduledDates } from './schedule.js';
 
 export const JOB_STATUSES = [
   { id: 'quoted', label: 'Estimate Submitted' },
@@ -24,6 +25,8 @@ export const OPEN_STATUSES = new Set(['quoted', 'design', 'production', 'in-prog
 export const ACTIVE_STATUSES = new Set(['in-progress']);
 /** Jobs that are going ahead: every task listed on them is a real one on the Tasks screen. */
 export const BOOKED_STATUSES = new Set(['design', 'production', 'in-progress']);
+/** Jobs the Schedule shows: booked ones and finished ones. Estimates and unproductive bids stay off it. */
+export const SCHEDULE_STATUSES = new Set([...BOOKED_STATUSES, 'closed']);
 export const isDone = (job) => DONE_STATUSES.has(job?.status);
 
 const RANK = { 'in-progress': 0, production: 1, design: 2, quoted: 3, unproductive: 4, closed: 5 };
@@ -94,6 +97,10 @@ export function normaliseJob(job) {
       if (before) out.estMinutes = before;
     }
   }
+  // The Schedule owns the dates: while a job is under way its start date is where its bar starts.
+  // A finished one keeps the start date it has.
+  const sp = scheduledDates(out);
+  if (sp && (!isDone(out) || !out.startDate)) out.startDate = sp.start;
   return out;
 }
 

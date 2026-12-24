@@ -270,7 +270,7 @@ const APPLY = {
     let clientId = d.clientId;
     if (!clientId) { clientId = newId(); ops.push({ type: 'create', coll: 'clients', id: clientId, data: { name: d.newClientName, contactName: '', email: '', phone: '', address: '', notes: '' } }); }
     const jobId = newId();
-    ops.push({ type: 'create', coll: 'jobs', id: jobId, data: { clientId, name: d.name, type: d.type || null, status: 'quoted', quoteCents: d.quoteCents, materialsEstimateCents: d.materialsEstimateCents, estMinutes: d.estMinutes, phaseHours: true, startDate: todayIso(), address: '', phases: d.phases, notes: note } });
+    ops.push({ type: 'create', coll: 'jobs', id: jobId, data: { clientId, name: d.name, type: d.type || null, status: 'quoted', quoteCents: d.quoteCents, materialsEstimateCents: d.materialsEstimateCents, estMinutes: d.estMinutes, phaseHours: true, address: '', phases: d.phases, notes: note } });
     store.batch(ops, label(title));
     return `/jobs/${jobId}`;
   },

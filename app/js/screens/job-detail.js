@@ -31,7 +31,7 @@ import { openScheduleSheet } from '../ui/plan-editors.js';
 
 // ---------- The edit session ----------
 let S = null;
-const FIELDS = ['clientId', 'name', 'jobType', 'status', 'startDate', 'endDate', 'estMinutes', 'materialsEstimateCents', 'quoteCents', 'notes'];
+const FIELDS = ['clientId', 'name', 'jobType', 'status', 'endDate', 'estMinutes', 'materialsEstimateCents', 'quoteCents', 'notes'];
 const EMPTY = { notes: '', name: '', clientId: '' };
 const clientFields = (c) => ({ phone: c?.phone || '', email: c?.email || '', gate: c?.siteCard?.gate || '', parking: c?.siteCard?.parking || '', notes: c?.siteCard?.notes || '' });
 
@@ -119,7 +119,13 @@ export function renderJobDetail(root, { id }) {
     if (patch.name) patch.name = patch.name.trim();
     const phases = fromDraft(S.phases);
     const planEdited = JSON.stringify(phases) !== S.wasPhases;
-    if (planEdited) patch.phases = phases;
+    // Phase dates belong to the Schedule, which may have moved them since this page was opened.
+    if (planEdited) patch.phases = phases.map(({ start, end, done, ...p }) => {
+      const now = job.phases?.find((x) => x.n === p.n);
+      return { ...p, ...(now?.start ? { start: now.start, end: now.end } : {}), ...(now?.done != null ? { done: now.done } : {}) };
+    });
+    // Finished: from now on its start date is a record, and no longer follows the Schedule.
+    if (isDone(S.job) && !isDone(S.was) && job.startDate) patch.startDate = job.startDate;
     // From here on the job has its own estimate, and hours on phases mean just that phase.
     if (planEdited || 'estMinutes' in patch) { patch.estMinutes = S.job.estMinutes; patch.phaseHours = true; }
 
@@ -171,7 +177,7 @@ export function renderJobDetail(root, { id }) {
 
   // ---- Page ----
   const title = h('h1', S.job.name || 'Job');
-  const fields = jobFields({ draft: S.job, text: S.text, onChange: (key) => {
+  const fields = jobFields({ saved: job, draft: S.job, text: S.text, onChange: (key) => {
     if (key === 'name') title.textContent = S.job.name || 'Job';
     if (key === 'clientId') { S.client = clientFields(store.client(S.job.clientId)); redraw(); return; }
     recount(); tab?.refresh?.(); changed();
