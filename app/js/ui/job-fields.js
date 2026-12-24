@@ -5,7 +5,7 @@ import { icon } from '../lib/icons.js';
 import { shortDate, parseMoney, moneyInput, parseHours, hoursInput } from '../lib/format.js';
 import { estimatedMinutes } from '../lib/profit.js';
 import * as store from '../data/store.js';
-import { JOB_STATUSES, SCHEDULE_STATUSES, isDone, isDeep, workTypeLabel, oldStatusLabel } from '../lib/job-lists.js';
+import { JOB_STATUSES, SCHEDULE_STATUSES, isDone, isDeep, workTypeLabel, oldStatusLabel, fillFinished } from '../lib/job-lists.js';
 import { scheduledDates, workdaysBetween } from '../lib/schedule.js';
 import { applyTemplate, templatePhases, toDraft } from '../lib/phases.js';
 import { phasesFromTemplate } from '../data/template.js';
@@ -15,7 +15,7 @@ import { saveTemplateSheet, chooseTemplateSheet } from './template-sheets.js';
 
 /**
  * jobFields({ draft, text, onChange }) -> { el, check }
- *   draft: { clientId, name, jobType, status, estMinutes, materialsEstimateCents, quoteCents }, changed in place
+ *   draft: { clientId, name, jobType, status, endDate (saved jobs), estMinutes, materialsEstimateCents, quoteCents }, changed in place
  *   saved: the job as stored, for the dates the Schedule gives it (none on a new job)
  *   text: {} kept by the caller, holds what's typed in a number field while it can't be read as one
  *   check(): marks what's missing or unreadable, focuses the first, returns true when all is well
@@ -52,8 +52,10 @@ export function jobFields({ draft, text, onChange, newClient = false, saved = nu
     h('option', { value: '', selected: !draft.jobType }, 'Choose a type'),
     types.filter((t) => !isDeep(t.id)).map(typeOption),
     h('optgroup', { label: 'Deep Work' }, types.filter((t) => isDeep(t.id)).map(typeOption)));
-  const status = h('select.input', { onchange: (e) => { draft.status = e.target.value; showDates(); onChange('status'); } },
+  const status = h('select.input', { onchange: (e) => { draft.status = e.target.value; fillFinished(draft); if (finished) finished.value = draft.endDate || ''; showDates(); onChange('status'); } },
     JOB_STATUSES.map((st) => h('option', { value: st.id, selected: st.id === draft.status }, st.label)));
+
+  const finished = saved && h('input.input', { type: 'date', value: draft.endDate || '', onchange: (e) => { draft.endDate = e.target.value || null; draft.finishFilled = false; onChange('endDate'); } });
 
   // Read only: the Schedule is the one place to change these.
   const dates = saved ? [h('div.field'), h('div.field')] : [];
@@ -79,8 +81,9 @@ export function jobFields({ draft, text, onChange, newClient = false, saved = nu
       field('name', 'Job name', name),
       field('jobType', 'Job type', type, draft.jobTypeGuessed ? 'Sized from the quote' : null),
       field('status', 'Status', status, draft.wasStatus && ['lead', 'on-hold'].includes(draft.wasStatus) ? `Was "${oldStatusLabel(draft.wasStatus)}"` : null)),
-    h(`div.grid.job-row${saved ? '.cols-5' : '.cols-3'}`,
+    h(`div.grid.job-row${saved ? '.cols-6' : '.cols-3'}`,
       ...dates,
+      finished ? field('endDate', 'Finished on', finished) : null,
       field('estMinutes', 'Time estimate (hours)', number('estMinutes', parseHours, hoursInput)),
       field('materialsEstimateCents', 'Material estimate', number('materialsEstimateCents', parseMoney, moneyInput)),
       field('quoteCents', 'Quote', number('quoteCents', parseMoney, moneyInput))));

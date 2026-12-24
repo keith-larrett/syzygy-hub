@@ -275,7 +275,6 @@ function overviewTab(host, { job, client, changed }) {
         field('gate', 'Gate code'), field('parking', 'Parking')),
       field('notes', 'Site notes', { placeholder: 'Pets, access, power' })));
   }
-  side.append(h('div.card.pad', h('label.field', 'Finished on', h('input.input', { type: 'date', value: S.job.endDate || '', style: { maxWidth: '200px' }, onchange: (e) => { S.job.endDate = e.target.value || null; changed(); } }))));
   if (job.legacy?.source === 'airtable') side.append(legacyCard(job));
 
   host.append(h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: '20px' }, class: 'detail-grid' }, phaseList, side));

@@ -8,6 +8,7 @@
 // Deep Work in three sizes. It's a new field. job.type still holds the old list's value
 // ("Built-ins", ...), which no screen shows any more.
 
+import { localDate } from './time.js';
 import { markUnbilled, phaseMinutes } from './phases.js';
 import { scheduledDates } from './schedule.js';
 
@@ -147,4 +148,14 @@ export function sortJobRows(rows, sort, desc = false, workTypes = DEFAULT_WORK_T
 export function nextSort({ sort, desc }, id) {
   if (sort !== id) return { sort: id, desc: false };
   return desc ? { sort: null, desc: false } : { sort: id, desc: true };
+}
+
+/**
+ * Marking a job Complete fills in today as the day it finished, unless there's a date already.
+ * Changing your mind before saving takes that date off again (never one you entered).
+ */
+export function fillFinished(draft, today = localDate()) {
+  if (draft.status === 'closed') {
+    if (!draft.endDate) { draft.endDate = today; draft.finishFilled = true; }
+  } else if (draft.finishFilled) { draft.endDate = null; draft.finishFilled = false; }
 }
