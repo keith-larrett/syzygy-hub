@@ -9,6 +9,22 @@
 // [{ title, done, task }], where `task` is { id, title, phase, done } as it was when editing began,
 // or null when no real task exists yet.
 
+/**
+ * Close-out (invoice, photos, profit review) is never billed, like Preliminaries: it isn't shop work.
+ * There's no switch for it, so the name decides, on new jobs, older ones and templates alike.
+ */
+export const isCloseOut = (name) => /^\s*close[\s-]*out\s*$/i.test(name || '');
+export function markCloseOut(phases) {
+  return phases?.some((p) => p.billable !== false && isCloseOut(p.name))
+    ? phases.map((p) => (isCloseOut(p.name) ? { ...p, billable: false } : p)) : phases;
+}
+/** Rename a phase being edited. Its "not billed" mark follows the name into and out of Close-out. */
+export function renamePhase(p, name) {
+  if (isCloseOut(name)) p.billable = false;
+  else if (isCloseOut(p.name) && p.n !== 0) p.billable = true;
+  p.name = name;
+}
+
 const key = (n, title) => `${n}|${title.trim().toLowerCase()}`;
 const isLive = (t) => !t.carriedTo; // a carried-over task lives on in its copy
 

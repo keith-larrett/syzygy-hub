@@ -52,12 +52,12 @@ function targetPicker(s, { allJobs = false, onChange = () => {} } = {}) {
         others.length ? h('select.input', { 'aria-label': 'Other jobs', style: { width: 'auto', minHeight: '44px', maxWidth: '100%' }, onchange: (e) => { if (e.target.value) { s.jobId = e.target.value; s.phase = lastPhase(s.jobId); s.taskId = null; draw(); onChange(); } } },
           h('option', { value: '' }, 'Other job…'), others.map((j) => h('option', { value: j.id }, jobLabel(j)))) : null));
       const job = store.job(s.jobId);
-      const phases = (job?.phases || []).filter((p) => p.on !== false && p.billable !== false);
+      const phases = (job?.phases || []).filter((p) => p.on !== false);
       if (phases.length) {
         box.append(h('label.field', 'Phase',
           h('select.input', { onchange: (e) => { s.phase = e.target.value === '' ? null : Number(e.target.value); if (s.taskId && store.task(s.taskId)?.phase !== s.phase) s.taskId = null; draw(); onChange(); } },
             h('option', { value: '', selected: s.phase == null }, 'No phase'),
-            phases.map((p) => h('option', { value: p.n, selected: p.n === s.phase }, `${p.n} · ${p.name}`)))));
+            phases.map((p) => h('option', { value: p.n, selected: p.n === s.phase }, `${p.n} · ${p.name}${p.billable === false ? ' (not billed)' : ''}`)))));
       }
       const tasks = taskChoices(s, allJobs);
       if (tasks.length) {

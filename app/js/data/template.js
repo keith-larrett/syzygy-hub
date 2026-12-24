@@ -1,7 +1,7 @@
 // The 13-phase job starter template (design/HANDOFF-ADDENDUM.md, section A.3),
 // built from Keith's Todoist history. Phases are data: they live in settings and
 // are copied onto each job, so editing the template never changes existing jobs.
-// Phase 0 is overhead (not billed), so its hours never count toward the estimate.
+// Phase 0 and Close-out aren't billed, so their hours never count toward the estimate.
 import { DEFAULT_WORK_TYPES } from '../lib/job-lists.js';
 import { DEFAULT_OVERHEAD } from '../lib/time.js';
 import { DEFAULT_CATEGORIES, DEFAULT_PROJECTS, DEFAULT_FINISHING } from '../lib/plan.js';
@@ -31,7 +31,7 @@ export const STARTER_PHASES = [
     steps: ['Sand all parts', 'Primer', 'Sand primer', 'Top coats', 'Putty and caulk', 'Spray backsides'] },
   { n: 11, name: 'Delivery and installation', optional: false,
     steps: ['Install, often in sections', 'Punch list'] },
-  { n: 12, name: 'Close-out', optional: false,
+  { n: 12, name: 'Close-out', optional: false, billable: false,
     steps: ['Portfolio photos', 'Estimate vs actual review', 'Receipts to Gwen'] },
 ];
 

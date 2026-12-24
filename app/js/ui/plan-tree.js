@@ -6,7 +6,7 @@
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 import { plural, parseHours, hoursInput } from '../lib/format.js';
-import { movePhase, moveItem } from '../lib/phases.js';
+import { movePhase, moveItem, renamePhase } from '../lib/phases.js';
 import { draggable } from './drag.js';
 import { confirmSheet } from './sheet.js';
 import { toast } from './toast.js';
@@ -160,8 +160,9 @@ export function planTree({ phases, newNumber, clockedHours, actions = [], onChan
 
   function phaseSection(p) {
     const isClosed = closed.has(idOf(p));
+    const note = h('span.pt-note', { hidden: p.billable !== false }, 'not billed');
     const input = h('input.pt-input', { value: p.name, placeholder: 'Phase name', 'aria-label': 'Phase name', 'aria-invalid': badge === p && !p.name.trim() ? 'true' : null,
-      oninput: (e) => { p.name = e.target.value; if (p.name.trim()) e.target.removeAttribute('aria-invalid'); edited(); },
+      oninput: (e) => { renamePhase(p, e.target.value); note.hidden = p.billable !== false; if (p.name.trim()) e.target.removeAttribute('aria-invalid'); edited(); },
       onkeydown: (e) => keys(e, { move: (d) => stepPhase(p, d), enter: () => addTask(p, 0) }) });
     input.planRef = p;
     const time = clockedHours(p.n);
@@ -170,7 +171,7 @@ export function planTree({ phases, newNumber, clockedHours, actions = [], onChan
       h('button.icon-btn.pt-fold', { type: 'button', 'aria-expanded': String(!isClosed), 'aria-label': `${isClosed ? 'Show' : 'Hide'} tasks in ${p.name || 'phase'}`,
         onclick: () => { if (isClosed) closed.delete(idOf(p)); else closed.add(idOf(p)); draw(); } }, icon(isClosed ? 'chevronRight' : 'chevronDown', { size: 20 })),
       input,
-      p.billable === false ? h('span.pt-note', 'not billed') : null,
+      note,
       isClosed ? h('span.pt-note', plural(p.items.length, 'task')) : null,
       p.loose || !hoursEditable ? null : h('span.pt-hours.num', time ? h('span.pt-clocked', `${time} of`) : null, phaseHoursField(p, edited), 'h'),
       p.loose ? null : h('button.icon-btn.pt-del', { type: 'button', 'aria-label': `Delete phase ${p.name}`, title: 'Delete phase', onclick: () => removePhase(p) }, icon('trash', { size: 18 })));

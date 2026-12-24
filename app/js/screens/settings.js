@@ -71,7 +71,7 @@ export function renderSettings(root) {
   const saveTemplate = (label) => store.saveSettings({ phaseTemplate: template }, label);
   const templateList = h('div', template.map((p, i) => h('div', { style: { display: 'grid', gridTemplateColumns: '32px 1fr auto auto', gap: '12px', alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--line)' } },
     h('span.num.muted', p.n),
-    h('span', h('span', { style: { fontWeight: 500 } }, p.name), h('span.muted', { style: { fontSize: '13px' } }, ` · ${plural(p.steps?.length || 0, 'task')}${p.billable === false ? ' · overhead' : ''}${p.optional ? ' · optional' : ''}`)),
+    h('span', h('span', { style: { fontWeight: 500 } }, p.name), h('span.muted', { style: { fontSize: '13px' } }, ` · ${plural(p.steps?.length || 0, 'task')}${p.billable === false ? ' · not billed' : ''}${p.optional ? ' · optional' : ''}`)),
     h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', fontSize: '13px' } }, 'Optional',
       h('label.switch', h('input', { type: 'checkbox', checked: !!p.optional, 'aria-label': `${p.name} optional`, onchange: (e) => { template[i].optional = e.target.checked; saveTemplate('Template changed'); } }), h('span'))),
     h('button.btn', { type: 'button', onclick: () => editSteps(template[i], () => saveTemplate('Template tasks edited')) }, 'Edit'))));

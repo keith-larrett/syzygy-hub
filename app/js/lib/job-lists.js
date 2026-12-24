@@ -8,6 +8,8 @@
 // Deep Work in three sizes. It's a new field. job.type still holds the old list's value
 // ("Built-ins", ...), which no screen shows any more.
 
+import { markCloseOut } from './phases.js';
+
 export const JOB_STATUSES = [
   { id: 'quoted', label: 'Estimate Submitted' },
   { id: 'unproductive', label: 'Unproductive Bid' },
@@ -84,5 +86,6 @@ export function normaliseJob(job) {
       out.phases = phases.map((p) => (p === timed[0] ? { ...p, estMinutes: 0 } : p));
     }
   }
+  if (out.phases) out.phases = markCloseOut(out.phases);
   return out;
 }

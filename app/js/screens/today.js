@@ -34,7 +34,7 @@ export function renderToday(root) {
   timer = setInterval(() => { if (!root.isConnected || currentPath() !== '/today') { clearInterval(timer); return; } if (!document.querySelector('dialog[open], .ctx-menu') && !document.body.classList.contains('dragging')) { clear(root); renderToday(root); } }, 60000);
 
   // ---- Figures ----
-  const sum = summarise(store.entriesOn(today));
+  const sum = summarise(store.entriesOn(today), Date.now(), store.billedTime);
   let week = 0;
   for (let d = weekStart(today); d <= today; d = addDays(d, 1)) for (const t of store.entriesOn(d)) week += entryMinutes(t);
   const target = s.weekTargetHours ?? 38;

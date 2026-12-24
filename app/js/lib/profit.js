@@ -12,7 +12,7 @@
 //   good ≥ shop rate, warn ≥ shop rate × (1 − amber band), bad below that.
 // Running profit below $0 is always flagged separately (addendum A.1).
 
-import { entryMinutes, weekStart, addDays } from './time.js';
+import { entryMinutes, weekStart, addDays, isBilled, overheadOf } from './time.js';
 import { workTypeLabel } from './job-lists.js';
 
 export const DEFAULT_SHOP_RATE_CENTS = 7500;
@@ -41,16 +41,18 @@ export function phaseEstimate(phase) {
 /**
  * Collect actuals for one job from the hub's records: legacy (Airtable) totals, time entries
  * (a running clock counts up to `now`), stock pulls net of returns, and other job costs.
+ * Time on phases that aren't billed is kept apart, in unbilledMinutes: it's overhead, not labor.
  */
 export function jobActuals(job, { timeEntries = [], stockMoves = [], jobCosts = [], now = Date.now() } = {}) {
   const legacy = job.legacy || {};
   let minutes = legacy.ownerMinutes || 0;
+  let unbilled = 0;
   let stockCents = 0;
   let otherCents = (legacy.materialsCents || 0) + (legacy.hiredLaborCents || 0);
 
   for (const t of timeEntries) {
     if (t.jobId !== job.id) continue;
-    minutes += entryMinutes(t, now);
+    if (isBilled(t, job)) minutes += entryMinutes(t, now); else unbilled += entryMinutes(t, now);
   }
   for (const m of stockMoves) {
     // A pull is a negative qty against the job; a return is positive.
@@ -61,7 +63,7 @@ export function jobActuals(job, { timeEntries = [], stockMoves = [], jobCosts = 
     if (c.jobId !== job.id) continue;
     otherCents += c.amountCents || 0;
   }
-  return { minutes: Math.round(minutes), stockCents, otherCents, materialsCents: stockCents + otherCents };
+  return { minutes: Math.round(minutes), unbilledMinutes: Math.round(unbilled), stockCents, otherCents, materialsCents: stockCents + otherCents };
 }
 
 export function classify(rateCentsPerHour, shopRateCents = DEFAULT_SHOP_RATE_CENTS, amberBand = DEFAULT_AMBER_BAND) {
@@ -99,6 +101,7 @@ export function jobProfit(job, actuals, settings = {}) {
   return {
     quoteCents: quote,
     minutes,
+    unbilledMinutes: actuals?.unbilledMinutes || 0,
     estMinutes: estMin,
     percentOfEstimate: estMin ? minutes / estMin : null,
     overEstimate: estMin > 0 && minutes > estMin,
@@ -176,7 +179,7 @@ export function marginByWeek(job, { timeEntries = [], stockMoves = [], jobCosts 
   const shopRate = settings.shopRateCents ?? DEFAULT_SHOP_RATE_CENTS;
   const quote = job.quoteCents ?? 0;
   const events = [];
-  for (const t of timeEntries) if (t.jobId === job.id && t.date) events.push({ day: t.date, minutes: entryMinutes(t, now), cents: 0 });
+  for (const t of timeEntries) if (t.jobId === job.id && t.date && isBilled(t, job)) events.push({ day: t.date, minutes: entryMinutes(t, now), cents: 0 });
   for (const m of stockMoves) if (m.jobId === job.id && m.at) events.push({ day: m.at.slice(0, 10), minutes: 0, cents: Math.round(-(m.qty || 0) * (m.unitCostCents || 0)) });
   for (const c of jobCosts) if (c.jobId === job.id && c.date) events.push({ day: c.date.slice(0, 10), minutes: 0, cents: c.amountCents || 0 });
   const plannedEndCents = quote - Math.round((estimatedMinutes(job) / 60) * shopRate) - (job.materialsEstimateCents || 0);
@@ -219,9 +222,10 @@ export function effectiveRate(job, actuals) {
  *   jobs:      [{ job, actuals, phases: phaseActuals rows }]
  *   entries:   time entries (job and overhead)
  *   notShop:   overhead category ids that aren't shop work (e.g. app development), left out of the hours
+ *   billed:    (entry) => does it count as job labor (lib/time.js isBilled)
  * Returns { jobs, missingQuote, average, status, byType, overrun, billed, overhead, perHourWorked }.
  */
-export function shopRateReport({ jobs = [], entries = [], from = null, to = null, settings = {}, now = Date.now(), notShop = [] }) {
+export function shopRateReport({ jobs = [], entries = [], from = null, to = null, settings = {}, now = Date.now(), notShop = [], billed = (t) => !!t.jobId }) {
   const shopRate = settings.shopRateCents ?? DEFAULT_SHOP_RATE_CENTS;
   const band = settings.amberBand ?? DEFAULT_AMBER_BAND;
   const inRange = (d) => !!d && (!from || d >= from) && (!to || d <= to);
@@ -275,8 +279,8 @@ export function shopRateReport({ jobs = [], entries = [], from = null, to = null
   for (const t of entries) {
     if (!inRange(t.date) || (!t.jobId && skip.has(t.overhead))) continue;
     const m = entryMinutes(t, now);
-    if (t.jobId) jobMin += m;
-    else { ohMin += m; const k = t.overhead || 'other'; cats.set(k, (cats.get(k) || 0) + m); }
+    if (billed(t)) jobMin += m;
+    else { ohMin += m; const k = overheadOf(t); cats.set(k, (cats.get(k) || 0) + m); }
   }
   const all = jobMin + ohMin;
   const billedShare = all ? jobMin / all : null;

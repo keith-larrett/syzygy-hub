@@ -14,3 +14,4 @@
 - Stock changes that touch several docs (item onHand/avg cost plus a stock move, PO receipts) go through `store.batch(ops, label)` so they write together and undo as one step. Inventory maths lives in `app/js/lib/inventory.js` (weighted average, landed cost), tested in `tests/inventory.test.js`.
 - The job page (`app/js/screens/job-detail.js`) is the editor: every tab edits one session, and Save writes it with `planner.saveJob` as one undo step. Screens with unsaved edits call `guardUnsaved` (`app/js/ui/unsaved.js`).
 - Statuses and Job Types live in `app/js/lib/job-lists.js`. Older values are translated when read (`normaliseJob`), never bulk-rewritten. Money uses the job's own `estMinutes`; phase hours are for comparing.
+- Close-out is never billed, whatever its spelling (`isCloseOut` in `lib/phases.js`). Time on any phase with `billable: false` is overhead, not job labor: test entries with `isBilled` / `store.billedTime`, not `t.jobId`.
