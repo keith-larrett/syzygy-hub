@@ -54,9 +54,9 @@ export function renderTime(root) {
   const s = store.settings();
   const days = Array.from({ length: 7 }, (_, i) => addDays(view.week, i)).filter((d) => d <= today || store.entriesOn(d).length);
   const weekEntries = days.flatMap((d) => store.entriesOn(d));
-  const sum = summarise(weekEntries);
+  const sum = summarise(weekEntries, Date.now(), store.billedTime);
   const notShop = new Set(s.overheadCategories.filter((c) => c.notShop).map((c) => c.id));
-  const shopOverhead = weekEntries.filter((t) => !t.jobId && !notShop.has(t.overhead)).reduce((a, t) => a + entryMinutes(t), 0);
+  const shopOverhead = weekEntries.filter((t) => !store.billedTime(t) && !notShop.has(t.overhead)).reduce((a, t) => a + entryMinutes(t), 0);
   const shopAll = sum.jobMinutes + shopOverhead;
   const r = store.running();
 
@@ -211,6 +211,7 @@ export function renderTime(root) {
       h('td', h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px' } }, h(`span.cat-dot.cat-${catOf(t)}`),
         h('span', t.jobId ? `${clock.targetLabel(t)}${t.phase != null ? ` · Ph ${t.phase}` : ''}` : clock.overheadName(t.overhead))),
         t.phaseGuessed ? h('span.sub', 'Phase guessed from the note') : null,
+        t.jobId && !store.billedTime(t) ? h('span.sub', 'Not billed, counts as overhead') : null,
         !t.jobId && t.aboutJobId ? h('span.sub', `Lead and design: ${store.job(t.aboutJobId)?.name || ''}`) : null),
       h('td', { style: { maxWidth: '340px' } }, h('span.clip2', t.note || '')),
       h('td.r.num', hm(entryMinutes(t))),

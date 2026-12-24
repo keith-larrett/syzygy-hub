@@ -79,19 +79,29 @@ export function stopwatch(ms) {
   return `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
 }
 
-/** Totals for a set of entries: job vs overhead minutes, by day and by overhead category. */
-export function summarise(entries, now = Date.now()) {
+/**
+ * Do these hours count as job labor? Not when they're overhead, or on a phase of the job that isn't
+ * billed (Preliminaries, Close-out): those stay on the job's record but count as overhead.
+ */
+export function isBilled(t, job) {
+  return !!t.jobId && !(t.phase != null && (job?.phases || []).some((p) => p.n === t.phase && p.billable === false));
+}
+/** The overhead category an unbilled entry counts under. */
+export const overheadOf = (t) => t.overhead || (t.jobId ? 'shallow-work' : 'other');
+
+/** Totals for a set of entries: job vs overhead minutes, by day and by overhead category. `billed(t)` as isBilled. */
+export function summarise(entries, now = Date.now(), billed = (t) => !!t.jobId) {
   const out = { minutes: 0, jobMinutes: 0, overheadMinutes: 0, byDay: new Map(), byOverhead: new Map(), byJob: new Map() };
   for (const t of entries) {
     const m = entryMinutes(t, now);
     out.minutes += m;
     out.byDay.set(t.date, (out.byDay.get(t.date) || 0) + m);
-    if (t.jobId) {
+    if (billed(t)) {
       out.jobMinutes += m;
       out.byJob.set(t.jobId, (out.byJob.get(t.jobId) || 0) + m);
     } else {
       out.overheadMinutes += m;
-      const k = t.overhead || 'other';
+      const k = overheadOf(t);
       out.byOverhead.set(k, (out.byOverhead.get(k) || 0) + m);
     }
   }

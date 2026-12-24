@@ -143,7 +143,7 @@ export function renderJobProfit(root, { id }) {
     const inWk = (d) => d && d >= wk.week && d <= end;
     const shopRate = s.shopRateCents;
     const items = [
-      ...rec.timeEntries.filter((t) => inWk(t.date)).map((t) => ({ date: t.date, type: 'Time', ic: 'time', phase: t.phase, what: t.note || '', qty: `${hours(entryMinutes(t))} h`, cents: Math.round((entryMinutes(t) / 60) * shopRate) })),
+      ...rec.timeEntries.filter((t) => inWk(t.date)).map((t) => ({ date: t.date, type: 'Time', ic: 'time', phase: t.phase, what: t.note || '', qty: `${hours(entryMinutes(t))} h`, cents: store.billedTime(t) ? Math.round((entryMinutes(t) / 60) * shopRate) : 0 })),
       ...rec.stockMoves.filter((m) => inWk((m.at || '').slice(0, 10))).map((m) => ({ date: m.at.slice(0, 10), type: m.kind === 'return' ? 'Return' : 'Material', ic: 'box', phase: m.phase, what: m.itemName || store.item(m.itemId)?.name || '', qty: `${-m.qty} ${m.unit || ''}`, cents: Math.round(-(m.qty || 0) * (m.unitCostCents || 0)) })),
       ...rec.jobCosts.filter((c) => inWk((c.date || '').slice(0, 10))).map((c) => ({ date: c.date.slice(0, 10), type: 'Other cost', ic: 'plus', phase: c.phase, what: [c.vendor, c.description].filter(Boolean).join(' · '), qty: '', cents: c.amountCents || 0 })),
     ].sort((a, b) => a.date.localeCompare(b.date));

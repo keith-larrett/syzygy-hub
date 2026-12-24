@@ -31,8 +31,8 @@ export function renderReports(root) {
     return { job, actuals: store.actualsFor(job), phases: phaseActuals(job, own), lastDate: own.reduce((m, t) => (t.date > m ? t.date : m), job.startDate || '') };
   });
   const notShop = s.overheadCategories.filter((c) => c.notShop).map((c) => c.id);
-  const r = shopRateReport({ jobs: rows, entries, from: range[0], to: range[1], settings: s, notShop });
-  const all = view.type ? shopRateReport({ jobs: [], entries, from: range[0], to: range[1], settings: s, notShop }) : r;
+  const r = shopRateReport({ jobs: rows, entries, from: range[0], to: range[1], settings: s, notShop, billed: store.billedTime });
+  const all = view.type ? shopRateReport({ jobs: [], entries, from: range[0], to: range[1], settings: s, notShop, billed: store.billedTime }) : r;
   const billed = all.billed; const overhead = all.overhead;
   const perHour = r.average != null && billed.share != null ? r.average * billed.share : null;
 

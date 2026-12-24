@@ -3,8 +3,9 @@
 import { DEFAULT_SETTINGS } from './template.js';
 import { newId } from '../lib/ids.js';
 import { jobActuals, jobProfit } from '../lib/profit.js';
-import { isRunning } from '../lib/time.js';
+import { isRunning, isBilled } from '../lib/time.js';
 import { normaliseJob } from '../lib/job-lists.js';
+import { markUnbilled } from '../lib/phases.js';
 
 const COLLECTIONS = ['clients', 'jobs', 'settings', 'items', 'stockMoves', 'purchaseOrders', 'jobCosts', 'timeEntries', 'tasks', 'blocks', 'equipment'];
 
@@ -49,13 +50,21 @@ export function projectId() { return state.backend?.projectId || null; }
 export function files() { return state.backend?.files || null; }
 export function user() { return state.user; }
 
+/** Settings with Preliminaries and Close-out marked "not billed" in every template saved before it was. */
+function withUnbilled(doc) {
+  const out = { ...doc };
+  if (doc.phaseTemplate) out.phaseTemplate = markUnbilled(doc.phaseTemplate);
+  for (const k of ['templates', 'typeTemplates']) if (doc[k]) out[k] = doc[k].map((t) => ({ ...t, phases: markUnbilled(t.phases) }));
+  return out;
+}
+
 let rawJobs = new Map(); // jobs as stored, so an undo puts back exactly what was there
 let unsubs = [];
 export function startSync(u) {
   state.user = u;
   unsubs.forEach((f) => f());
   unsubs = COLLECTIONS.map((coll) => state.backend.subscribe(coll, (docs, meta) => {
-    if (coll === 'settings') state.settingsDoc = docs.find((d) => d.id === 'main') || {};
+    if (coll === 'settings') state.settingsDoc = withUnbilled(docs.find((d) => d.id === 'main') || {});
     else if (coll === 'jobs') { rawJobs = new Map(docs.map((d) => [d.id, d])); state.jobs = new Map(docs.map((d) => [d.id, normaliseJob(d)])); }
     else state[coll] = new Map(docs.map((d) => [d.id, d]));
     if (coll === 'stockMoves' || coll === 'jobCosts' || coll === 'timeEntries') byJob.delete(coll);
@@ -229,6 +238,8 @@ export function recordsFor(j) {
   return { timeEntries: entriesForJob(j.id), stockMoves: movesForJob(j.id), jobCosts: costsForJob(j.id) };
 }
 export function actualsFor(j) { return jobActuals(j, recordsFor(j)); }
+/** Does this time count as job labor? Not on overhead, or a phase that isn't billed. */
+export function billedTime(t) { return isBilled(t, t.jobId && job(t.jobId)); }
 /** Profit picture for one job, using everything the hub knows about it. */
 export function profitFor(j) {
   return jobProfit(j, actualsFor(j), settings());

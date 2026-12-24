@@ -23,7 +23,7 @@ import { qtyText, unitInfo, pullQty } from '../lib/inventory.js';
 import { jobMatcher } from '../lib/history.js';
 import { phaseActuals, jobProfit, estimatedMinutes } from '../lib/profit.js';
 import { toDraft, fromDraft, taskChanges, nextPhaseNumber, phaseMinutes } from '../lib/phases.js';
-import { entryMinutes, isRunning, editEntry, localDate, minuteOfDay, atMinute } from '../lib/time.js';
+import { entryMinutes, isRunning, isBilled, editEntry, localDate, minuteOfDay, atMinute } from '../lib/time.js';
 import { openClockSheet, openEntrySheet, taskChoices } from '../ui/time-sheets.js';
 import { entryMenu, catOf } from './time.js';
 import * as planner from '../data/planner.js';
@@ -217,7 +217,7 @@ export function renderJobDetail(root, { id }) {
 function statsCard(job, p, s) {
   const stat = (label, value, note) => h('div.stat', h('p.eyebrow', label), h('div.val', value), note ? h('div.note', note) : null);
   return h('div.card.pad', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '20px' } },
-    stat('Hours', `${hours(p.minutes)} / ${p.estMinutes ? hours(p.estMinutes) : '—'}`, p.percentOfEstimate != null ? `${Math.round(p.percentOfEstimate * 100)}% of estimate` : null),
+    stat('Hours', `${hours(p.minutes)} / ${p.estMinutes ? hours(p.estMinutes) : '—'}`, [p.percentOfEstimate != null ? `${Math.round(p.percentOfEstimate * 100)}% of estimate` : null, p.unbilledMinutes ? `${hours(p.unbilledMinutes)} h more not billed` : null].filter(Boolean).join(' · ') || null),
     stat(`Labor at ${money(s.shopRateCents, { whole: true })}`, money(p.laborCents)),
     stat('Materials', money(p.materialsCents)),
     stat(job.status === 'closed' ? 'Profit' : 'Running profit', profitText(job.quoteCents == null ? null : p.runningProfitCents)),
@@ -388,7 +388,7 @@ function timeTab(host, ctx) {
       h('span.legend', h('i.est'), 'Est', h('i.act'), 'Actual')),
     rows.length ? h('div', rows.map((row) => h(`div.ph-row${row.estMinutes && row.minutes > row.estMinutes ? '.over' : ''}`,
       h('span.num.muted', row.n ?? '–'),
-      h('div', h('div', row.name, row.billable ? null : h('span.muted', ' · overhead')), estActualBars(row, max)),
+      h('div', h('div', row.name, row.billable ? null : h('span.muted', ' · not billed')), estActualBars(row, max)),
       h('span.num', `${hours(row.minutes)}/${row.estMinutes ? hours(row.estMinutes) : '–'} h`,
         row.overMinutes ? h('span.sub.neg', `+${hours(row.overMinutes)} h`) : null))))
       : h('p.muted', 'This job has no phases. Hours still count toward profit.'),
@@ -401,7 +401,8 @@ function timeTab(host, ctx) {
         h('td.r', h('span.chip.st-warn', 'Running')), h('td'), actions);
     }
     const value = h('td.r.num');
-    const showValue = (m) => { value.replaceChildren(t.jobId ? money(Math.round((m / 60) * shopRate)) : h('span.muted', 'overhead')); };
+    const showValue = (m) => { value.replaceChildren(!t.jobId ? h('span.muted', 'overhead') : isBilled({ jobId: job.id, phase: edited('entries', t, 'phase') }, { phases: S.phases }) ? money(Math.round((m / 60) * shopRate)) : h('span.muted', 'not billed')); };
+    const revalue = () => showValue(edited('entries', { id: t.id, minutes: entryMinutes(t) }, 'minutes'));
     const taskCell = h('td');
     const drawTask = () => {
       const cur = edited('entries', t, 'taskId') || null;
@@ -409,7 +410,7 @@ function timeTab(host, ctx) {
       taskCell.replaceChildren(list.length ? h('select.input.w-pick', { 'aria-label': 'Task', onchange: (e) => {
         const task = store.task(e.target.value);
         setEdit('entries', t.id, 'taskId', e.target.value || null, t.taskId || null);
-        if (task?.phase != null) { setEdit('entries', t.id, 'phase', task.phase, t.phase ?? null); phase.value = String(task.phase); drawTask(); }
+        if (task?.phase != null) { setEdit('entries', t.id, 'phase', task.phase, t.phase ?? null); phase.value = String(task.phase); drawTask(); revalue(); }
         changed();
       } }, h('option', { value: '' }, 'No task'), list.map((x) => h('option', { value: x.id, selected: x.id === cur }, x.title))) : h('span.muted', { style: { paddingLeft: '12px' } }, '—'));
     };
@@ -418,10 +419,10 @@ function timeTab(host, ctx) {
       setEdit('entries', t.id, 'phase', n, t.phase ?? null);
       const cur = edited('entries', t, 'taskId');
       if (cur && store.task(cur)?.phase !== n) setEdit('entries', t.id, 'taskId', null, t.taskId || null);
-      drawTask(); changed();
+      drawTask(); revalue(); changed();
     } }, phaseOptions(edited('entries', t, 'phase')));
     if (t.jobId) drawTask();
-    showValue(edited('entries', { id: t.id, minutes: entryMinutes(t) }, 'minutes'));
+    revalue();
     return h('tr', { oncontextmenu: (e) => { if (e.target.matches('input')) return; e.preventDefault(); entryMenu(t, { x: e.clientX, y: e.clientY }); } },
       h('td', dateCell('entries', t, t.date, 'Date', changed)),
       h('td', t.jobId ? phase : h('span', { style: { paddingLeft: '12px', whiteSpace: 'nowrap' } }, h(`span.cat-dot.cat-${catOf(t)}`), ' Lead and design'), t.phaseGuessed ? h('span.sub', { style: { paddingLeft: '12px' } }, 'guessed') : null),

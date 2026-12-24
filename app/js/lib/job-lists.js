@@ -8,6 +8,8 @@
 // Deep Work in three sizes. It's a new field. job.type still holds the old list's value
 // ("Built-ins", ...), which no screen shows any more.
 
+import { markUnbilled, phaseMinutes } from './phases.js';
+
 export const JOB_STATUSES = [
   { id: 'quoted', label: 'Estimate Submitted' },
   { id: 'unproductive', label: 'Unproductive Bid' },
@@ -82,6 +84,14 @@ export function normaliseJob(job) {
     const timed = phases.filter((p) => p.estMinutes);
     if (phases.length > 1 && timed.length === 1 && timed[0].estMinutes === job.estMinutes) {
       out.phases = phases.map((p) => (p === timed[0] ? { ...p, estMinutes: 0 } : p));
+    }
+  }
+  if (out.phases) {
+    out.phases = markUnbilled(out.phases);
+    // A job from v0.6 or earlier may have its whole estimate on Preliminaries: keep it as the job's.
+    if (job.estMinutes == null && !phaseMinutes(out.phases)) {
+      const before = phaseMinutes(job.phases);
+      if (before) out.estMinutes = before;
     }
   }
   return out;
