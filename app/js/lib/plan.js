@@ -324,6 +324,17 @@ export function eventIdFor(blockId) {
   for (const ch of String(blockId)) out += ch.charCodeAt(0).toString(32).padStart(2, '0');
   return out;
 }
+/** Was this block's Google event made by the hub (or not made yet)? Google never refuses us those for good. */
+export const isHubEvent = (b) => !b.gId || !!blockIdFromEventId(b.gId);
+/**
+ * Is a refused Google Calendar request only "too many at once, try later"? Google sends that as 429,
+ * and also as 403, the same status as "you may not change this event"; only the reason tells them apart.
+ */
+export function isRateLimit(status, body) {
+  if (status === 429) return true;
+  const reasons = (body?.error?.errors || []).map((e) => e.reason);
+  return status === 403 && reasons.some((r) => ['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded', 'calendarUsageLimitsExceeded', 'dailyLimitExceeded'].includes(r));
+}
 export function blockIdFromEventId(eventId) {
   if (!/^hub[0-9a-v]+$/.test(eventId || '') || (eventId.length - 3) % 2) return null;
   let s = '';

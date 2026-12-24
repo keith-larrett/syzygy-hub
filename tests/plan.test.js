@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   layoutColumns, pushLater, nextWorkDay, firstFreeSlot, nextRepeat, parseDay, parseDuration, parseQuickAdd,
   scheduleSteps, eventIdFor, blockIdFromEventId, blockToEvent, eventToBlock, differsFromEvent, guessCategory, span, clockLabel,
-  minuteOn, isoAt, blockSpan, mapsUrl, taskSlot, placeSlot, stripTasks, layoutTasks,
+  minuteOn, isoAt, blockSpan, mapsUrl, taskSlot, placeSlot, stripTasks, layoutTasks, isHubEvent, isRateLimit,
 } from '../app/js/lib/plan.js';
 
 test('overlapping blocks sit side by side', () => {
@@ -199,4 +199,18 @@ test('tasks picked for a time block go one after the other, with time to change 
 test('a picked task keeps the time it was dragged to, unless it no longer fits', () => {
   assert.deepEqual(layoutTasks(240, [{ len: 60, at: 30 }, { len: 60, at: 180 }]), [{ a: 30, b: 90 }, { a: 180, b: 240 }]);
   assert.deepEqual(layoutTasks(240, [{ len: 60, at: 30 }, { len: 90, at: 180 }]), [{ a: 0, b: 60 }, { a: 75, b: 165 }]);
+});
+
+test('"too many requests" from Google is not the same as "you may not change this event"', () => {
+  const body = (reason) => ({ error: { errors: [{ reason }] } });
+  assert.ok(isRateLimit(429, null));
+  assert.ok(isRateLimit(403, body('rateLimitExceeded')));
+  assert.ok(isRateLimit(403, body('userRateLimitExceeded')));
+  assert.ok(isRateLimit(403, body('quotaExceeded')));
+  assert.ok(!isRateLimit(403, body('forbiddenForNonOrganizer')));
+  assert.ok(!isRateLimit(403, null));
+  assert.ok(!isRateLimit(404, body('notFound')));
+  assert.ok(isHubEvent({}));
+  assert.ok(isHubEvent({ gId: eventIdFor('abc') }));
+  assert.ok(!isHubEvent({ gId: '7kq3invite' }));
 });
