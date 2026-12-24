@@ -11,6 +11,7 @@ const STATUS_ICON = { good: 'check', warn: 'warn', bad: 'down' };
 /** Profit status chip: never colour alone (icon + word for screen readers). */
 export function rateChip(p, { word = false } = {}) {
   if (!p || p.projectedRate == null) return h('span.muted', '—');
+  if (p.noMaterials) return h('span.chip.st-warn.num', { title: 'No materials entered, so this rate reads too high' }, icon('warn'), rate(p.projectedRate), h('span.sr-only', ' no materials entered'));
   const st = p.status;
   return h(`span.chip.st-${st}.num`, { title: `Projected rate · ${STATUS_WORD[st]}` },
     icon(STATUS_ICON[st]),
@@ -21,6 +22,11 @@ export function rateChip(p, { word = false } = {}) {
 export function statusWordChip(status) {
   if (!status) return null;
   return h(`span.chip.st-${status}`, icon(STATUS_ICON[status]), STATUS_WORD[status]);
+}
+
+/** How a job did: its rate against the shop rate, unless a complete job has no materials entered to judge it by. */
+export function profitChip(p) {
+  return p.noMaterials ? h('span.chip.st-warn', { title: 'No materials entered, so profit and rate read too high' }, icon('warn'), 'No materials entered') : statusWordChip(p.status);
 }
 
 export function jobStatusChip(status) {

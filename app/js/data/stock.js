@@ -3,7 +3,8 @@
 // so Ctrl-Z or the toast puts both back together. The maths lives in lib/inventory.js.
 import * as store from './store.js';
 import { applyMove, landLines, pullQty, unitInfo, qtyRound, nextPoNumber, unitRound } from '../lib/inventory.js';
-import { todayIso } from '../lib/format.js';
+import { todayIso, money } from '../lib/format.js';
+import { useAsJobCost } from '../lib/history.js';
 
 const now = () => new Date().toISOString();
 export const qtyWord = (unit, q) => `${qtyRound(q)} ${q === 1 ? (unitInfo(unit).id === 'ea' ? 'each' : unitInfo(unit).label) : unitInfo(unit).plural}`;
@@ -169,4 +170,18 @@ export function saveJobCost(id, data) {
   const label = `${data.vendor || data.description || 'Cost'} ${id ? 'updated' : 'added'} on ${job?.name || 'job'}`;
   if (id) store.update('jobCosts', id, data, label);
   else store.create('jobCosts', { source: 'manual', ...data }, label);
+}
+
+/** Count Airtable uses in a job's cost. Stock isn't touched: it left the shelf before the hub. */
+export function countAirtableUses(jobId, moves) {
+  const data = moves.map((m) => useAsJobCost(m, store.item(m.itemId), jobId));
+  const total = data.reduce((s, c) => s + c.amountCents, 0);
+  // One fixed id per use, so counting it on two devices still counts it once.
+  store.batch(data.map((d) => ({ type: 'create', coll: 'jobCosts', id: `use_${d.historyId}`, data: d })),
+    `${money(total)} from Airtable counted in ${store.job(jobId)?.name || 'job'}`);
+}
+
+/** Take counted Airtable uses back out of the job's cost. The Airtable record stays. */
+export function uncountAirtableUses(jobId, costs) {
+  store.batch(costs.map((c) => ({ type: 'delete', coll: 'jobCosts', id: c.id })), `Airtable materials taken out of ${store.job(jobId)?.name || 'job'}`);
 }

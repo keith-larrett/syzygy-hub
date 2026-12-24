@@ -1,7 +1,8 @@
 // Item purchase/use history and Airtable Job Order label matching: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { purchaseRows, useRows, jobCount, jobMatcher, splitLabel, words, isHistory } from '../app/js/lib/history.js';
+import { purchaseRows, useRows, jobCount, jobMatcher, splitLabel, words, isHistory, airtableUses, useCostCents, useAsJobCost } from '../app/js/lib/history.js';
+import { jobActuals } from '../app/js/lib/profit.js';
 
 const clients = [
   { id: 'c1', name: 'Walter Katz' },
@@ -89,4 +90,26 @@ test('useRows nets returns and links Airtable labels', () => {
 test('history moves are recognised', () => {
   assert.equal(isHistory({ kind: 'history-use' }), true);
   assert.equal(isHistory({ kind: 'pull' }), false);
+});
+
+test('counting an Airtable use in a job\'s cost adds to materials and leaves stock moves alone', () => {
+  const move = { id: 'h9', kind: 'history-use', itemId: 'mdf', qty: -2, unit: 'sh', at: '2026-10-08T12:00:00Z', jobLabel: 'Adona - Job 099' };
+  const item = { id: 'mdf', name: '3/4 MDF', avgCostCents: 6259, unit: 'sh' };
+  const cost = useAsJobCost(move, item, 'o99');
+  assert.equal(cost.amountCents, 12518);
+  assert.equal(cost.date, '2026-10-08');
+  assert.equal(cost.description, '3/4 MDF, 2 sh');
+  assert.equal(jobActuals({ id: 'o99' }, { stockMoves: [move] }).materialsCents, 0);
+  assert.equal(jobActuals({ id: 'o99' }, { stockMoves: [move], jobCosts: [cost] }).materialsCents, 12518);
+  assert.equal(useCostCents(move, { name: 'No price' }), null);
+  assert.equal(useAsJobCost(move, { name: 'No price' }, 'o99').amountCents, 0);
+});
+
+test('a counted Airtable use stays with its job and never shows on two', () => {
+  const moves = [{ id: 'h2', kind: 'history-use', qty: -1, at: '2026-10-09', jobLabel: 'x' }, { id: 'h1', kind: 'history-use', qty: -1, at: '2026-10-08', jobLabel: 'x' }, { id: 'p', kind: 'pull', qty: -1, jobId: 'a' }];
+  const matchJob = () => 'b';
+  const costs = [{ id: 'c1', historyId: 'h1', jobId: 'a' }, { id: 'c2', jobId: 'a' }];
+  assert.deepEqual(airtableUses(moves, 'b', { matchJob }).map((u) => u.move.id), ['h1', 'h2']);
+  assert.deepEqual(airtableUses(moves, 'b', { matchJob, costs }).map((u) => u.move.id), ['h2']);
+  assert.deepEqual(airtableUses(moves, 'a', { matchJob, costs }).map((u) => [u.move.id, u.cost.id]), [['h1', 'c1']]);
 });

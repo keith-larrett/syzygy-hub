@@ -7,6 +7,8 @@
 //   rate so far      = (quote − materials so far) ÷ hours so far
 //   projected rate   = (quote − projected materials) ÷ (hours so far + remaining estimated hours)
 //   running profit   = quote − hours × shop rate − materials so far
+//   A complete job has nothing left to project: its projected rate IS the rate so far (the final
+//   rate), from actual hours and materials only. Estimates never fill in for what wasn't entered.
 //
 // Colour (good / warn / bad) comes from the PROJECTED rate:
 //   good ≥ shop rate, warn ≥ shop rate × (1 − amber band), bad below that.
@@ -76,7 +78,7 @@ export function classify(rateCentsPerHour, shopRateCents = DEFAULT_SHOP_RATE_CEN
 
 /**
  * The full profit picture for a job.
- * @param {object} job  { quoteCents, materialsEstimateCents, estMinutes }
+ * @param {object} job  { quoteCents, materialsEstimateCents, estMinutes, status }
  * @param {object} actuals  { minutes, materialsCents }
  * @param {object} settings { shopRateCents, amberBand }
  */
@@ -96,7 +98,8 @@ export function jobProfit(job, actuals, settings = {}) {
   const remainingMin = Math.max(0, estMin - minutes);
   const projMaterials = Math.max(materials, job.materialsEstimateCents || 0);
   const projHours = (minutes + remainingMin) / 60;
-  const projectedRate = quote == null || projHours === 0 ? null : (quote - projMaterials) / projHours;
+  const closed = job.status === 'closed';
+  const projectedRate = closed ? rateSoFar : quote == null || projHours === 0 ? null : (quote - projMaterials) / projHours;
 
   return {
     quoteCents: quote,
@@ -112,6 +115,8 @@ export function jobProfit(job, actuals, settings = {}) {
     rateSoFar,
     projectedRate,
     status: classify(projectedRate, shopRate, band),
+    // Complete, expected to use materials, and none entered: the profit and final rate read too high.
+    noMaterials: closed && materials <= 0 && (job.materialsEstimateCents || 0) > 0,
   };
 }
 
