@@ -38,7 +38,7 @@ test('time on phases that are not billed stays out of hours, labor, rate and mar
   const a = jobActuals(job, { timeEntries: entries });
   assert.deepEqual([a.minutes, a.unbilledMinutes], [300, 75]);
   const p = jobProfit(job, a, settings);
-  assert.deepEqual([p.laborCents, p.unbilledMinutes, p.projectedRate], [37500, 75, 9600]);
+  assert.deepEqual([p.laborCents, p.unbilledMinutes, p.projectedRate], [37500, 75, 13600]); // complete: $680 over the 5 h worked
   assert.equal(marginByWeek(job, { timeEntries: entries }, settings).weeks[0].minutes, 300);
   assert.deepEqual(phaseActuals(job, entries).map((r) => r.minutes), [30, 300, 45]); // still shown on its phase
 });

@@ -28,6 +28,7 @@ What the hub holds:
 Profit maths (the hub's own, use the numbers the tools return rather than recomputing):
 - effective rate = (quote - materials) / hours on the job. Compare with the shop rate (currently from hub_overview, $75/h by default).
 - running profit = quote - hours x shop rate - materials.
+- A complete job's projectedRate is its final rate, from actual hours and materials only. noMaterialsEntered means a complete job has no material cost recorded though some was estimated, so its profit and rate read too high: say so.
 - Profit uses actual material cost; markup only belongs on estimates.
 
 How to work:
@@ -147,6 +148,7 @@ function jobRow(db, j, s) {
     hours: hrs(a.minutes), estHours: hrs(p.estMinutes) || null,
     rateSoFar: rateUsd(p.rateSoFar), projectedRate: rateUsd(p.projectedRate), runningProfit: usd(p.runningProfitCents),
     vsShopRate: p.status ? STATUS_WORD[p.status] : null,
+    noMaterialsEntered: p.noMaterials || undefined,
     legacy: j.legacy ? true : undefined,
   };
 }

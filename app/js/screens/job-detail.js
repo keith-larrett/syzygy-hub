@@ -9,7 +9,7 @@ import { icon } from '../lib/icons.js';
 import { money, rate, hours, mapsUrl, shortDate, parseMoney, moneyInput, parseHours, hoursInput } from '../lib/format.js';
 import * as store from '../data/store.js';
 import { BOOKED_STATUSES, isDone } from '../lib/job-lists.js';
-import { profitText, statusWordChip } from '../ui/bits.js';
+import { profitText, profitChip } from '../ui/bits.js';
 import { navigate, currentPath } from '../lib/router.js';
 import { confirmSheet, openSheet } from '../ui/sheet.js';
 import { menuFrom } from '../ui/menu.js';
@@ -20,7 +20,7 @@ import { planTree, phaseHoursField } from '../ui/plan-tree.js';
 import { openPullSheet, openJobCostSheet, stepper } from '../ui/stock-sheets.js';
 import * as stock from '../data/stock.js';
 import { qtyText, unitInfo, pullQty } from '../lib/inventory.js';
-import { jobMatcher } from '../lib/history.js';
+import { jobMatcher, airtableUses, useCostCents } from '../lib/history.js';
 import { phaseActuals, jobProfit, estimatedMinutes } from '../lib/profit.js';
 import { toDraft, fromDraft, taskChanges, nextPhaseNumber, phaseMinutes } from '../lib/phases.js';
 import { entryMinutes, isRunning, isBilled, editEntry, localDate, minuteOfDay, atMinute } from '../lib/time.js';
@@ -201,7 +201,7 @@ export function renderJobDetail(root, { id }) {
         title),
       saveBtn, more),
     address ? h('p', { style: { margin: '0 0 16px' } }, h('a', { href: mapsUrl(address), target: '_blank', rel: 'noopener', style: { display: 'inline-flex', gap: '6px', alignItems: 'center' } },
-      icon('pin', { size: 18 }), address.split('\n')[0])) : null,
+      icon('pin', { size: 18 }), address.split('\n')[0])) : '',
     h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '16px' } }, fields.el, statsHost),
     h('div.tabs', { role: 'tablist' }, TABS.map(([tid, label]) =>
       h('button', { type: 'button', role: 'tab', 'aria-selected': String(S.tab === tid), onclick: () => goTab(tid) }, label))),
@@ -222,8 +222,8 @@ function statsCard(job, p, s) {
     stat('Materials', money(p.materialsCents)),
     stat(job.status === 'closed' ? 'Profit' : 'Running profit', profitText(job.quoteCents == null ? null : p.runningProfitCents)),
     h('div.stat', h('p.eyebrow', job.status === 'closed' ? 'Final rate' : 'Projected rate'), h('div.val', p.projectedRate == null ? '—' : rate(p.projectedRate)),
-      h('div', { style: { marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' } }, statusWordChip(p.status),
-        p.rateSoFar != null ? h('span.muted', { style: { fontSize: '12.5px' } }, `So far ${rate(p.rateSoFar)}`) : null)));
+      h('div', { style: { marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' } }, profitChip(p),
+        job.status === 'closed' ? (p.minutes ? null : h('span.muted', { style: { fontSize: '12.5px' } }, 'No hours entered')) : p.rateSoFar != null ? h('span.muted', { style: { fontSize: '12.5px' } }, `So far ${rate(p.rateSoFar)}`) : null)));
 }
 
 /** Estimate vs actual hours for each phase, with lead and design (overhead) on phase 0. */
@@ -458,7 +458,9 @@ function materialsTab(host, ctx) {
   const { job, changed } = ctx;
   const p = ctx.profit();
   const moves = store.movesForJob(job.id);
-  const costs = [...store.costsForJob(job.id)].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const uses = airtableUses(store.stockMoves(), job.id, { matchJob: jobMatcher(store.jobs(), store.clients()), costs: store.jobCosts().filter((c) => store.job(c.jobId)) });
+  const inUses = new Set(uses.map((u) => u.cost?.id));
+  const costs = store.costsForJob(job.id).filter((c) => !inUses.has(c.id)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const stockCents = moves.reduce((s, m) => s + Math.round(-(m.qty || 0) * (m.unitCostCents || 0)), 0);
   const otherCents = costs.reduce((s, c) => s + (c.amountCents || 0), 0);
   const legacy = (job.legacy?.materialsCents || 0) + (job.legacy?.hiredLaborCents || 0);
@@ -514,39 +516,52 @@ function materialsTab(host, ctx) {
     section('Other costs', otherCents,
       costRows.length ? sheet([h('th', 'Date'), h('th', 'Vendor'), h('th', 'What for'), h('th', 'Phase'), h('th.r', 'Amount')], costRows) : null,
       'Outsourced finishing (e.g. Roberts Refinishing), one-off purchases, delivery fees and subcontractors go here.'),
-    airtableUseSection(job)));
+    airtableUseSection(job, uses, changed)));
 }
 
-// Airtable Job Orders that name this job: what was used, for repairs and estimating similar work.
-// A record only: Airtable's totals are already in the job's legacy figures, so it never counts in profit.
-function airtableUseSection(job) {
-  const match = jobMatcher(store.jobs(), store.clients());
-  const rows = store.stockMoves()
-    .filter((m) => m.kind === 'history-use' && match(m.jobLabel || '', m.at) === job.id)
-    .sort((a, b) => (a.at || '').localeCompare(b.at || ''));
-  if (!rows.length) return null;
-  let todayCents = 0;
-  const trs = rows.map((m) => {
+// Airtable Job Orders that name this job. Only a record until "Count in job cost" makes a job cost of
+// each one, at today's average (Airtable kept no old prices), which can be typed over. Never touches stock.
+function airtableUseSection(job, uses, changed) {
+  if (!uses.length) return null;
+  const inTotals = !!job.legacy?.materialsCents; // 2016-2021 jobs: the imported totals already have these
+  const open = uses.filter((u) => !u.cost);
+  const counted = uses.filter((u) => u.cost);
+  const today = (list) => list.reduce((s, { move }) => s + (useCostCents(move, store.item(move.itemId)) || 0), 0);
+  const countedCents = counted.reduce((s, { cost }) => s + (cost.amountCents || 0), 0);
+  const noPrice = uses.filter(({ move, cost }) => (cost ? !cost.amountCents : useCostCents(move, store.item(move.itemId)) == null)).length;
+
+  const trs = uses.map(({ move: m, cost }) => {
     const it = store.item(m.itemId);
-    const q = -(m.qty || 0);
-    const now = it?.avgCostCents != null ? Math.round(q * it.avgCostCents) : null;
-    if (now != null) todayCents += now;
+    const now = useCostCents(m, it);
     return h('tr',
       h('td.num', shortDate(m.at)),
       h('td', it ? h('a', { href: `#/inventory/${it.id}` }, it.name) : (m.itemName || 'Deleted item'), m.note ? h('span.sub', m.note) : null),
-      h('td.r.num', `${qtyText(q)} ${m.unit || it?.unit || ''}`),
-      h('td.r.num.muted', now != null ? money(now) : '—'));
+      h('td.r.num', `${qtyText(-(m.qty || 0))} ${m.unit || it?.unit || ''}`),
+      h('td.r.num.muted', now != null ? money(now) : '—'),
+      inTotals ? null : h('td.r', cost
+        ? numberCell({ bag: 'costs', id: cost.id, key: 'amountCents', was: cost.amountCents, show: moneyInput, parse: parseMoney, label: `Job cost of ${it?.name || m.itemName || 'item'}`, tab: 'materials', msg: 'Use a number for the cost, like 850 or 850.00.', changed })
+        : h('span.muted', 'Not counted')));
   });
-  const labels = [...new Set(rows.map((m) => m.jobLabel))];
-  return h('div.card.pad', { style: { display: 'grid', gap: '12px' } },
+  const labels = [...new Set(uses.map((u) => u.move.jobLabel).filter(Boolean))];
+  const what = inTotals ? 'Already part of the imported Airtable totals above.'
+    : open.length ? 'Not in the job\'s cost until you count it. Skip that if you already entered these materials under From stock or Other costs.'
+      : 'Counted in the job\'s cost at the average price on the day you counted it. Type over an amount if you know what you paid.';
+  const takeOut = () => {
+    for (const { cost } of counted) { delete S.costs[cost.id]; delete S.bad[`costs.${cost.id}.amountCents`]; }
+    stock.uncountAirtableUses(job.id, counted.map((u) => u.cost));
+  };
+  return h('div.card.pad', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '12px' } },
     h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '12px', flexWrap: 'wrap' } },
       h('h2.section-title', { style: { flex: 1 } }, 'From Airtable inventory'),
-      h('span.num.muted', `≈ ${money(todayCents)} at today's prices`)),
-    h('p.muted', { style: { margin: 0, fontSize: '13.5px' } },
-      `Airtable Job Orders for “${labels.join('”, “')}”. A record of what was used, for repairs and estimating; not counted in profit above.`),
-    h('div', { style: { overflowX: 'auto' } }, h('table.table',
-      h('thead', h('tr', h('th', 'Date'), h('th', 'Item'), h('th.r', 'Qty'), h('th.r', 'At today\'s avg'))),
-      h('tbody', trs))));
+      counted.length ? h('span.num', { style: { fontWeight: 600 } }, money(countedCents)) : h('span.num.muted', `≈ ${money(today(uses))} at today's prices`)),
+    h('p.muted', { style: { margin: 0, fontSize: '13.5px' } }, labels.length ? `Airtable Job Orders for “${labels.join('”, “')}”. ` : '', `${what} Stock counts never change.`),
+    !inTotals && noPrice ? h('p.muted', { style: { margin: 0, fontSize: '13.5px' } }, `${noPrice === 1 ? '1 item has' : `${noPrice} items have`} no price in the hub. ${open.length ? `Count ${noPrice === 1 ? 'it' : 'them'}, then type the cost.` : 'Type the cost in the last column.'}`) : null,
+    h('div', { style: { overflowX: 'auto' } }, h(`table.table${counted.length ? '.edit-table' : ''}`,
+      h('thead', h('tr', h('th', 'Date'), h('th', 'Item'), h('th.r', 'Qty'), h('th.r', 'At today\'s avg'), inTotals ? null : h('th.r', 'In job cost'))),
+      h('tbody', trs))),
+    inTotals ? null : h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'flex-end' } },
+      counted.length ? h('button.btn', { type: 'button', onclick: takeOut }, 'Take out of job cost') : null,
+      open.length ? h('button.btn.primary', { type: 'button', onclick: () => stock.countAirtableUses(job.id, open.map((u) => u.move)) }, icon('plus', { size: 18 }), `Count in job cost · ${money(today(open))}`) : null));
 }
 
 function returnSheet(move, max) {

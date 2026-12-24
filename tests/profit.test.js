@@ -192,3 +192,26 @@ test('money uses the job\'s one estimate, never the phase hours, even when it is
   assert.deepEqual(phaseActuals({ id: 'x', estMinutes: 2400, phases }, []).map((r) => r.estMinutes), [1920, 0]); // still there to compare with
   assert.deepEqual(phaseActuals({ id: 'x', phases }, []).map((r) => r.estMinutes), [1920, 0]);
 });
+
+test('a complete job: final rate from actual hours and materials, never the estimates', () => {
+  // Order 099: $459 quote, estimated 5 h and $100, took 4.25 h and two sheets of MDF at $62.59.
+  const job = { id: 'o99', quoteCents: 45900, materialsEstimateCents: 10000, estMinutes: 300 };
+  const actuals = { minutes: 255, materialsCents: 12518 };
+  const p = jobProfit({ ...job, status: 'closed' }, actuals, settings);
+  near(p.projectedRate, 7854.59);
+  assert.equal(p.projectedRate, p.rateSoFar);
+  assert.equal(p.status, 'good');
+  assert.equal(p.runningProfitCents, 1507);
+  assert.equal(p.noMaterials, false);
+  near(jobProfit({ ...job, status: 'production' }, actuals, settings).projectedRate, 6676.4); // still projects while open
+});
+
+test('a complete job with no materials or hours entered says so instead of using the estimate', () => {
+  const job = { id: 'o', status: 'closed', quoteCents: 45900, materialsEstimateCents: 10000, estMinutes: 300 };
+  const p = jobProfit(job, { minutes: 255, materialsCents: 0 }, settings);
+  near(p.projectedRate, 10800);
+  assert.equal(p.noMaterials, true);
+  assert.equal(jobProfit({ ...job, materialsEstimateCents: 0 }, { minutes: 255 }, settings).noMaterials, false);
+  assert.equal(jobProfit({ ...job, status: 'production' }, { minutes: 255 }, settings).noMaterials, false);
+  assert.equal(jobProfit(job, { minutes: 0, materialsCents: 0 }, settings).projectedRate, null);
+});

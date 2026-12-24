@@ -7,6 +7,8 @@
 //                  brought in by scripts/airtable-history-to-import.mjs. They have no jobId and
 //                  never count toward stock levels or job profit; jobLabel is the Airtable pick-list
 //                  text (e.g. "Walter Katz - Pantry"), linked to a hub job by jobMatcher when possible.
+//                  "Count in job cost" on a job copies its uses into jobCosts (historyId = the move's
+//                  id), which count in profit like any other cost and leave the move and stock alone.
 
 /** True for moves that are only a record of the past (never change counts or profit). */
 export const isHistory = (m) => m?.kind === 'history-buy' || m?.kind === 'history-use';
@@ -45,6 +47,34 @@ export function useRows(moves, matchJob = () => null) {
     }
   }
   return rows.sort(byAtDesc);
+}
+
+/**
+ * Airtable uses to show on one job, oldest first: { move, cost|null }, where cost is the job cost
+ * that counts it. A counted use stays with the job it was counted on, even if a rename changes the match.
+ */
+export function airtableUses(moves, jobId, { matchJob = () => null, costs = [] } = {}) {
+  const counted = new Map(costs.filter((c) => c.historyId).map((c) => [c.historyId, c]));
+  return moves
+    .filter((m) => m.kind === 'history-use' && (counted.has(m.id) ? counted.get(m.id).jobId : matchJob(m.jobLabel || '', m.at)) === jobId)
+    .map((move) => ({ move, cost: counted.get(move.id) || null }))
+    .sort((a, b) => (a.move.at || '').localeCompare(b.move.at || ''));
+}
+
+/** What an Airtable use comes to at the item's average cost now, or null without a price. */
+export function useCostCents(move, item) {
+  const unit = item?.avgCostCents ?? item?.lastPriceCents;
+  return unit == null ? null : Math.round(-(move.qty || 0) * unit);
+}
+
+/** The job cost that counts one Airtable use. With no price it starts at $0, to be typed in. */
+export function useAsJobCost(move, item, jobId) {
+  const unit = move.unit || item?.unit || '';
+  return {
+    jobId, historyId: move.id, source: 'airtable-use', vendor: 'Airtable inventory',
+    description: `${item?.name || move.itemName || 'Material'}, ${-(move.qty || 0)}${unit ? ` ${unit}` : ''}`,
+    amountCents: useCostCents(move, item) ?? 0, date: (move.at || '').slice(0, 10) || null, phase: null,
+  };
 }
 
 /** Number of different jobs (hub job or Airtable label) an item was used on. */

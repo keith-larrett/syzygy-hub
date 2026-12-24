@@ -7,7 +7,7 @@ import * as store from '../data/store.js';
 import { OPEN_STATUSES, statusLabel } from '../data/template.js';
 import { marginByWeek } from '../lib/profit.js';
 import { addDays, entryMinutes } from '../lib/time.js';
-import { profitText, hoursBar, statusWordChip } from '../ui/bits.js';
+import { profitText, hoursBar, profitChip } from '../ui/bits.js';
 import { phaseHours, estActualBars } from './job-detail.js';
 import { navigate } from '../lib/router.js';
 
@@ -50,7 +50,7 @@ export function renderProfit(root) {
       [['open', 'Open jobs', open.length], ['closed', 'Complete jobs', closed.length]].map(([id, label, n]) =>
         h('button', { type: 'button', role: 'tab', 'aria-selected': String(view.tab === id), onclick: () => { view.tab = id; view.sort = id === 'open' ? 'risk' : 'recent'; redraw(); } }, `${label} `, h('span.num', n)))),
     h('select.input', { 'aria-label': 'Sort', style: { width: 'auto' }, onchange: (e) => { view.sort = e.target.value; redraw(); } },
-      [['risk', 'Sort: at risk first'], ['profit', 'Sort: running profit'], ['rate', 'Sort: projected rate'], ['recent', 'Sort: most recent'], ['name', 'Sort: name']]
+      [['risk', 'Sort: at risk first'], ['profit', 'Sort: running profit'], ['rate', view.tab === 'open' ? 'Sort: projected rate' : 'Sort: final rate'], ['recent', 'Sort: most recent'], ['name', 'Sort: name']]
         .map(([v, l]) => h('option', { value: v, selected: v === view.sort }, l))),
     h('a.btn', { href: '#/reports' }, icon('reports', { size: 18 }), 'Shop rate')));
 
@@ -64,7 +64,7 @@ export function renderProfit(root) {
         tot.close ? h('span.chip.st-warn', icon('warn'), `${tot.close} close`) : null,
         tot.below ? h('span.chip.st-bad', icon('down'), `${tot.below} below`) : null,
         !tot.close && !tot.below ? h('span.chip.st-good', icon('check'), 'None') : null),
-      h('div.note', 'By projected rate at finish'))));
+      h('div.note', view.tab === 'open' ? 'By projected rate at finish' : 'By final rate'))));
 
   if (!sorted.length) {
     root.append(h('div.card.empty', h('h2', view.tab === 'open' ? 'No open jobs' : 'No closed jobs'), h('p', 'Jobs with a quote show their running profit here.')));
@@ -73,7 +73,7 @@ export function renderProfit(root) {
   const shown = view.tab === 'closed' && !view.allClosed ? sorted.slice(0, 60) : sorted;
   root.append(h('div', { style: { overflowX: 'auto' } }, h('table.table.profit-table',
     h('thead', h('tr', h('th', 'Job'), h('th.r', 'Quoted'), h('th', 'Hours vs estimate'), h('th.r.hide-phone', `Labor at ${money(s.shopRateCents, { whole: true })}`), h('th.r.hide-phone', 'Materials'),
-      h('th.r', view.tab === 'open' ? 'Running profit' : 'Profit'), h('th.r.hide-phone', 'Rate so far'), h('th.r', view.tab === 'open' ? 'Projected rate' : 'Final rate'), h('th', 'Status'))),
+      h('th.r', view.tab === 'open' ? 'Running profit' : 'Profit'), view.tab === 'open' ? h('th.r.hide-phone', 'Rate so far') : null, h('th.r', view.tab === 'open' ? 'Projected rate' : 'Final rate'), h('th', 'Status'))),
     h('tbody', shown.map(({ j, p }) => h(`tr.link.row-${p.status || 'none'}`, { onclick: () => navigate(`/profit/${j.id}`) },
       h('td', h('a.title', { href: `#/profit/${j.id}`, onclick: (e) => e.stopPropagation() }, [clientShort(j), j.name].filter(Boolean).join(' · ')), h('span.sub', `${statusLabel(j.status)}${j.quoteCents == null ? ' · no quote yet' : ''}`)),
       h('td.r.num', money(j.quoteCents)),
@@ -81,14 +81,14 @@ export function renderProfit(root) {
       h('td.r.num.hide-phone', money(p.laborCents)),
       h('td.r.num.hide-phone', money(p.materialsCents)),
       h('td.r', profitText(j.quoteCents == null ? null : p.runningProfitCents)),
-      h('td.r.num.muted.hide-phone', p.rateSoFar == null ? '—' : rate(p.rateSoFar)),
+      view.tab === 'open' ? h('td.r.num.muted.hide-phone', p.rateSoFar == null ? '—' : rate(p.rateSoFar)) : null,
       h('td.r.num', { style: { fontWeight: 600 } }, p.projectedRate == null ? '—' : rate(p.projectedRate)),
-      h('td', statusWordChip(p.status))))),
+      h('td', profitChip(p))))),
     view.tab === 'open' ? h('tfoot', h('tr', h('th', `Totals · ${list.length} open jobs`), h('th.r.num', money(tot.quote)), h('th.num', `${hours(tot.minutes)} / ${hours(tot.est)} h`),
       h('th.r.num.hide-phone', money(tot.labor)), h('th.r.num.hide-phone', money(tot.mat)), h('th.r', profitText(tot.profit)), h('th.hide-phone'), h('th'), h('th'))) : null)));
   if (shown.length < sorted.length) root.append(h('button.btn', { type: 'button', style: { marginTop: '12px' }, onclick: () => { view.allClosed = true; redraw(); } }, `Show all ${sorted.length}`));
   root.append(h('p.muted', { style: { fontSize: '13px', marginTop: '14px' } },
-    'Rate so far = (quote − materials so far) ÷ hours so far; it flatters early jobs. Projected rate adds the remaining estimated hours and materials, and drives the status colour.'));
+    view.tab === 'closed' ? 'Final rate = (quote − actual materials) ÷ actual hours. Estimates play no part once a job is complete.' : 'Rate so far = (quote − materials so far) ÷ hours so far; it flatters early jobs. Projected rate adds the remaining estimated hours and materials, and drives the status colour.'));
 }
 
 // ---------- Job profit detail ----------
@@ -115,7 +115,7 @@ export function renderJobProfit(root, { id }) {
         fig('Hours', h(`span${p.overEstimate ? '.neg' : ''}`, `${hours(p.minutes)} / ${p.estMinutes ? hours(p.estMinutes) : '—'}`)),
         fig('Materials', money(p.materialsCents)),
         fig(job.status === 'closed' ? 'Profit' : 'Running profit', profitText(job.quoteCents == null ? null : p.runningProfitCents)),
-        fig('Rate', h('span', p.projectedRate == null ? '—' : rate(p.projectedRate)), statusWordChip(p.status)))));
+        fig('Rate', h('span', p.projectedRate == null ? '—' : rate(p.projectedRate)), profitChip(p)))));
 
   if (job.quoteCents == null) root.append(h('div.notice', { style: { marginBottom: '16px' } }, icon('warn'), 'No quote on this job yet, so there is no profit to show. ', h('a', { href: `#/jobs/${id}` }, 'Add the quote')));
 
