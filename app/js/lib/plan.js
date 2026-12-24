@@ -15,6 +15,7 @@
 //   repeat, notes, checklist [{ text, done }], blockId, done, doneAt, carriedTo, carriedFrom, order, source.
 
 import { addDays, localDate } from './time.js';
+import { parseHours } from './format.js';
 
 export const DAY = 24 * 60;
 
@@ -248,14 +249,9 @@ function rollYear(month, day, today) {
   return iso(y) < today ? iso(y + 1) : iso(y);
 }
 
-/** "30m", "1h", "1h30m", "1.5h", "90min" -> minutes (or null). */
+/** A word that is a length of time because it says so: "30m", "1h", "1h30m", "1.5h" -> minutes. A plain number is null. */
 export function parseDuration(word) {
-  const w = String(word || '').toLowerCase();
-  let m = w.match(/^(\d+(?:\.\d+)?)h(?:(\d+)m?)?$/);
-  if (m) return Math.round(Number(m[1]) * 60 + Number(m[2] || 0));
-  m = w.match(/^(\d+)(m|min|mins)$/);
-  if (m) return Number(m[1]);
-  return null;
+  return /[hm]/i.test(word || '') ? parseHours(word) || null : null;
 }
 
 /**
@@ -280,6 +276,8 @@ export function parseQuickAdd(text, targets = [], today = localDate()) {
     if (m && Number(m[1]) <= 12) { out.phase = Number(m[1]); out.matched.push(w); continue; }
     m = lw.match(/^!([1-4])$/);
     if (m) { out.priority = Number(m[1]); out.matched.push(w); continue; }
+    // "1h 45m" is one length in two words.
+    if (/^\d+h$/.test(lw) && /^\d+m(ins?)?$/i.test(words[i + 1] || '')) { out.estMinutes = parseDuration(lw + words[i + 1]); out.matched.push(w, words[i + 1]); i++; continue; }
     const dur = parseDuration(lw);
     if (dur) { out.estMinutes = dur; out.matched.push(w); continue; }
     // "dec 18"

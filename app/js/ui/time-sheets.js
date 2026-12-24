@@ -5,7 +5,7 @@ import { icon } from '../lib/icons.js';
 import * as store from '../data/store.js';
 import * as clock from '../data/clock.js';
 import { localDate, minuteOfDay, atMinute, isRunning, entryMinutes, duration } from '../lib/time.js';
-import { hours, clientShort } from '../lib/format.js';
+import { hours, clientShort, parseHours, HOURS_LIKE } from '../lib/format.js';
 import { pickableJobs } from './stock-sheets.js';
 import { openSheet, confirmSheet } from './sheet.js';
 import { isDone } from '../lib/job-lists.js';
@@ -148,10 +148,17 @@ export function openEntrySheet({ id = null, date = null, jobId = null, phase = n
   const day = h('input.input.num', { type: 'date', value: t?.date || date || localDate(), style: { textAlign: 'left' } });
   const startEl = timeInput(t?.start ? minuteOfDay(t.start) : startMin);
   const endEl = timeInput(t?.end ? minuteOfDay(t.end) : endMin);
-  const hrs = h('input.input.num', { inputmode: 'decimal', value: t ? hours(t.minutes ?? entryMinutes(t)) : '', style: { maxWidth: '120px' } });
+  const hrs = h('input.input.num', { placeholder: '1h45m', value: t ? hours(t.minutes ?? entryMinutes(t)) : '', style: { maxWidth: '120px' } });
   const note = h('textarea.input', { rows: 3, 'aria-label': 'Note' }, t?.note || '');
   const err = h('p.err', { role: 'alert', style: { margin: 0, color: 'var(--bad)' } });
-  const sync = () => { const a = readTime(startEl); const b = readTime(endEl); if (a != null && b != null && b > a) hrs.value = hours(b - a); };
+  // Hours typed over a start and end: the start stays and the end follows.
+  let typed = false;
+  hrs.addEventListener('input', () => {
+    typed = true;
+    const m = parseHours(hrs.value); const a = readTime(startEl);
+    if (m && a != null && a + m < 1440) endEl.value = `${String(Math.floor((a + m) / 60)).padStart(2, '0')}:${String((a + m) % 60).padStart(2, '0')}`;
+  });
+  const sync = () => { typed = false; const a = readTime(startEl); const b = readTime(endEl); if (a != null && b != null && b > a) hrs.value = hours(b - a); };
   startEl.addEventListener('change', sync); endEl.addEventListener('change', sync);
 
   const save = () => {
@@ -160,13 +167,15 @@ export function openEntrySheet({ id = null, date = null, jobId = null, phase = n
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { err.textContent = 'Pick a day'; return; }
     if (!s.jobId && !s.overhead) { err.textContent = 'Pick a job or an overhead category'; return; }
     let data;
-    if (a != null && b != null) {
+    if (!typed && a != null && b != null) {
       if (b <= a) { err.textContent = 'The end must be after the start'; return; }
       data = { date: d, start: atMinute(d, a), end: atMinute(d, b), minutes: b - a };
     } else {
-      const v = parseFloat(hrs.value);
-      if (!Number.isFinite(v) || v <= 0 || v > 24) { err.textContent = 'Give a start and end, or the hours'; return; }
-      data = { date: d, start: null, end: null, minutes: Math.round(v * 60) };
+      const m = parseHours(hrs.value);
+      if (Number.isNaN(m)) { err.textContent = `Can't read the hours. Type them ${HOURS_LIKE}.`; hrs.focus(); return; }
+      if (!m) { err.textContent = 'Give a start and end, or the hours'; return; }
+      if (m > 1440) { err.textContent = `That's ${duration(m)}, more than a day. For minutes, add an m, like 45m.`; hrs.focus(); return; }
+      data = { date: d, start: a == null ? null : atMinute(d, a), end: a == null ? null : atMinute(d, a + m), minutes: m };
     }
     Object.assign(data, {
       jobId: s.jobId, phase: s.jobId ? s.phase : null, taskId: s.jobId ? s.taskId : null, overhead: s.jobId ? null : s.overhead,

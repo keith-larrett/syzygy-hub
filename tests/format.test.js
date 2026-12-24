@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { money, parseMoney, hours, initials, rate, moneyInput, clientShort } from '../app/js/lib/format.js';
+import { money, parseMoney, hours, initials, rate, moneyInput, clientShort, parseHours, hoursInput } from '../app/js/lib/format.js';
 
 test('money formats cents', () => {
   assert.equal(money(620000), '$6,200.00');
@@ -47,4 +47,11 @@ test('a client in short: a last name, or a business without its ending', () => {
   assert.equal(short('Blue Heron Construction'), 'Blue Heron Construction');
   assert.equal(short('Adona'), 'Adona');
   assert.equal(clientShort(null), '');
+});
+
+test('a length of time: 1h45m, 3h, 30m or decimal hours, and never a guess', () => {
+  const good = { '1h45m': 105, '1h 45m': 105, '1 h 45 m': 105, '1H45': 105, '3h': 180, '3 hours': 180, '30m': 30, '20 min': 20, '1.75': 105, '.5': 30, '1.5h': 90, 2: 120, 32.5: 1950, '1,200': 72000, '': 0 };
+  for (const [text, minutes] of Object.entries(good)) assert.equal(parseHours(text), minutes, text);
+  for (const text of ['1:45', '1h45x', 'abc', '1,5', '-2', '1.5h30m', '2 3', 'h', '.', 'm45']) assert.ok(Number.isNaN(parseHours(text)), text);
+  for (let m = 1; m <= 600; m++) assert.equal(parseHours(hoursInput(m)), m); // what a field shows reads back the same
 });

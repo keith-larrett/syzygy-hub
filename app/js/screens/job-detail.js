@@ -6,7 +6,7 @@
 // from other screens and devices show at once.
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
-import { money, rate, hours, mapsUrl, shortDate, parseMoney, moneyInput, parseHours, hoursInput } from '../lib/format.js';
+import { money, rate, hours, mapsUrl, shortDate, parseMoney, moneyInput, parseHours, hoursInput, HOURS_LIKE } from '../lib/format.js';
 import * as store from '../data/store.js';
 import { BOOKED_STATUSES, isDone } from '../lib/job-lists.js';
 import { profitText, profitChip } from '../ui/bits.js';
@@ -107,7 +107,7 @@ export function renderJobDetail(root, { id }) {
     }
     S.phases = S.phases.filter((p) => p.loose || p.name.trim() || p.items.some((i) => i.title.trim()));
     if (S.phases.some((p) => p.on !== false && !p.name.trim())) { S.focus = 'badPhase'; goTab('tasks'); toast('Give this phase a name, or delete it.'); return false; }
-    if (S.phases.some((p) => p.on !== false && p.hoursText != null)) { S.focus = 'badHours'; goTab('tasks'); toast('Use hours for the phase, like 8 or 8.5.'); return false; }
+    if (S.phases.some((p) => p.on !== false && p.hoursText != null)) { S.focus = 'badHours'; goTab('tasks'); toast('Use hours for the phase, like 8, 8.5 or 1h45m.'); return false; }
     // A number that can't be read doesn't matter once its row is gone.
     const rows = { entries: store.timeEntry, costs: store.jobCost, moves: (x) => store.movesForJob(id).some((m) => m.id === x) };
     for (const k of Object.keys(S.bad)) { const [bag, doc] = k.split('.'); if (!rows[bag](doc)) delete S.bad[k]; }
@@ -358,10 +358,10 @@ function textCell(bag, doc, key, label, changed, attrs = {}) {
   return h('input.input.w-note', { value: edited(bag, doc, key) || '', 'aria-label': label, ...attrs, oninput: (e) => { setEdit(bag, doc.id, key, e.target.value, doc[key] || ''); changed(); } });
 }
 /** A number: what's typed is kept while it can't be read, and stops the save with `msg`. */
-function numberCell({ bag, id, key, was, show, parse, label, tab, msg, changed, after }) {
+function numberCell({ bag, id, key, was, show, parse, mode = 'decimal', label, tab, msg, changed, after }) {
   const k = `${bag}.${id}.${key}`;
   const cur = edited(bag, { id, [key]: was }, key);
-  return h('input.input.num.w-num', { inputmode: 'decimal', value: S.bad[k]?.text ?? show(cur), 'aria-label': label, 'aria-invalid': S.bad[k] ? 'true' : null, oninput: (e) => {
+  return h('input.input.num.w-num', { inputmode: mode, value: S.bad[k]?.text ?? show(cur), 'aria-label': label, 'aria-invalid': S.bad[k] ? 'true' : null, oninput: (e) => {
     const v = parse(e.target.value);
     if (v == null || Number.isNaN(v)) { S.bad[k] = { tab, msg, text: e.target.value }; e.target.setAttribute('aria-invalid', 'true'); } else {
       delete S.bad[k]; e.target.removeAttribute('aria-invalid');
@@ -432,7 +432,7 @@ function timeTab(host, ctx) {
       h('td', t.jobId ? phase : h('span', { style: { paddingLeft: '12px', whiteSpace: 'nowrap' } }, h(`span.cat-dot.cat-${catOf(t)}`), ' Lead and design'), t.phaseGuessed ? h('span.sub', { style: { paddingLeft: '12px' } }, 'guessed') : null),
       taskCell,
       h('td', textCell('entries', t, 'note', 'Note', changed, { placeholder: 'Note' })),
-      h('td.r', numberCell({ bag: 'entries', id: t.id, key: 'minutes', was: entryMinutes(t), show: hoursInput, parse: (x) => parseHours(x) || NaN, label: 'Hours', tab: 'time', msg: 'Use hours for the time entry, like 2.5.', changed, after: showValue })),
+      h('td.r', numberCell({ bag: 'entries', id: t.id, key: 'minutes', was: entryMinutes(t), show: hoursInput, parse: (x) => { const m = parseHours(x); return m > 0 && m <= 1440 ? m : NaN; }, mode: null, label: 'Hours', tab: 'time', msg: `Use a length for the time entry, ${HOURS_LIKE}, up to a day.`, changed, after: showValue })),
       value, actions);
   }
 

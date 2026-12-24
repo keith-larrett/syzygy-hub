@@ -33,7 +33,7 @@ export function jobFields({ draft, text, onChange, newClient = false, saved = nu
     errs[key] = h('span.err');
     return h('label.field', label, control, hint ? h('span.hint', hint) : null, errs[key]);
   };
-  const number = (key, parse, show) => h('input.input.num', { inputmode: 'decimal', value: text[key] ?? show(draft[key]), placeholder: key === 'estMinutes' ? '0' : '0.00', oninput: (e) => {
+  const number = (key, parse, show) => h('input.input.num', { inputmode: key === 'estMinutes' ? null : 'decimal', value: text[key] ?? show(draft[key]), placeholder: key === 'estMinutes' ? '0' : '0.00', oninput: (e) => {
     const v = parse(e.target.value);
     if (Number.isNaN(v)) text[key] = e.target.value; else { delete text[key]; draft[key] = v; err(key, ''); }
     onChange(key);
@@ -94,7 +94,7 @@ export function jobFields({ draft, text, onChange, newClient = false, saved = nu
     check() {
       err('clientId', draft.clientId ? '' : 'Choose a client');
       err('name', draft.name.trim() ? '' : 'Give the job a name');
-      err('estMinutes', text.estMinutes == null ? '' : 'Use hours, like 32 or 32.5');
+      err('estMinutes', text.estMinutes == null ? '' : 'Use hours, like 32 or 32.5, or 1h45m');
       err('materialsEstimateCents', text.materialsEstimateCents == null ? '' : 'Use a number like 1900');
       err('quoteCents', text.quoteCents == null ? '' : 'Use a number like 8400 or 8,400.00');
       const bad = Object.keys(errs).find((k) => errs[k].textContent);
