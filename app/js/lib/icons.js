@@ -33,6 +33,8 @@ const P = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.5v.01"/>',
   down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  sort: '<path d="M8 10l4-4 4 4M8 14l4 4 4-4"/>',
   chevronDown: '<path d="M7 10l5 5 5-5"/>',
   chevronRight: '<path d="M10 7l5 5-5 5"/>',
   chevronLeft: '<path d="M14 7l-5 5 5 5"/>',

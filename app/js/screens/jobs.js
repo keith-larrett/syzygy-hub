@@ -1,90 +1,107 @@
 // Jobs list (screens/19-JobsListLaptop.png).
-import { h, clear } from '../lib/h.js';
+import { h, clear, append } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 import { money } from '../lib/format.js';
 import * as store from '../data/store.js';
-import { JOB_STATUSES, OPEN_STATUSES, statusRank, workTypeLabel } from '../lib/job-lists.js';
+import { JOB_STATUSES, OPEN_STATUSES, JOB_SORTS, filterJobRows, sortJobRows, nextSort, workTypeLabel } from '../lib/job-lists.js';
 import { rateChip, jobStatusChip, jobTypeText, profitText, hoursBar } from '../ui/bits.js';
 import { navigate } from '../lib/router.js';
 
-// Remembered between visits in this session.
-const view = { filter: 'open', type: '', sort: 'start', q: '', limit: 100 };
-
-const typeRank = (j) => { const i = store.settings().workTypes.findIndex((t) => t.id === j.jobType); return i < 0 ? 99 : i; };
-const SORTS = {
-  start: { label: 'Start date', fn: (a, b) => (b.job.startDate || b.job.createdAt || '').localeCompare(a.job.startDate || a.job.createdAt || '') },
-  profit: { label: 'Running profit', fn: (a, b) => (a.p.runningProfitCents ?? Infinity) - (b.p.runningProfitCents ?? Infinity) },
-  rate: { label: 'Projected rate', fn: (a, b) => (a.p.projectedRate ?? Infinity) - (b.p.projectedRate ?? Infinity) },
-  type: { label: 'Job type', fn: (a, b) => typeRank(a.job) - typeRank(b.job) || SORTS.start.fn(a, b) },
-  status: { label: 'Status', fn: (a, b) => statusRank(a.job.status) - statusRank(b.job.status) || SORTS.start.fn(a, b) },
-  name: { label: 'Name', fn: (a, b) => a.job.name.localeCompare(b.job.name) },
+// Tabs and sorting are remembered on this device. The first visit starts with the open statuses picked.
+const saved = (() => { try { return JSON.parse(localStorage.getItem('hub-jobs')) || {}; } catch { return {}; } })();
+const view = {
+  statuses: new Set(Array.isArray(saved.statuses) ? saved.statuses.filter((id) => JOB_STATUSES.some((s) => s.id === id)) : OPEN_STATUSES),
+  types: new Set(Array.isArray(saved.types) ? saved.types : []),
+  sort: JOB_SORTS.some((s) => s.id === saved.sort) ? saved.sort : null,
+  desc: !!saved.desc, q: '', limit: 100,
 };
+const remember = () => localStorage.setItem('hub-jobs', JSON.stringify({ statuses: [...view.statuses], types: [...view.types], sort: view.sort, desc: view.desc }));
 
 export function renderJobs(root) {
-  const all = store.jobs().map((job) => ({ job, client: store.client(job.clientId), p: store.profitFor(job) }));
-  const counts = Object.fromEntries(JOB_STATUSES.map((s) => [s.id, 0]));
-  for (const r of all) counts[r.job.status] = (counts[r.job.status] || 0) + 1;
+  const all = store.jobs().map((job) => ({ job, client: store.client(job.clientId) }));
   const openCount = all.filter((r) => OPEN_STATUSES.has(r.job.status)).length;
+  const workTypes = store.settings().workTypes;
+  for (const id of view.types) if (!workTypes.some((t) => t.id === id)) view.types.delete(id);
 
-  const types = store.settings().workTypes;
-  const q = view.q.trim().toLowerCase();
-  let rows = all.filter((r) => view.filter === 'open' ? OPEN_STATUSES.has(r.job.status) : view.filter === 'all' ? true : r.job.status === view.filter);
-  if (view.type) rows = rows.filter((r) => (r.job.jobType || 'none') === view.type);
-  if (q) rows = rows.filter((r) => [r.job.name, r.job.legacyName, workTypeLabel(r.job.jobType, types), r.client?.name].some((v) => v?.toLowerCase().includes(q)));
-  rows.sort(SORTS[view.sort].fn);
+  const { statuses, types, q } = view;
+  const rows = sortJobRows(filterJobRows(all, view, workTypes), view.sort, view.desc, workTypes);
+  const shown = rows.slice(0, view.limit).map((r) => ({ ...r, p: store.profitFor(r.job) }));
 
-  const filters = [
-    ['open', `Open ${openCount}`],
-    ...JOB_STATUSES.filter((s) => s.id !== 'closed').map((s) => [s.id, `${s.label} ${counts[s.id] || 0}`]),
-    ['closed', `Complete ${counts.closed || 0}`],
-    ['all', `All ${all.length}`],
-  ];
+  // A tab counts the jobs it would show given the other row and the search box.
+  const forStatus = filterJobRows(all, { types, q }, workTypes);
+  const forType = filterJobRows(all, { statuses, q }, workTypes);
 
-  const table = rows.length ? jobsTable(rows.slice(0, view.limit)) : emptyState(all.length === 0);
+  // Redraws in place, keeping keyboard focus and how far a row of tabs is scrolled on the phone.
+  function rerender() {
+    const key = root.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    const scrolled = [...root.querySelectorAll('.chips')].map((el) => el.scrollLeft);
+    clear(root);
+    renderJobs(root);
+    root.querySelectorAll('.chips').forEach((el, i) => { el.scrollLeft = scrolled[i] || 0; });
+    if (key) root.querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
+  }
+  const change = (fn) => () => { fn(); view.limit = 100; remember(); rerender(); };
+  const toggle = (set, id) => change(() => { if (!set.delete(id)) set.add(id); });
+  const clearFilters = change(() => { statuses.clear(); types.clear(); view.q = ''; });
+  const sortBy = (id) => change(() => Object.assign(view, nextSort(view, id)));
+
+  const tab = (set, id, label, count) => h('button.filter', {
+    type: 'button', 'data-key': `tab-${id}`, 'aria-pressed': String(set.has(id)), onclick: toggle(set, id),
+  }, set.has(id) ? icon('check', { size: 16 }) : null, `${label} ${count}`);
+
+  const table = rows.length ? jobsTable(shown, sortBy) : emptyState(all.length === 0, clearFilters);
   const more = rows.length > view.limit
     ? h('div', { style: { textAlign: 'center', marginTop: '16px' } },
         h('button.btn', { type: 'button', onclick: () => { view.limit += 200; rerender(); } }, `Show more (${rows.length - view.limit} left)`))
     : null;
 
-  function rerender() { clear(root); renderJobs(root); }
-
-  root.append(
+  append(root, [
     h('div.page-head',
       h('div.grow',
         h('p.eyebrow', `${all.length} jobs · ${openCount} open`),
         h('h1', 'Jobs')),
       h('a.btn.primary.lg', { href: '#/jobs/new' }, icon('plus', { size: 18 }), 'New job from template')),
-    h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '16px' } },
-      h('div.chips.scroll-phone', { role: 'group', 'aria-label': 'Filter by status' }, filters.map(([id, label]) =>
-        h('button.filter', { type: 'button', 'aria-pressed': String(view.filter === id), onclick: () => { view.filter = id; view.limit = 100; rerender(); } }, label))),
-      h('div', { style: { flex: 1 } }),
-      h('label.search', { style: { width: '220px' } }, icon('search', { size: 18 }),
-        h('input', { type: 'search', placeholder: 'Filter jobs', 'aria-label': 'Filter jobs', value: view.q,
-          oninput: (e) => { view.q = e.target.value; const pos = e.target.selectionStart; rerender(); const i = root.querySelector('input[aria-label="Filter jobs"]'); i.focus(); i.setSelectionRange(pos, pos); } })),
-      h('select.input', { 'aria-label': 'Job type', style: { width: 'auto', minHeight: '44px' }, onchange: (e) => { view.type = e.target.value; view.limit = 100; rerender(); } },
-        h('option', { value: '' }, 'All job types'), [...types.map((t) => [t.id, workTypeLabel(t.id, types)]), ['none', 'Not set']].map(([id, l]) => h('option', { value: id, selected: view.type === id }, l))),
-      h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', color: 'var(--secondary)' } }, 'Sort',
-        h('select.input', { style: { width: 'auto', minHeight: '44px' }, onchange: (e) => { view.sort = e.target.value; rerender(); } },
-          Object.entries(SORTS).map(([id, s]) => h('option', { value: id, selected: view.sort === id }, s.label))))),
-    table, more);
+    h('div.jobs-tools',
+      h('div.chips.scroll-phone', { role: 'group', 'aria-label': 'Job status, pick one or more' },
+        JOB_STATUSES.map((s) => tab(statuses, s.id, s.label, forStatus.filter((r) => r.job.status === s.id).length))),
+      h('div.chips.scroll-phone', { role: 'group', 'aria-label': 'Job type, pick one or more' },
+        workTypes.map((t) => tab(types, t.id, workTypeLabel(t.id, workTypes), forType.filter((r) => r.job.jobType === t.id).length))),
+      h('div.jobs-find',
+        h('label.search', icon('search', { size: 18 }),
+          h('input', { type: 'search', placeholder: 'Filter jobs', 'aria-label': 'Filter jobs', value: q,
+            oninput: (e) => { view.q = e.target.value; const pos = e.target.selectionStart; rerender(); const i = root.querySelector('input[aria-label="Filter jobs"]'); i.focus(); i.setSelectionRange(pos, pos); } })),
+        h('span.muted', { role: 'status' }, `Showing ${rows.length} of ${all.length}`),
+        statuses.size || types.size || q ? h('button.btn', { type: 'button', onclick: clearFilters }, 'Show all jobs') : null)),
+    table, more]);
 }
 
-function jobsTable(rows) {
+/** A heading that sorts. The arrow and aria-sort say which way. */
+function sortButton({ id, label }, sortBy) {
+  const on = view.sort === id;
+  return h(`button.sort${on ? '.on' : ''}`, { type: 'button', 'data-key': `sort-${id}`, onclick: sortBy(id), title: `Sort by ${label.toLowerCase()}` },
+    label, icon(!on ? 'sort' : view.desc ? 'down' : 'up', { size: 14 }));
+}
+
+function jobsTable(rows, sortBy) {
   const phone = matchMedia('(max-width: 819px)').matches;
   if (phone) {
-    return h('div.card', rows.map((r, i) => h('a', {
+    const now = JOB_SORTS.find((s) => s.id === view.sort);
+    return [h('div.jobs-sort', { role: 'group', 'aria-label': 'Sort jobs' }, h('span.muted', 'Sort'), JOB_SORTS.map((s) => sortButton(s, sortBy)),
+      h('span.sr-only', { role: 'status' }, now ? `Sorted by ${now.label}, ${view.desc ? 'descending' : 'ascending'}` : 'Newest first')),
+    h('div.card', rows.map((r, i) => h('a', {
       href: `#/jobs/${r.job.id}`,
       style: { display: 'flex', gap: '12px', alignItems: 'center', padding: '12px 16px', minHeight: '64px', textDecoration: 'none', color: 'inherit', borderTop: i ? '1px solid var(--line)' : '0' },
     },
       h('div', { style: { flex: 1, minWidth: 0 } },
         h('div', { style: { fontWeight: 600, color: 'var(--heading)' } }, r.job.name),
-        h('div.muted', { style: { fontSize: '13px' } }, r.client?.name || '—', ' · ', jobTypeText(r.job), ' ', jobStatusChip(r.job.status))),
+        h('div.muted', { style: { fontSize: '13px' } }, r.client?.name || '—', ' · ', jobTypeText(r.job), view.sort === 'quote' && r.job.quoteCents != null ? [' · Quote ', h('span.num', money(r.job.quoteCents))] : null, ' ', jobStatusChip(r.job.status))),
       h('div', { style: { textAlign: 'right', display: 'grid', gap: '4px', justifyItems: 'end' } },
-        profitText(r.p.minutes || r.p.materialsCents ? r.p.runningProfitCents : null), rateChip(r.p)))));
+        profitText(r.p.minutes || r.p.materialsCents ? r.p.runningProfitCents : null), rateChip(r.p)))))];
   }
-  return h('table.table',
+  const sortHead = (s) => h(`th.sorts${s.id === 'quote' ? '.r' : ''}`, { scope: 'col', 'aria-sort': view.sort === s.id ? (view.desc ? 'descending' : 'ascending') : 'none' }, sortButton(s, sortBy));
+  return h('div.jobs-scroll', h('table.table',
     h('thead', h('tr',
-      h('th', { scope: 'col' }, 'Job'), h('th', { scope: 'col' }, 'Type'), h('th', { scope: 'col' }, 'Status'), h('th.r', { scope: 'col' }, 'Quoted'),
+      JOB_SORTS.map(sortHead),
       h('th', { scope: 'col' }, 'Hours vs estimate'), h('th.r', { scope: 'col' }, 'Running profit'), h('th.r', { scope: 'col' }, 'Projected rate'))),
     h('tbody', rows.map((r) => h('tr.link', { onclick: (e) => { if (!e.target.closest('a')) navigate(`/jobs/${r.job.id}`); } },
       h('td', h('a.title', { href: `#/jobs/${r.job.id}` }, r.job.name), h('span.sub', r.client?.name || '—', r.job.startDate ? ` · ${r.job.startDate.slice(0, 4)}` : '')),
@@ -93,12 +110,12 @@ function jobsTable(rows) {
       h('td.r.num', money(r.job.quoteCents)),
       h('td', hoursBar(r.p)),
       h('td.r', profitText(r.p.minutes || r.p.materialsCents ? r.p.runningProfitCents : null)),
-      h('td.r', rateChip(r.p))))));
+      h('td.r', rateChip(r.p)))))));
 }
 
-function emptyState(noJobsAtAll) {
+function emptyState(noJobsAtAll, clearFilters) {
   return h('div.card.empty',
     h('h2', noJobsAtAll ? 'No jobs yet' : 'No jobs match'),
-    h('p', noJobsAtAll ? 'Start one from the 13-phase template, or import your Airtable Job Base from Settings.' : 'Try another filter.'),
-    noJobsAtAll ? h('a.btn.primary', { href: '#/jobs/new' }, icon('plus', { size: 18 }), 'New job') : null);
+    h('p', noJobsAtAll ? 'Start one from the 13-phase template, or import your Airtable Job Base from Settings.' : 'Try other tabs, or clear them to see every job.'),
+    noJobsAtAll ? h('a.btn.primary', { href: '#/jobs/new' }, icon('plus', { size: 18 }), 'New job') : h('button.btn', { type: 'button', onclick: clearFilters }, 'Show all jobs'));
 }

@@ -166,6 +166,21 @@ textarea.input { padding: 10px 12px; min-height: 88px; resize: vertical; line-he
 .table .sub { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
 .table .title { font-weight: 600; color: var(--heading); text-decoration: none; }
 
+/* Jobs list: two rows of tabs, the search box, and headings that sort */
+.jobs-tools { display: grid; gap: 10px; margin-bottom: 16px; }
+.jobs-tools > * { min-width: 0; }
+.jobs-find { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13.5px; }
+.jobs-find .search { width: 260px; height: 44px; }
+.sort { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px; border: 0; background: none; color: inherit; cursor: pointer; }
+.sort:hover, .sort.on { color: var(--heading); }
+.sort.on { font-weight: 700; }
+.table thead th.sorts { padding: 0; }
+.table .sorts .sort { width: 100%; }
+.table .sorts.r .sort { justify-content: flex-end; }
+@media (max-width: 1023px) { .jobs-scroll { overflow-x: auto; } }
+.jobs-sort { display: flex; align-items: center; font-size: 13.5px; color: var(--secondary); margin-bottom: 4px; }
+.jobs-sort .sort { padding: 0 9px; }
+
 .page-head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
 .page-head .grow { flex: 1; min-width: 200px; }
 .page-head h1 { font: var(--type-display-xl); margin: 4px 0 0; }

@@ -96,3 +96,48 @@ export function normaliseJob(job) {
   }
   return out;
 }
+
+// ---------- The Jobs list: tabs and column sorting ----------
+// Rows are { job, client }. `statuses` and `types` are Sets of ids; an empty one doesn't filter.
+
+export const JOB_SORTS = [
+  { id: 'name', label: 'Job' },
+  { id: 'type', label: 'Type' },
+  { id: 'status', label: 'Status' },
+  { id: 'quote', label: 'Quote' },
+];
+
+export function filterJobRows(rows, { statuses, types, q = '' }, workTypes = DEFAULT_WORK_TYPES) {
+  const text = q.trim().toLowerCase();
+  return rows.filter(({ job, client }) => (!statuses?.size || statuses.has(job.status))
+    && (!types?.size || types.has(job.jobType))
+    && (!text || [job.name, job.legacyName, workTypeLabel(job.jobType, workTypes), client?.name].some((v) => v?.toLowerCase().includes(text))));
+}
+
+const started = (job) => job.startDate || job.createdAt || '';
+const position = (list, id) => { const i = list.findIndex((x) => x.id === id); return i < 0 ? null : i; };
+
+/**
+ * Sorted copy. Type and Status follow the order of their lists. Jobs with no type or quote go last
+ * in both directions. Ties, and the list before a heading is picked (sort null), are newest first.
+ */
+export function sortJobRows(rows, sort, desc = false, workTypes = DEFAULT_WORK_TYPES) {
+  const value = {
+    name: (j) => j.name || null,
+    type: (j) => position(workTypes, j.jobType),
+    status: (j) => position(JOB_STATUSES, j.status),
+    quote: (j) => j.quoteCents ?? null,
+  }[sort] || (() => null);
+  return [...rows].sort(({ job: a }, { job: b }) => {
+    const x = value(a), y = value(b);
+    if ((x === null) !== (y === null)) return x === null ? 1 : -1;
+    const by = x === null ? 0 : typeof x === 'string' ? x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' }) : x - y;
+    return (desc ? -by : by) || started(b).localeCompare(started(a));
+  });
+}
+
+/** What a click on a heading does: ascending, then descending, then back to newest first. */
+export function nextSort({ sort, desc }, id) {
+  if (sort !== id) return { sort: id, desc: false };
+  return desc ? { sort: null, desc: false } : { sort: id, desc: true };
+}

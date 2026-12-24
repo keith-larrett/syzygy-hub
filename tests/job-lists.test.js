@@ -1,7 +1,7 @@
 // Status and Job Type lists, and how older jobs read: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliseJob, statusLabel, workTypeLabel, sizeFromQuote, JOB_STATUSES, OPEN_STATUSES, DONE_STATUSES } from '../app/js/lib/job-lists.js';
+import { normaliseJob, statusLabel, workTypeLabel, sizeFromQuote, JOB_STATUSES, OPEN_STATUSES, DONE_STATUSES, filterJobRows, sortJobRows, nextSort } from '../app/js/lib/job-lists.js';
 
 test('every old status lands on one of the new ones, and the old one is remembered', () => {
   const map = (status) => { const j = normaliseJob({ status, jobType: null }); return [statusLabel(j.status), j.wasStatus]; };
@@ -37,4 +37,40 @@ test('a whole-job estimate left on one phase no longer counts as that phase', ()
   assert.equal(normaliseJob({ estMinutes: 1920, phases, phaseHours: true }).phases[0].estMinutes, 1920);
   assert.equal(normaliseJob({ estMinutes: 2400, phases }).phases[0].estMinutes, 1920);
   assert.equal(normaliseJob({ phases }).phases[0].estMinutes, 1920); // the job's only estimate
+});
+
+const row = (name, status, jobType, quoteCents, startDate, client) => ({ job: { name, status, jobType, quoteCents, startDate }, client: { name: client } });
+const ROWS = [
+  row('vanity', 'in-progress', 'deep-m', 500000, '2026-03-01', 'Ann'),
+  row('Shelf 10', 'closed', 'deep-s', 90000, '2026-01-01', 'Bob'),
+  row('Shelf 2', 'quoted', null, null, '2026-05-01', 'Ann'),
+  row('Bench', 'in-progress', 'career', 90000, '2026-04-01', 'Cy'),
+];
+const names = (rows) => rows.map((r) => r.job.name);
+
+test('Jobs list tabs: any in a row, both rows together, and an empty row shows everything', () => {
+  const pick = (statuses, types, q) => names(filterJobRows(ROWS, { statuses: new Set(statuses), types: new Set(types), q }));
+  assert.equal(pick([], []).length, 4);
+  assert.deepEqual(pick(['in-progress', 'quoted'], []), ['vanity', 'Shelf 2', 'Bench']);
+  assert.deepEqual(pick([], ['deep-s', 'deep-m']), ['vanity', 'Shelf 10']);
+  assert.deepEqual(pick(['in-progress'], ['deep-s', 'deep-m']), ['vanity']);
+  assert.deepEqual(pick(['in-progress', 'quoted'], [], ' ann '), ['vanity', 'Shelf 2']);
+});
+
+test('Jobs list sorting: list order for Type and Status, blanks last both ways, ties newest first', () => {
+  const by = (sort, desc) => names(sortJobRows(ROWS, sort, desc));
+  assert.deepEqual(by(null), ['Shelf 2', 'Bench', 'vanity', 'Shelf 10']);
+  assert.deepEqual(by('name'), ['Bench', 'Shelf 2', 'Shelf 10', 'vanity']);
+  assert.deepEqual(by('name', true), ['vanity', 'Shelf 10', 'Shelf 2', 'Bench']);
+  assert.deepEqual(by('type'), ['Bench', 'Shelf 10', 'vanity', 'Shelf 2']);
+  assert.deepEqual(by('type', true), ['vanity', 'Shelf 10', 'Bench', 'Shelf 2']);
+  assert.deepEqual(by('status'), ['Shelf 2', 'Bench', 'vanity', 'Shelf 10']);
+  assert.deepEqual(by('quote'), ['Bench', 'Shelf 10', 'vanity', 'Shelf 2']);
+  assert.deepEqual(by('quote', true), ['vanity', 'Bench', 'Shelf 10', 'Shelf 2']);
+});
+
+test('a heading goes ascending, descending, then back to newest first', () => {
+  const a = nextSort({ sort: null, desc: false }, 'quote');
+  const b = nextSort(a, 'quote');
+  assert.deepEqual([a, b, nextSort(b, 'quote'), nextSort(b, 'name')], [{ sort: 'quote', desc: false }, { sort: 'quote', desc: true }, { sort: null, desc: false }, { sort: 'name', desc: false }]);
 });
