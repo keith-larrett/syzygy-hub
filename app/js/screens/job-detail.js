@@ -19,7 +19,7 @@ import { jobFields, templateButtons } from '../ui/job-fields.js';
 import { planTree, phaseHoursField } from '../ui/plan-tree.js';
 import { openPullSheet, openJobCostSheet, stepper } from '../ui/stock-sheets.js';
 import * as stock from '../data/stock.js';
-import { qtyText, unitInfo, pullQty } from '../lib/inventory.js';
+import { qtyText, unitInfo, pullQty, isFullyReturned } from '../lib/inventory.js';
 import { jobMatcher, airtableUses, useCostCents } from '../lib/history.js';
 import { phaseActuals, jobProfit, estimatedMinutes } from '../lib/profit.js';
 import { toDraft, fromDraft, taskChanges, nextPhaseNumber, phaseMinutes } from '../lib/phases.js';
@@ -27,7 +27,7 @@ import { entryMinutes, isRunning, isBilled, editEntry, localDate, minuteOfDay, a
 import { openClockSheet, openEntrySheet, taskChoices } from '../ui/time-sheets.js';
 import { entryMenu, catOf } from './time.js';
 import * as planner from '../data/planner.js';
-import { openScheduleSheet, openFinishingSheet } from '../ui/plan-editors.js';
+import { openScheduleSheet } from '../ui/plan-editors.js';
 
 // ---------- The edit session ----------
 let S = null;
@@ -181,7 +181,6 @@ export function renderJobDetail(root, { id }) {
   if (S.tab !== 'overview') fields.el.classList.add('not-overview');
 
   const more = h('button.icon-btn', { type: 'button', 'aria-label': 'More actions', 'aria-haspopup': 'menu', onclick: (e) => menuFrom(e.currentTarget, [
-    { label: 'Finishing schedule…', icon: 'calendar', onClick: () => openFinishingSheet(id) },
     { label: 'Delete job', icon: 'trash', danger: true, onClick: async () => {
       if (await confirmSheet({ title: 'Delete this job?', message: `${job.name} will be removed. You can undo for a few seconds afterwards.` })) {
         S = null;
@@ -484,7 +483,12 @@ function materialsTab(host, ctx) {
           parse: (x) => { const v = /^\s*\d*\.?\d+\s*$/.test(x) ? pullQty(unit, Number(x)) : NaN; return v > 0 && v >= back ? v : NaN; },
           changed, after: (v) => { total.textContent = money(Math.round(v * (m.unitCostCents || 0))); } }), h('span.num', unit))),
       h('td.r.num', money(Math.round(m.unitCostCents || 0))), total,
-      h('td.r', left > 0 ? h('button.btn', { type: 'button', onclick: () => returnSheet(m, left) }, 'Return') : null));
+      h('td.r', left > 0 ? h('button.btn', { type: 'button', onclick: () => returnSheet(m, left) }, 'Return')
+        : isFullyReturned(m, moves.filter((x) => x.returnOf === m.id)) ? h('button.icon-btn', { type: 'button', 'aria-label': `Remove pull and return of ${it?.name || m.itemName || 'item'}`, title: 'Remove pull and return', onclick: async () => {
+          if (!(await confirmSheet({ title: 'Remove this pull and its return?', message: `They cancel out, so ${job.name}'s cost and the stock count of ${it?.name || m.itemName || 'this item'} stay the same.`, confirmLabel: 'Remove both' }))) return;
+          delete S.moves[m.id]; delete S.bad[`moves.${m.id}.pulled`];
+          stock.removeReturnedPull(m);
+        } }, icon('trash', { size: 18 })) : null));
   });
   const costRows = costs.map((c) => h('tr',
     h('td', dateCell('costs', c, c.date || '', 'Date', changed)),

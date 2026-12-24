@@ -2,7 +2,7 @@
 // Each action writes the stock move AND the item's new count/average in one undoable step,
 // so Ctrl-Z or the toast puts both back together. The maths lives in lib/inventory.js.
 import * as store from './store.js';
-import { applyMove, landLines, pullQty, unitInfo, qtyRound, nextPoNumber, unitRound } from '../lib/inventory.js';
+import { isFullyReturned, applyMove, landLines, pullQty, unitInfo, qtyRound, nextPoNumber, unitRound } from '../lib/inventory.js';
 import { todayIso, money } from '../lib/format.js';
 import { useAsJobCost } from '../lib/history.js';
 
@@ -53,6 +53,17 @@ export function returnToStock(pullMove, qty) {
     { type: 'create', coll: 'stockMoves', data: move },
     { type: 'merge', coll: 'items', id: item.id, data: next },
   ], `Returned ${qtyWord(item.unit, q)} of ${item.name} to stock`);
+}
+
+/**
+ * Remove a pull that all went back, with its returns, from the job and the item's history. The two
+ * already cancel out, so the shelf count and average cost stay as they are.
+ */
+export function removeReturnedPull(pullMove) {
+  const returns = store.movesForJob(pullMove.jobId).filter((m) => m.kind === 'return' && m.returnOf === pullMove.id);
+  if (!isFullyReturned(pullMove, returns)) throw new Error('Return it to stock first');
+  store.batch([pullMove, ...returns].map((m) => ({ type: 'delete', coll: 'stockMoves', id: m.id })),
+    `Removed the pull and return of ${store.item(pullMove.itemId)?.name || pullMove.itemName || 'stock'}`);
 }
 
 /** Set the count after a stock check. Logged as a move so history explains the jump. */

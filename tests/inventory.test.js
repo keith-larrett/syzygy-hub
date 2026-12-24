@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   landLines, invoiceTotals, averageAfterReceipt, applyMove, pullQty, pullCostCents, isLow, isStale,
-  suggestedOrderQty, jobStockSummary, nextPoNumber, stockValueCents, unitRound,
+  suggestedOrderQty, jobStockSummary, nextPoNumber, stockValueCents, unitRound, isFullyReturned,
 } from '../app/js/lib/inventory.js';
 import { jobActuals, jobProfit } from '../app/js/lib/profit.js';
 
@@ -136,4 +136,15 @@ test('Stock value ignores negative counts', () => {
 test('PO numbers count up', () => {
   assert.equal(nextPoNumber([]), 'PO-0001');
   assert.equal(nextPoNumber(['PO-0046', 'PO-0009', undefined]), 'PO-0047');
+});
+
+test('a pull can be removed only once all of it has gone back', () => {
+  const pull = { id: 'p', kind: 'pull', qty: -2 };
+  const back = (qty, returnOf = 'p') => ({ kind: 'return', qty, returnOf });
+  assert.equal(isFullyReturned(pull, [back(2)]), true);
+  assert.equal(isFullyReturned(pull, [back(1), back(1)]), true);
+  assert.equal(isFullyReturned({ ...pull, qty: -0.3 }, [back(0.1), back(0.2)]), true);
+  assert.equal(isFullyReturned(pull, [back(1)]), false);
+  assert.equal(isFullyReturned(pull, [back(2, 'other')]), false);
+  assert.equal(isFullyReturned(pull, []), false);
 });

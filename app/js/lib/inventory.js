@@ -134,6 +134,12 @@ export function applyMove(item, move) {
   return { onHand: qtyRound(onHand + move.qty), avgCostCents: avg == null ? null : unitRound(avg) };
 }
 
+/** True when everything on a pull has gone back to stock, so the pull and its returns cancel out. */
+export function isFullyReturned(pull, returns) {
+  if (pull?.kind !== 'pull' || !returns.length) return false;
+  return qtyRound(returns.reduce((s, m) => s + (m.returnOf === pull.id ? m.qty || 0 : 0), pull.qty || 0)) === 0;
+}
+
 /** Materials on a job from its stock moves, by item. Returns [{ itemId, qty, cents }] with pulls positive. */
 export function jobStockSummary(moves) {
   const by = new Map();
