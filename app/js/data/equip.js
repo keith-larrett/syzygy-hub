@@ -76,7 +76,7 @@ export function taskFor(eqId, taskId) {
   const t = (e?.schedule || []).find((x) => x.id === taskId);
   if (!t) return null;
   const due = nextDue(t, e).date || localDate();
-  return store.create('tasks', { title: `${e.name}: ${t.name}`, jobId: null, projectId: 'workshop', phase: null, estMinutes: 30, due: due < localDate() ? localDate() : due, priority: 3, repeat: '', notes: '', checklist: [], blockId: null, done: false, doneAt: null, carriedTo: null, carriedFrom: null, order: Date.now(), source: 'equipment', equipmentId: eqId, maintenanceId: taskId }, `Task added: ${e.name}: ${t.name}`);
+  return store.create('tasks', { title: `${e.name}: ${t.name}`, jobId: null, projectId: store.settings().projects.some((p) => p.id === 'workshop') ? 'workshop' : null, todo: true, phase: null, estMinutes: 30, due: due < localDate() ? localDate() : due, priority: 3, repeat: '', notes: '', checklist: [], blockId: null, done: false, doneAt: null, carriedTo: null, carriedFrom: null, order: Date.now(), source: 'equipment', equipmentId: eqId, maintenanceId: taskId }, `Task added: ${e.name}: ${t.name}`);
 }
 
 // ---------- Photos and receipts (file storage) ----------

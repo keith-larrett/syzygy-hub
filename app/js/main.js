@@ -20,6 +20,7 @@ import { renderTime } from './screens/time.js';
 import { renderProfit, renderJobProfit } from './screens/profit.js';
 import { renderReports } from './screens/reports.js';
 import { renderCalendar } from './screens/calendar.js';
+import { renderLists } from './screens/lists.js';
 import { renderTasks } from './screens/tasks.js';
 import { renderToday } from './screens/today.js';
 import { renderSchedule } from './screens/schedule.js';
@@ -99,6 +100,8 @@ function defineRoutes() {
   route('/settings', () => view('settings', 'Settings', renderSettings));
   route('/calendar', () => view('calendar', 'Calendar', renderCalendar));
   route('/tasks', () => view('tasks', 'Tasks', renderTasks));
+  route('/lists', () => view('lists', 'Idea lists', (r) => renderLists(r, {})));
+  route('/lists/:id', ({ id }) => view('lists', 'Idea lists', (r) => renderLists(r, { id })));
   route('/today', () => view('today', 'Today', renderToday));
   route('/schedule', () => view('schedule', 'Schedule', renderSchedule));
   route('/equipment', () => view('equipment', 'Equipment', (r) => renderEquipment(r, {})));
@@ -106,7 +109,7 @@ function defineRoutes() {
   route('/equipment/:id', ({ id }) => view('equipment', store.equipmentItem(id)?.name || 'Equipment', (r) => renderEquipment(r, { id })));
   route('/more', () => view('more', 'More', renderMore));
   for (const s of SECTIONS) {
-    if (s.sep || ['jobs', 'activities', 'clients', 'settings', 'inventory', 'time', 'profit', 'reports', 'calendar', 'tasks', 'today', 'schedule', 'equipment'].includes(s.id)) continue;
+    if (s.sep || ['jobs', 'activities', 'clients', 'settings', 'inventory', 'time', 'profit', 'reports', 'calendar', 'tasks', 'lists', 'today', 'schedule', 'equipment'].includes(s.id)) continue;
     route(`/${s.id}`, () => view(s.id, s.label, (r) => renderPlaceholder(r, s.id)));
   }
   fallback(() => navigate('/today', { replace: true }));

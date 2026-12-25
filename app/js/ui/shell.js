@@ -24,6 +24,7 @@ export const SECTIONS = [
   { id: 'today', label: 'Today', icon: 'today' },
   { id: 'calendar', label: 'Calendar', icon: 'calendar' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
+  { id: 'lists', label: 'Idea lists', icon: 'lists' },
   { id: 'jobs', label: 'Jobs', icon: 'jobs' },
   { id: 'activities', label: 'Activities', icon: 'activities' },
   { id: 'clients', label: 'Clients', icon: 'clients' },

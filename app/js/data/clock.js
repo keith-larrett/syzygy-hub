@@ -44,7 +44,7 @@ export function start({ jobId = null, phase = null, taskId = null, overhead = nu
   const r = store.running();
   if (r) ops.push(stopOp(r, at));
   ops.push({ type: 'create', coll: 'timeEntries', data: {
-    jobId, phase: jobId ? phase : null, taskId: jobId ? taskId : null, overhead: jobId ? null : (overhead || usualActivity()), partId: jobId ? null : partId, aboutJobId: jobId ? null : aboutJobId,
+    jobId, phase: jobId ? phase : null, taskId, overhead: jobId ? null : (overhead || usualActivity()), partId: jobId ? null : partId, aboutJobId: jobId ? null : aboutJobId,
     date: localDate(new Date(at)), start: at, end: null, minutes: null, note, approved: false, source: 'clock',
   } });
   const label = targetLabel({ jobId, overhead: overhead || usualActivity(), partId });

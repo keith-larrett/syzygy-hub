@@ -15,13 +15,14 @@ import { draggable } from '../ui/drag.js';
 import { localDate, addDays, weekStart } from '../lib/time.js';
 import { currentQuery } from '../lib/router.js';
 import { blockSpan, layoutColumns, clockLabel, span, isWorkDay, DAY, taskSlot } from '../lib/plan.js';
+import { todoGroupsEl, quickAdd, dueText } from '../ui/todo-list.js';
 import { snap as snapTo } from '../lib/time.js';
 import {
   blockForm, openBlockSheet, blockMenu, taskMenu, openTaskSheet, isWide, askDeleteBlock,
 } from '../ui/plan-editors.js';
 
 const PX = 1; // pixels per minute (60 px an hour)
-const view = { mode: null, date: null, selected: null, tray: 'job', draftPanel: null, weekends: localStorage.getItem('hub-cal-weekends') === '1', scrolled: false };
+const view = { mode: null, date: null, selected: null, tray: 'todo', draft: {}, draftPanel: null, weekends: localStorage.getItem('hub-cal-weekends') === '1', scrolled: false };
 const phone = () => window.matchMedia('(max-width: 819px)').matches;
 const dayWord = (d, style = 'short') => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: style });
 const dayNum = (d) => Number(d.slice(8));
@@ -205,7 +206,7 @@ export function renderCalendar(root) {
       h('div.cbs-body', h('div.cbs-title', whose ? `${whose}: ${t.title}` : t.title), hgt >= 40 ? h('div.cbs-time.num', `${clockLabel(ts.a)}–${clockLabel(ts.b)}`) : null),
       b.readOnly ? null : h('span.sedge', { 'aria-hidden': 'true' }));
     el.addEventListener('click', (e) => { e.stopPropagation(); if (el.dataset.justDragged) return; openTaskSheet({ id: t.id }); });
-    el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); taskMenu(t, { x: e.clientX, y: e.clientY }); });
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); taskMenu(t, { x: e.clientX, y: e.clientY }, { blk: b }); });
     el.addEventListener('keydown', (e) => {
       if (e.target !== el) return;
       if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); openTaskSheet({ id: t.id }); }
@@ -471,29 +472,33 @@ export function renderCalendar(root) {
   }
 
   // ---------- Task tray ----------
+  // What a task can be dropped on: empty time, or a block.
+  function calDrop() { return {
+    targets: '[data-drop="block"], [data-drop="day"]',
+    onDrop: (target, id, e) => {
+      if (target.dataset.drop === 'block') planner.addTaskToBlock(id, target.dataset.id, { atMin: minuteAt(target.parentElement, e.clientY) - 15 });
+      else planner.scheduleTask(id, target.dataset.day, clamp(snapTo(minuteAt(target, e.clientY) - 15, step), 0, DAY - 15));
+    },
+  }; }
   function taskTray() {
-    const all = store.tasks().filter((t) => !t.done && !t.carriedTo && !t.blockId);
+    const todo = planner.todoList();
+    const tabs = h('div.seg.kind-seg', { role: 'tablist', 'aria-label': 'Tasks', style: { marginBottom: '12px' } }, [['todo', `To-Do${todo.count ? ` ${todo.count}` : ''}`], ['job', 'Job tasks']].map(([k, l]) =>
+      h('button', { type: 'button', role: 'tab', 'aria-selected': String(view.tray === k), onclick: () => { view.tray = k; view.trayTop = 0; redraw(); } }, l)));
+    if (view.tray === 'todo') {
+      return h('aside.cal-tray', tabs,
+        quickAdd({ id: 'tray', small: true, draft: view.draft, placeholder: 'Add to To-Do', label: 'Add to To-Do' }),
+        todoGroupsEl(todo, { extra: calDrop() }),
+        h('a.linkish', { href: '#/lists' }, 'Idea lists'));
+    }
+    const all = store.tasks().filter((t) => t.jobId && !t.done && !t.carriedTo && !t.blockId);
     const groups = [];
     const overdue = all.filter((t) => t.due && t.due < today);
     if (overdue.length) groups.push(['From earlier days', overdue]);
-    if (view.tray === 'job') {
-      for (const j of planner.openJobs()) {
-        const list = all.filter((t) => t.jobId === j.id && !(t.due && t.due < today));
-        if (list.length) groups.push([planner.jobName(j.id), list.sort((a, b) => (a.phase ?? 99) - (b.phase ?? 99) || (a.order ?? 0) - (b.order ?? 0))]);
-      }
-    } else if (view.tray === 'inbox') groups.push(['Inbox', all.filter((t) => !t.jobId && !t.projectId && !(t.due && t.due < today))]);
-    else {
-      for (const p of store.settings().projects) {
-        const list = all.filter((t) => t.projectId === p.id && !(t.due && t.due < today));
-        if (list.length) groups.push([p.name, list]);
-      }
+    for (const j of planner.openJobs()) {
+      const list = all.filter((t) => t.jobId === j.id && !(t.due && t.due < today));
+      if (list.length) groups.push([planner.jobName(j.id), list.sort((a, b) => (a.phase ?? 99) - (b.phase ?? 99) || (a.order ?? 0) - (b.order ?? 0))]);
     }
-    const count = (k) => (k === 'inbox' ? all.filter((t) => !t.jobId && !t.projectId).length : null);
-    return h('aside.cal-tray',
-      h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' } }, h('h2.section-title', { style: { flex: 1 } }, 'Tasks'),
-        h('button.icon-btn', { type: 'button', 'aria-label': 'New task', title: 'New task', onclick: () => openTaskSheet({ draft: {} }) }, icon('plus'))),
-      h('div.chips', { style: { marginBottom: '12px' } }, [['job', 'By job'], ['inbox', `Inbox${count('inbox') ? ` ${count('inbox')}` : ''}`], ['project', 'Projects']].map(([k, l]) =>
-        h('button.filter', { type: 'button', 'aria-pressed': String(view.tray === k), onclick: () => { view.tray = k; redraw(); } }, l))),
+    return h('aside.cal-tray', tabs,
       h('p.muted', { style: { fontSize: '12.5px', margin: '0 0 8px' } }, 'Drag a task onto empty time to make a block, or onto a block to give it a time inside that block.'),
       groups.length ? groups.map(([label, list]) => [h('p.eyebrow.tray-group', label), list.map((t) => trayTask(t))]) : h('p.muted', 'Nothing unscheduled here.'));
   }
@@ -505,14 +510,7 @@ export function renderCalendar(root) {
       h('div', { style: { minWidth: 0, flex: 1 } }, h('div.tt-title', t.title),
         h('div.tt-meta.num', [t.phase != null ? `Ph ${t.phase}` : null, t.estMinutes ? span(t.estMinutes) : null, t.due ? dueText(t.due) : null].filter(Boolean).join(' · '))),
       h('span.tt-grip', { 'aria-hidden': 'true' }, icon('grip', { size: 18 })));
-    draggable(el, {
-      data: t.id,
-      targets: '[data-drop="block"], [data-drop="day"]',
-      onDrop: (target, id, e) => {
-        if (target.dataset.drop === 'block') planner.addTaskToBlock(id, target.dataset.id, { atMin: minuteAt(target.parentElement, e.clientY) - 15 });
-        else planner.scheduleTask(id, target.dataset.day, clamp(snapTo(minuteAt(target, e.clientY) - 15, step), 0, DAY - 15));
-      },
-    });
+    draggable(el, { data: t.id, ...calDrop() });
     return el;
   }
 
@@ -544,14 +542,4 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function rangeTitle(a, b) {
   const ma = monthName(a); const mb = monthName(b);
   return ma === mb ? `${ma} ${dayNum(a)}–${dayNum(b)}` : `${monthName(a, 'short')} ${dayNum(a)} – ${monthName(b, 'short')} ${dayNum(b)}`;
-}
-export function dueText(due) {
-  const today = localDate();
-  if (due === today) return 'Today';
-  if (due === addDays(today, 1)) return 'Tomorrow';
-  if (due === addDays(today, -1)) return 'Yesterday';
-  const d = new Date(`${due}T12:00:00`);
-  const diff = (d - new Date(`${today}T12:00:00`)) / 86400000;
-  if (diff > 0 && diff < 7) return d.toLocaleDateString('en-US', { weekday: 'short' });
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }

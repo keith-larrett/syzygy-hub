@@ -16,6 +16,7 @@ import { rate, hours, plural } from '../lib/format.js';
 import { STATUS_WORD } from '../lib/profit.js';
 import { ACTIVE_STATUSES } from '../data/template.js';
 import { openBlockSheet, openTaskSheet, blockMenu, taskMenu } from '../ui/plan-editors.js';
+import { todoRow } from '../ui/todo-list.js';
 import { openClockSheet } from '../ui/time-sheets.js';
 import { dueChip } from './equipment.js';
 import { navigate, currentPath } from '../lib/router.js';
@@ -93,8 +94,8 @@ function currentCard(x, { now, isNow }) {
     h('h2.today-now-title', b.title || planner.categoryLabel(b.cat)),
     sub || job ? h('p.today-now-sub', sub, job ? [' · ', h('a', { href: `#/jobs/${job.id}` }, 'Open job')] : null) : null,
     h('div.card.today-tasks',
-      tasks.map((t) => taskRow(t, { clock: !job })),
-      h('button.add-row', { type: 'button', onclick: () => openTaskSheet({ draft: { jobId: b.jobId, phase: b.phase ?? null, projectId: b.projectId || null, due: b.date, blockId: b.id } }) }, icon('plus', { size: 18 }), 'Add a task to this block')),
+      tasks.map((t) => taskRow(t, { clock: !job, blk: b })),
+      h('button.add-row', { type: 'button', onclick: () => openTaskSheet({ draft: { jobId: b.jobId, phase: b.phase ?? null, projectId: b.projectId || null, due: b.jobId ? b.date : null, blockId: b.id } }) }, icon('plus', { size: 18 }), 'Add a task to this block')),
     b.address ? h('a.today-addr', { href: mapsUrl(b.address), target: '_blank', rel: 'noopener' }, icon('pin', { size: 18 }), b.address.split('\n')[0]) : null,
     h('div.today-now-foot',
       r ? clockButtons(r, { onThis })
@@ -111,12 +112,12 @@ function clockButtons(r, { onThis = true } = {}) {
 }
 
 /** `clock`: a Start button on the task itself, in blocks whose tasks are for different jobs. */
-function taskRow(t, { clock: withClock = false } = {}) {
-  return h(`div.today-task${t.done ? '.done' : ''}`, { oncontextmenu: (e) => { e.preventDefault(); taskMenu(t, { x: e.clientX, y: e.clientY }); } },
+function taskRow(t, { clock: withClock = false, blk = null } = {}) {
+  return h(`div.today-task${t.done ? '.done' : ''}`, { oncontextmenu: (e) => { e.preventDefault(); taskMenu(t, { x: e.clientX, y: e.clientY }, { blk }); } },
     h('input', { type: 'checkbox', checked: !!t.done, 'aria-label': `${t.title} done`, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) }),
     h('button.today-task-text', { type: 'button', onclick: () => openTaskSheet({ id: t.id }) },
       h('span', t.title), h('span.muted', [t.jobId ? planner.jobName(t.jobId, { short: true }) : planner.ownerLabel(t), t.phase != null ? `Ph ${t.phase}` : null, t.estMinutes ? span(t.estMinutes) : null].filter(Boolean).join(' · '))),
-    withClock && t.jobId && !t.done ? h('button.icon-btn', { type: 'button', title: 'Start the clock on this task', 'aria-label': `Start the clock on ${t.title}`, disabled: store.running()?.taskId === t.id, onclick: () => planner.startTaskClock(t) }, icon('play', { size: 18 })) : null);
+    withClock && !t.done && planner.taskClockTarget(t, blk) ? h('button.icon-btn', { type: 'button', title: 'Start the clock on this task', 'aria-label': `Start the clock on ${t.title}`, disabled: store.running()?.taskId === t.id, onclick: () => planner.startTaskClock(t, blk) }, icon('play', { size: 18 })) : null);
 }
 
 // ---------- Rest of today ----------
@@ -144,8 +145,15 @@ function restOfToday(timed, allDay, { now, current }) {
 // ---------- Needs a look ----------
 function needsALook(today) {
   const cards = [];
+  // The top of To-Do: what's due, then by priority.
+  const todo = planner.todoList();
+  if (todo.count) {
+    cards.push(h('section.card.pad.today-look',
+      h('div.card-head', h('h2.disp', 'To-Do'), h('a.linkish', { href: '#/tasks' }, todo.count > 6 ? `All ${todo.count}` : 'Open')),
+      todo.groups.flatMap((g) => g.list).slice(0, 6).map((t) => todoRow(t, { showPriority: true, drag: false }))));
+  }
   // Unfinished from before today (not done, not already copied on).
-  const unfinished = store.tasks().filter((t) => !t.done && !t.carriedTo && t.due && t.due < today).sort((a, b) => b.due.localeCompare(a.due)).slice(0, 8);
+  const unfinished = store.tasks().filter((t) => t.jobId && !t.done && !t.carriedTo && t.due && t.due < today).sort((a, b) => b.due.localeCompare(a.due)).slice(0, 8);
   if (unfinished.length) {
     cards.push(h('section.card.pad.today-look',
       h('div.card-head', h('h2.disp', 'Unfinished from before'), h('span.chip.st-warn', icon('warn'), String(unfinished.length))),

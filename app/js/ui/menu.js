@@ -1,4 +1,5 @@
-// Context menu (right-click, long-press or a ⋯ button share it). Items: { label, icon, onClick, danger, disabled }.
+// Context menu (right-click, long-press or a ⋯ button share it). Items: { label, icon, onClick, danger, disabled },
+// or a row of choices: { label, choices: [{ label, title, class, current, onClick }] }.
 import { h } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 
@@ -12,7 +13,8 @@ export function closeMenu() {
 
 export function openMenu(x, y, items) {
   closeMenu();
-  const menu = h('div.menu.card.ctx-menu', { role: 'menu' }, items.filter(Boolean).map((it) =>
+  const menu = h('div.menu.card.ctx-menu', { role: 'menu' }, items.filter(Boolean).map((it) => it.choices ? h('div.menu-choices', { role: 'group', 'aria-label': it.label }, h('span', it.label), it.choices.map((c) =>
+    h(`button${c.class ? `.${c.class}` : ''}`, { type: 'button', role: 'menuitemradio', title: c.title, 'aria-label': c.title, 'aria-checked': String(!!c.current), onclick: () => { closeMenu(); c.onClick(); } }, c.label))) :
     h(`button${it.danger ? '.danger-item' : ''}`, { type: 'button', role: 'menuitem', disabled: it.disabled, onclick: () => { closeMenu(); it.onClick(); } },
       it.icon ? icon(it.icon, { size: 20 }) : null, it.label)));
   document.body.append(menu);

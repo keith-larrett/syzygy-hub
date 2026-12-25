@@ -1,5 +1,5 @@
-// Tasks (screens 16 and 17). Replaces Todoist: every task belongs to a job (and phase), a project
-// (Personal, CNC, Workshop…) or the Inbox. Quick add understands "#mudroom p3 30m tomorrow".
+// Tasks (screens 16 and 17). To-Do is the standing list of tasks without a job (lib/todo.js); the other
+// tabs show jobs' tasks too. Quick add understands "#mudroom p3 30m tomorrow".
 // Right-click or ⋯ for the menu; T copies to tomorrow morning (the original stays, marked carried over);
 // D duplicates; swipe left on a phone row copies to tomorrow too.
 import { h, clear } from '../lib/h.js';
@@ -7,11 +7,11 @@ import { icon } from '../lib/icons.js';
 import * as store from '../data/store.js';
 import * as planner from '../data/planner.js';
 import { localDate, addDays } from '../lib/time.js';
-import { parseQuickAdd, span, clockLabelAmPm } from '../lib/plan.js';
+import { span, clockLabelAmPm } from '../lib/plan.js';
 import { taskForm, taskMenu, openTaskSheet } from '../ui/plan-editors.js';
-import { dueText } from './calendar.js';
+import { todoGroupsEl, todoRow, quickAdd, dueText } from '../ui/todo-list.js';
 
-const view = { mode: 'job', selected: null, showDone: false, draft: '' };
+const view = { mode: 'todo', selected: null, showDone: false, draft: {} };
 const wide = () => window.matchMedia('(min-width: 1100px)').matches;
 const phone = () => window.matchMedia('(max-width: 819px)').matches;
 
@@ -23,99 +23,63 @@ export function renderTasks(root) {
   const today = localDate();
   const all = store.tasks();
   const open = all.filter(isOpen);
-  const dueToday = open.filter((t) => t.due === today).length;
-  const overdue = open.filter((t) => t.due && t.due < today).length;
+  const due = planner.deadline;
+  const dueToday = open.filter((t) => due(t) === today).length;
+  const overdue = open.filter((t) => due(t) && due(t) < today).length;
 
   root.append(h('div.page-head',
-    h('div.grow', h('p.eyebrow.num', `${open.length} open · ${dueToday} due today · ${overdue} overdue`), h('h1', 'Tasks')),
-    h('div.seg', { role: 'tablist', 'aria-label': 'Group tasks' }, [['job', 'By job'], ['project', 'By project'], ['inbox', 'Inbox'], ['today', 'Today'], ['upcoming', 'Upcoming']].map(([k, l]) =>
+    h('div.grow', h('p.eyebrow.num', `${planner.todoList().count} on To-Do · ${open.filter((t) => t.jobId).length} on jobs · ${dueToday} due today · ${overdue} overdue`), h('h1', 'Tasks')),
+    h('div.seg', { role: 'tablist', 'aria-label': 'Group tasks' }, [['todo', 'To-Do'], ['job', 'By job'], ['today', 'Today'], ['upcoming', 'Upcoming']].map(([k, l]) =>
       h('button', { type: 'button', role: 'tab', 'aria-selected': String(view.mode === k), onclick: () => { view.mode = k; redraw(); } }, l))),
+    h('a.btn', { href: '#/lists' }, icon('lists', { size: 18 }), 'Idea lists'),
     h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', minHeight: '44px' } },
       h('span.switch', h('input', { type: 'checkbox', checked: view.showDone, onchange: (e) => { view.showDone = e.target.checked; redraw(); } }), h('span')), 'Show done')));
 
-  root.append(quickAdd());
+  root.append(quickAdd({ id: 'tasks', draft: view.draft, where: view.mode === 'today' ? 'To-Do, due today' : 'To-Do', defaults: () => (view.mode === 'today' ? { due: today } : {}),
+    placeholder: phone() ? 'Add a task' : 'Add a task. Type p1 for its priority, #mudroom for a job or list, 30m or a day like fri.' }));
 
   // ---- Groups ----
   const shown = all.filter((t) => view.showDone || isOpen(t) || (t.carriedTo && t.due >= addDays(today, -1)));
   const groups = [];
   const byPhase = (a, b) => (a.phase ?? 99) - (b.phase ?? 99) || (a.order ?? 0) - (b.order ?? 0);
-  const byDue = (a, b) => (a.due || '9999').localeCompare(b.due || '9999') || (a.priority || 4) - (b.priority || 4);
-  const inbox = shown.filter((t) => !t.jobId && !t.projectId);
+  const byDue = (a, b) => (due(a) || '9999').localeCompare(due(b) || '9999') || (a.priority || 4) - (b.priority || 4);
   if (view.mode === 'job') {
-    if (inbox.length) groups.push({ label: 'Inbox', list: inbox.sort(byDue) });
     const jobIds = new Set(shown.filter((t) => t.jobId).map((t) => t.jobId));
     const order = [...planner.openJobs().map((j) => j.id), ...[...jobIds].filter((id) => !planner.openJobs().some((j) => j.id === id))];
     for (const id of order) {
       const list = shown.filter((t) => t.jobId === id);
       if (list.length) groups.push({ label: planner.jobName(id), jobId: id, list: list.sort(byPhase) });
     }
-  } else if (view.mode === 'project') {
-    for (const p of store.settings().projects) {
-      const list = shown.filter((t) => t.projectId === p.id);
-      if (list.length) groups.push({ label: p.name, projectId: p.id, list: list.sort(byDue) });
-    }
-    const orphans = shown.filter((t) => t.projectId && !planner.project(t.projectId));
-    if (orphans.length) groups.push({ label: 'Other projects', list: orphans });
-  } else if (view.mode === 'inbox') {
-    groups.push({ label: 'Inbox', list: inbox.sort(byDue) });
   } else if (view.mode === 'today') {
-    const od = shown.filter((t) => t.due && t.due < today && !t.carriedTo);
-    const td = shown.filter((t) => t.due === today);
+    const od = shown.filter((t) => due(t) && due(t) < today && !t.carriedTo);
+    const td = shown.filter((t) => !od.includes(t) && (due(t) === today || (!t.jobId && planner.sittings(t).some((x) => x.date === today))));
     if (od.length) groups.push({ label: 'Overdue', list: od.sort(byDue) });
     groups.push({ label: `Today · ${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}`, list: td.sort((a, b) => (a.priority || 4) - (b.priority || 4)) });
-  } else {
+  } else if (view.mode === 'upcoming') {
     for (let i = 1; i <= 14; i++) {
       const d = addDays(today, i);
-      const list = shown.filter((t) => t.due === d);
+      const list = shown.filter((t) => due(t) === d);
       if (list.length) groups.push({ label: new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }), list });
     }
-    const later = shown.filter((t) => t.due && t.due > addDays(today, 14));
+    const later = shown.filter((t) => due(t) && due(t) > addDays(today, 14));
     if (later.length) groups.push({ label: 'Later', list: later.sort(byDue) });
   }
 
   const sel = view.selected && store.task(view.selected);
-  const listEl = groups.some((g) => g.list.length)
+  const listEl = view.mode === 'todo' ? todoCard() : groups.some((g) => g.list.length)
     ? (phone() ? phoneList(groups) : table(groups))
     : h('div.card.empty', h('h2', view.mode === 'today' ? 'Nothing due today' : 'No tasks here'),
-      h('p', 'Add one above. Type # and a job or project name, p3 for a phase, 30m for an estimate and a day like tomorrow or fri.'));
+      h('p', 'Add one above. Type # and a job or list name, 30m for an estimate and a day like tomorrow or fri. After a job, p3 is the phase; otherwise it\'s the priority.'));
   root.append(h(`div.tasks-split${sel && wide() ? '.with-panel' : ''}`, listEl,
     sel && wide() ? h('aside.card.pad.task-panel', taskForm(sel, { onClose: () => { view.selected = null; redraw(); } })) : null));
 
   function redraw() { clear(root); renderTasks(root); }
 
-  // ---- Quick add ----
-  function quickAdd() {
-    const targets = planner.quickAddTargets();
-    const input = h('input.qa-input', { value: view.draft, placeholder: 'Add a task. Type "#mudroom p3 30m tomorrow" to fill job, phase, estimate and date.', 'aria-label': 'Add a task', autocomplete: 'off' });
-    const preview = h('div.qa-preview', { 'aria-live': 'polite' });
-    const show = () => {
-      view.draft = input.value;
-      const r = parseQuickAdd(input.value, targets);
-      clear(preview);
-      if (!input.value.trim()) return;
-      const chips = [
-        r.jobId ? planner.jobName(r.jobId) : r.projectId ? planner.project(r.projectId)?.name : modeDefault().label,
-        r.phase != null ? `Ph ${r.phase}` : null, r.estMinutes ? span(r.estMinutes) : null, r.due ? dueText(r.due) : null, r.priority < 4 ? `P${r.priority}` : null,
-      ].filter(Boolean);
-      preview.append(...chips.map((c) => h('span.chip.status-chip', c)), h('span.muted', { style: { fontSize: '12.5px' } }, 'Enter to add'));
-    };
-    const add = () => {
-      const r = parseQuickAdd(input.value, targets);
-      if (!r.title.trim()) return;
-      const d = modeDefault();
-      planner.createTask({ title: r.title, jobId: r.jobId ?? (r.projectId ? null : d.jobId), projectId: r.projectId ?? (r.jobId ? null : d.projectId), phase: r.phase, estMinutes: r.estMinutes, due: r.due ?? d.due, priority: r.priority });
-      input.value = ''; view.draft = '';
-      show();
-      setTimeout(() => document.querySelector('.qa-input')?.focus(), 30);
-    };
-    input.addEventListener('input', show);
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } if (e.key === 'Escape') { input.value = ''; show(); } });
-    show();
-    return h('div.qa', h('label.qa-row', icon('plus', { size: 20 }), input), preview);
-  }
-  function modeDefault() {
-    if (view.mode === 'today') return { due: today, label: 'Inbox · today' };
-    return { label: 'Inbox' };
+  // ---- To-Do ----
+  function todoCard() {
+    const done = view.showDone ? all.filter((t) => t.done && !t.jobId && t.todo !== false).sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || '')).slice(0, 30) : [];
+    return h('div.card.todo-card', todoGroupsEl(planner.todoList(), { onOpen: select, selected: false }),
+      done.length ? h('section.todo-group', h('div.todo-head', h('h3', 'Done')), done.map((t) => todoRow(t, { onOpen: select }))) : null);
   }
 
   // ---- Laptop and tablet: table ----
@@ -130,7 +94,7 @@ export function renderTasks(root) {
     const list = planner.sittings(t);
     const next = list.find((x) => x.date >= today) || list.at(-1);
     const worked = planner.workedMinutes(t);
-    const late = t.due && t.due < today && isOpen(t);
+    const late = due(t) && due(t) < today && isOpen(t);
     const tr = h(`tr.link.task-row${t.id === view.selected ? '.selected' : ''}${t.carriedTo || t.done ? '.muted-row' : ''}`, {
       tabindex: '0',
       onclick: (e) => { if (e.target.closest('input, button, a')) return; select(t); },
@@ -145,7 +109,7 @@ export function renderTasks(root) {
         view.mode !== 'job' && (t.jobId || t.projectId) ? h('span.sub', planner.ownerLabel(t)) : null),
       h('td.num', t.phase != null ? `Ph ${t.phase}` : h('span.muted', '—')),
       h('td.r.num', t.estMinutes ? span(t.estMinutes) : ''),
-      h(`td.num${late ? '.neg' : ''}`, t.due ? dueText(t.due) : ''),
+      h(`td.num${late ? '.neg' : ''}`, due(t) ? dueText(due(t)) : ''),
       h(`td.num${t.priority === 1 ? '.neg' : ''}`, t.priority && t.priority < 4 ? `P${t.priority}` : h('span.muted', 'P4')),
       h('td', next ? h('a.chip.sched-chip', { href: `#/calendar?d=${next.date}&b=${next.block.id}` }, icon('calendar'), `${new Date(`${next.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' })} ${clockLabelAmPm(next.a)}`) : worked ? null : h('span.muted', 'Not scheduled'),
         list.length > 1 ? h('span.sub', `${list.length} times`) : null, worked ? h('span.sub.num', `${span(worked)} worked`) : null),
@@ -174,8 +138,8 @@ export function renderTasks(root) {
       g.list.map((t) => phoneRow(t)))));
   }
   function phoneRow(t) {
-    const late = t.due && t.due < today && isOpen(t);
-    const meta = [t.phase != null ? `Ph ${t.phase}` : null, t.estMinutes ? span(t.estMinutes) : null, t.due ? dueText(t.due) : null, t.priority < 4 ? `P${t.priority}` : null].filter(Boolean).join(' · ');
+    const late = due(t) && due(t) < today && isOpen(t);
+    const meta = [t.phase != null ? `Ph ${t.phase}` : null, t.estMinutes ? span(t.estMinutes) : null, due(t) ? dueText(due(t)) : null, t.priority < 4 ? `P${t.priority}` : null].filter(Boolean).join(' · ');
     const inner = h(`div.task-prow${t.carriedTo || t.done ? '.muted-row' : ''}`,
       h('label.tick', h('input', { type: 'checkbox', checked: !!t.done, 'aria-label': `Done: ${t.title}`, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) })),
       h('button.tp-main', { type: 'button', onclick: () => openTaskSheet({ id: t.id }) },
