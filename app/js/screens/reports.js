@@ -1,155 +1,225 @@
-// Reports: the shop rate report (screens/27-ShopRateLaptop.png, storyboard G).
-// "Should I change my rate?" answered from complete jobs and the hours behind them. Maths in lib/profit.js.
+// Reports. Three of them, on tabs: the Project Report (hours and timesheets for a job, as in TSheets),
+// Deep and Shallow Work (the pie charts), and the shop rate (report-shop-rate.js). Maths in
+// lib/reports.js and lib/activities.js. Reports and dates picked are remembered on this device.
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
-import { money, rate, hours, parseMoney, moneyInput } from '../lib/format.js';
+import { hours, plural, clientShort } from '../lib/format.js';
 import * as store from '../data/store.js';
-import { workTypeLabel, OLD_WORK_TYPES } from '../lib/job-lists.js';
-import { shopRateReport, phaseActuals, rateForTarget, classify } from '../lib/profit.js';
-import { localDate, addDays, entryMinutes } from '../lib/time.js';
-import { statusWordChip } from '../ui/bits.js';
+import * as clock from '../data/clock.js';
+import { navigate } from '../lib/router.js';
+import { localDate, minuteOfDay, isRunning } from '../lib/time.js';
+import { clockLabelAmPm } from '../lib/plan.js';
+import { isTracked, workSplit } from '../lib/activities.js';
+import { oldWorkType } from '../lib/job-lists.js';
+import { PERIODS, periodRange, rangeText, projectReport, comparedToJobPage } from '../lib/reports.js';
+import { pie, share } from '../ui/pie.js';
+import { openEntrySheet, openRunningSheet } from '../ui/time-sheets.js';
+import { catOf, entryMenu } from './time.js';
+import { renderShopRate } from './report-shop-rate.js';
 
-const view = { period: 'year', type: '' };
-const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
+const TABS = [['project', 'Project Report', '/reports'], ['work', 'Deep and Shallow Work', '/reports/work'], ['rate', 'Shop rate', '/reports/shop-rate']];
 
-export function renderReports(root) {
-  const s = store.settings();
-  const today = localDate();
-  const range = {
-    year: [`${today.slice(0, 4)}-01-01`, today],
-    '12m': [addDays(today, -365), today],
-    all: [null, null],
-  }[view.period];
+const KEY = 'hub-reports';
+const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
+const dates = (d, period) => (PERIODS.some(([id]) => id === d?.period) ? { period: d.period, from: d.from || null, to: d.to || null } : { period, from: null, to: null });
+const view = { project: { target: 'jobs', ...saved.project, ...dates(saved.project, 'all') }, work: dates(saved.work, 'quarter') };
+let sheetsOpen = false; // timesheets of several jobs together; one job's always show
+const remember = () => localStorage.setItem(KEY, JSON.stringify(view));
 
-  // Every closed job with its actuals; jobs without an end date use their last time entry.
-  const entries = store.timeEntries();
-  const typeOf = (j) => workTypeLabel(j.jobType, s.workTypes);
-  const has = new Set(store.jobs().filter((j) => j.status === 'closed').map(typeOf));
-  const types = [...[...s.workTypes, ...OLD_WORK_TYPES].map((t) => workTypeLabel(t.id, s.workTypes)), 'Not set'].filter((t) => has.has(t));
-  const rows = store.jobs().filter((j) => j.status === 'closed' && (!view.type || typeOf(j) === view.type)).map((job) => {
-    const own = store.entriesForJob(job.id);
-    return { job, actuals: store.actualsFor(job), phases: phaseActuals(job, own), lastDate: own.reduce((m, t) => (t.date > m ? t.date : m), job.startDate || '') };
-  });
-  const notShop = s.overheadCategories.filter((c) => c.notShop).map((c) => c.id);
-  const r = shopRateReport({ jobs: rows, entries, from: range[0], to: range[1], settings: s, notShop, billed: store.billedTime });
-  const all = view.type ? shopRateReport({ jobs: [], entries, from: range[0], to: range[1], settings: s, notShop, billed: store.billedTime }) : r;
-  const billed = all.billed; const overhead = all.overhead;
-  const perHour = r.average != null && billed.share != null ? r.average * billed.share : null;
+export function renderReports(root, { tab = 'project' } = {}) {
+  root.append(h('div.tabs.report-tabs.no-print', { role: 'tablist', 'aria-label': 'Reports' }, TABS.map(([id, label, path]) =>
+    h('button', { type: 'button', role: 'tab', 'aria-selected': String(id === tab), onclick: () => navigate(path) }, label))));
+  const body = h('div');
+  root.append(body);
+  ({ project: projectTab, work: workTab, rate: renderShopRate })[tab](body);
+}
 
-  const redraw = () => { clear(root); renderReports(root); };
-  const span = view.period === 'all' ? 'All years' : view.period === 'year' ? `Jan to ${new Date(`${today}T12:00:00`).toLocaleDateString('en-US', { month: 'short' })} ${today.slice(0, 4)}` : 'Last 12 months';
-  root.append(h('div.page-head',
-    h('div.grow', h('p.eyebrow', `${r.jobs.length} complete jobs · ${span}`), h('h1', 'Shop rate')),
-    h('div.seg', { role: 'tablist' }, [['year', 'This year'], ['12m', 'Last 12 months'], ['all', 'All']].map(([id, l]) =>
-      h('button', { type: 'button', role: 'tab', 'aria-selected': String(view.period === id), onclick: () => { view.period = id; redraw(); } }, l))),
-    h('select.input', { 'aria-label': 'Job type', style: { width: 'auto' }, onchange: (e) => { view.type = e.target.value; redraw(); } },
-      h('option', { value: '' }, 'All job types'), types.map((t) => h('option', { value: t, selected: t === view.type }, t)))));
-
-  // ---- Verdict ----
-  root.append(h('div.card.verdict',
-    h('div.verdict-fig.stat',
-      h('p.eyebrow', 'Average effective rate'),
-      h('div.val.big.num', r.average == null ? '—' : rate(r.average)),
-      statusWordChip(r.status),
-      perHour != null ? h('div.note', `≈ ${rate(perHour)} per hour worked, overhead included`) : null),
-    h('div', h('h2.section-title', 'Should I change my rate?'), verdict(r, billed, overhead, perHour, s).map((p) => h('p', p)))));
-
-  // ---- By job type ----
-  const maxRate = Math.max(s.shopRateCents * 1.4, ...r.byType.map((t) => t.rate || 0));
-  root.append(h('div.card.pad.report-card',
-    h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '10px', marginBottom: '12px' } }, h('h2.section-title', 'By job type'), h('span.muted', { style: { fontSize: '13px' } }, `Line marks ${money(s.shopRateCents, { whole: true })}`)),
-    r.byType.length ? r.byType.map((t) => h('div.type-row',
-      h('span', t.type, h('span.muted', ` · ${t.count}`)),
-      h('div.rate-bar', h(`i.st-fill-${t.status}`, { style: { width: `${Math.max(0, (t.rate / maxRate) * 100)}%` } }), h('b', { style: { left: `${(s.shopRateCents / maxRate) * 100}%` }, title: `Shop rate ${money(s.shopRateCents)}` })),
-      h('span.num.r', rate(t.rate)),
-      statusWordChip(t.status)))
-      : h('p.muted', 'No complete jobs with a quote and hours in this period yet.'),
-    r.missingQuote ? h('p.notice', { style: { marginTop: '12px' } }, icon('warn'), `${r.missingQuote} complete ${r.missingQuote === 1 ? 'job has' : 'jobs have'} hours but no quote, so ${r.missingQuote === 1 ? "it isn't" : "they aren't"} counted. `, h('a', { href: '#/profit' }, 'Add quotes on the Profit screen (Complete jobs).')) : null));
-
-  // ---- Overrun / billed / overhead ----
-  const catName = (id) => s.overheadCategories.find((c) => c.id === id)?.name || id;
-  const catCls = (id) => s.overheadCategories.find((c) => c.id === id)?.cat || 'admin';
-  const [lo, hi] = s.overheadTarget || [0.3, 0.4];
-  const leftOut = entries.filter((t) => !t.jobId && notShop.includes(t.overhead) && (!range[0] || t.date >= range[0]) && (!range[1] || t.date <= range[1])).reduce((a, t) => a + entryMinutes(t), 0);
-  root.append(h('div.card.pad.report-3',
-    h('div',
-      h('h2.section-title', 'Typical overrun by phase'),
-      r.overrun.length ? r.overrun.slice(0, 8).map((o) => h('div.ov-row',
-        h('span', o.name),
-        h('div.bar', { style: { width: '100%' } }, h(`i${o.ratio > 0.2 ? '.bad' : ''}`, { style: { width: `${Math.min(100, Math.abs(o.ratio) * 100)}%` } })),
-        h(`span.num.r${o.ratio > 0 ? '.neg' : ''}`, `${o.ratio > 0 ? '+' : ''}${Math.round(o.ratio * 100)}%`)))
-        : h('p.muted', 'Fills in from complete jobs that had estimated hours on their phases.')),
-    h('div',
-      h('h2.section-title', 'Billed vs all hours'),
-      h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '10px', margin: '10px 0' } },
-        h('span.num', { style: { fontSize: '34px', color: 'var(--heading)' } }, pct(billed.share)),
-        h('span.muted', `billed to jobs · ${hours(billed.jobMinutes)} of ${hours(billed.allMinutes)} h`)),
-      h('div.bar', { style: { width: '100%', height: '10px' } }, h('i', { style: { width: `${(billed.share || 0) * 100}%` } })),
-      leftOut ? h('p.muted', { style: { fontSize: '12.5px' } }, `Leaves out ${notShop.map(catName).join(', ')} (${hours(leftOut)} h), not shop work. Change it under Activities.`) : null),
-    h('div',
-      h('h2.section-title', `Overhead share · ${pct(overhead.share)}`),
-      h('div.stack', overhead.byCategory.map((c) => h(`i.cat-${catCls(c.id)}`, { style: { width: `${(c.minutes / (overhead.minutes || 1)) * 100}%` }, title: `${catName(c.id)} ${pct(c.share)}` }))),
-      overhead.byCategory.map((c) => h('div.oh-row', h(`span.cat-dot.cat-${catCls(c.id)}`), h('span', catName(c.id)), h('span.num.muted', `${hours(c.minutes)} h`), h('span.num.r', pct(c.share)))),
-      h('p.muted', { style: { fontSize: '12.5px' } }, `Your plan: ${Math.round(lo * 100)} to ${Math.round(hi * 100)}% of hours.`))));
-
-  // ---- Target calculator ----
-  const target = h('input.input.num', { inputmode: 'decimal', value: moneyInput(view.target ?? 5000), style: { maxWidth: '130px' } });
-  const out = h('div.val.num');
-  const calc = () => {
-    const c = parseMoney(target.value);
-    view.target = Number.isFinite(c) ? c : view.target;
-    const need = rateForTarget(view.target, billed.share);
-    out.textContent = need == null ? '—' : rate(need);
+/**
+ * Pick a period, or type any two dates. The fields stay put while the report under them redraws, so
+ * typing a date is never interrupted. `v` is { period, from, to } and is changed in place.
+ */
+function datePicker(v, onChange) {
+  const from = h('input.input', { type: 'date', onchange: () => typed() });
+  const to = h('input.input', { type: 'date', onchange: () => typed() });
+  const err = h('p.err', { role: 'alert' });
+  const pick = h('select.input', { onchange: () => {
+    // Custom dates start from the ones already showing.
+    if (pick.value === 'custom') Object.assign(v, range());
+    v.period = pick.value;
+    show(); done();
+    if (v.period === 'custom') from.focus();
+  } }, PERIODS.map(([id, label]) => h('option', { value: id }, label)));
+  const range = () => periodRange(v.period, localDate(), v);
+  const show = () => { const r = range(); pick.value = v.period; from.value = r.from || ''; to.value = r.to || ''; check(); };
+  const check = () => {
+    const bad = !!from.value && !!to.value && from.value > to.value;
+    err.textContent = bad ? 'The first date is after the last one.' : '';
+    for (const el of [from, to]) if (bad) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid');
+    return !bad;
   };
-  target.addEventListener('input', calc);
-  calc();
-  root.append(h('div.card.pad.report-card',
-    h('h2.section-title', 'What rate do I need?'),
-    h('p.muted', `Only job hours earn. At your billed share (${pct(billed.share)}), to make this much for every hour you work:`),
-    h('div', { style: { display: 'flex', gap: '24px', alignItems: 'end', flexWrap: 'wrap' } },
-      h('label.field', 'Per hour worked', target),
-      h('div.stat', h('p.eyebrow', 'Job-hour rate needed'), out),
-      h('p.muted', { style: { margin: 0, maxWidth: '420px', fontSize: '13px' } }, 'Rate needed = target ÷ billed share. Materials are passed through at cost, so they are left out.'))));
+  function typed() {
+    // Part-typed: no date yet, or a year still being keyed in ("0002").
+    if ([from, to].some((el) => el.validity.badInput || (el.value && el.value < '1990')) || !check()) return;
+    pick.value = 'custom';
+    Object.assign(v, { period: 'custom', from: from.value || null, to: to.value || null });
+    done();
+  }
+  const done = () => { remember(); onChange(); };
+  show();
+  return { range, el: [h('label.field', 'Dates', pick), h('label.field', 'From', from), h('label.field', 'To', to), err] };
+}
 
-  // ---- The jobs behind it ----
-  if (r.jobs.length) {
-    root.append(h('details.card.pad.report-card', h('summary', h('strong', `The ${r.jobs.length} jobs behind these numbers`)),
-      h('div', { style: { overflowX: 'auto', marginTop: '12px' } }, h('table.table',
-        h('thead', h('tr', h('th', 'Job'), h('th', 'Type'), h('th.r', 'Quote'), h('th.r', 'Materials'), h('th.r', 'Hours'), h('th.r', 'Rate'), h('th', 'Status'))),
-        h('tbody', r.jobs.map((x) => h('tr.link', { onclick: () => { location.hash = `#/profit/${x.job.id}`; } },
-          h('td', h('span.title', x.job.name), h('span.sub', store.client(x.job.clientId)?.name || '')),
-          h('td', typeOf(x.job)),
-          h('td.r.num', money(x.job.quoteCents)), h('td.r.num', money(x.actuals.materialsCents)),
-          h('td.r.num', hours(x.minutes)), h('td.r.num', rate(x.rate)),
-          h('td', statusWordChip(classify(x.rate, s.shopRateCents, s.amberBand))))))))));
+// ---------- Project Report ----------
+function projectTab(root) {
+  const v = view.project;
+  const entries = store.timeEntries();
+  const name = (t) => targetName(t);
+  const pick = h('select.input', { onchange: () => choose(pick.value) }, targetOptions(entries, v.target));
+  if (![...pick.options].some((o) => o.value === v.target)) v.target = 'jobs';
+  pick.value = v.target;
+  const out = h('div');
+  const picker = datePicker(v, draw);
+  function choose(target) { v.target = target; pick.value = target; sheetsOpen = false; remember(); draw(); }
+
+  root.append(
+    h('div.page-head', h('div.grow', h('p.eyebrow', 'Hours and timesheets'), h('h1', 'Project Report'))),
+    h('div.card.pad.report-filters.no-print', h('label.field.wide', 'Report on', pick), picker.el),
+    out);
+  draw();
+
+  function draw() {
+    clear(out);
+    const range = picker.range();
+    const r = projectReport(entries, { target: v.target, range, jobOf: store.job });
+    const single = /^[ja]:/.test(v.target);
+    const job = v.target.startsWith('j:') ? store.job(v.target.slice(2)) : null;
+    const sheets = single || sheetsOpen;
+    out.append(h('section.card.pad.report-total',
+      h('div.stat', h('div.val.big.num', (r.minutes / 60).toFixed(2)), h('div.note', 'Report hours')),
+      h('div.grow', h('h2.section-title', name(v.target)),
+        h('p.muted', `${rangeText(range)} · ${plural(r.rows.length, 'time entry', 'time entries')}`),
+        job ? jobPageNote(job, range, r.minutes) : null),
+      h('div.report-do.no-print',
+        job ? h('a.btn', { href: `#/jobs/${job.id}` }, icon('jobs', { size: 18 }), 'Open job') : null,
+        !single && r.rows.length ? h('button.btn.primary', { type: 'button', 'aria-expanded': String(sheets), onclick: () => { sheetsOpen = !sheetsOpen; draw(); } }, icon('time', { size: 18 }), sheets ? 'Hide timesheets' : 'View timesheets') : null,
+        r.rows.length ? h('button.btn', { type: 'button', onclick: () => window.print() }, icon('download', { size: 18 }), 'Print or save PDF') : null)));
+    if (!r.rows.length) { out.append(h('div.card.empty', h('h2', 'No time here'), h('p', 'Nothing was clocked on this in these dates. Try All dates.'))); return; }
+    if (!single) out.append(byTarget(r));
+    if (sheets) out.append(h('h2.section-title.report-h', 'Timesheets'), timesheets(r, single));
+  }
+
+  /** Hours for each job or activity. Pick one to see its timesheets. */
+  function byTarget(r) {
+    const go = (g) => { choose(g.target); window.scrollTo(0, 0); };
+    return h('table.table.report-by',
+      h('thead', h('tr', h('th', 'Job or activity'), h('th.r', 'Entries'), h('th.r', 'Hours'), h('th.r', 'Share'))),
+      h('tbody', r.groups.map((g) => h('tr.link', { onclick: () => go(g) },
+        h('td', h('button.linkish', { type: 'button', title: 'View its timesheets', onclick: (e) => { e.stopPropagation(); go(g); } }, name(g.target))),
+        h('td.r.num', g.count), h('td.r.num', (g.minutes / 60).toFixed(2)), h('td.r.num', share(g.minutes, r.minutes))))),
+      h('tfoot', h('tr', h('th', 'Total'), h('th.r.num', r.rows.length), h('th.r.num', (r.minutes / 60).toFixed(2)), h('th'))));
   }
 }
 
-/** Plain-language answer, built from the numbers (no AI involved). */
-function verdict(r, billed, overhead, perHour, s) {
-  const shop = money(s.shopRateCents, { whole: true });
-  const out = [];
-  if (r.average == null) {
-    out.push(`Not enough complete jobs with a quote and hours to say yet. Add quotes to finished jobs and mark them Complete, and this fills in.`);
-  } else if (r.status === 'good') {
-    out.push(`${shop} is holding: complete jobs earned ${rate(r.average)} for each job hour after materials.`);
-  } else if (r.status === 'warn') {
-    out.push(`Close. Complete jobs earned ${rate(r.average)} per job hour, just under ${shop}. Quotes are a little short on hours rather than the rate being wrong.`);
-  } else {
-    out.push(`Jobs are earning ${rate(r.average)} per job hour, below ${shop}. Either quotes carry too few hours or the rate is too low.`);
-  }
-  const weak = r.byType.filter((t) => t.status === 'bad' && t.count >= 2);
-  const strong = r.byType.filter((t) => t.status === 'good');
-  if (weak.length) out.push(`${weak.map((t) => t.type).join(' and ')} ${weak.length === 1 ? 'is' : 'are'} the weak spot (${weak.map((t) => rate(t.rate)).join(', ')}).${strong.length ? ` ${strong.map((t) => t.type).join(', ')} clear the rate.` : ''}`);
-  const top = r.overrun[0];
-  if (top && top.ratio > 0.15) out.push(`${top.name} runs ${Math.round(top.ratio * 100)}% over its estimate on average; pricing those hours into the quote fixes more than changing the rate.`);
-  const [lo, hi] = s.overheadTarget || [0.3, 0.4];
-  if (overhead.share != null) {
-    const o = Math.round(overhead.share * 100);
-    if (overhead.share > hi) out.push(`Overhead is ${o}% of hours, above your ${Math.round(lo * 100)}–${Math.round(hi * 100)}% plan, so each job hour has to carry more.${perHour != null ? ` Counting every hour you work, you earn about ${rate(perHour)}.` : ''}`);
-    else if (overhead.share < lo) out.push(`Overhead is ${o}% of hours, under your plan, so the rate has room to spare.`);
-    else out.push(`Overhead is ${o}% of hours, inside your ${Math.round(lo * 100)}–${Math.round(hi * 100)}% plan, so the rate still covers it.${perHour != null ? ` Counting every hour you work, you earn about ${rate(perHour)}.` : ''}`);
-  }
-  return out;
+const at = (iso) => (iso ? clockLabelAmPm(minuteOfDay(iso)) : '');
+const usDate = (d) => `${d.slice(5, 7)}/${d.slice(8)}/${d.slice(0, 4)}`;
+const weekday = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' });
+
+/** Every entry, oldest first, with a running total. `single`: one job or activity, so its name isn't repeated. */
+function timesheets(r, single) {
+  return h('table.table.sheets',
+    h('thead', h('tr', h('th', 'Date'), h('th', 'Day'), h('th.r', 'In'), h('th.r', 'Out'), h('th.r', 'Hours'), h('th.r', 'Running total'),
+      h('th', single ? 'Phase' : 'Job or activity'), h('th', 'Notes'), h('th.no-print', h('span.sr-only', 'Actions')))),
+    h('tbody', r.rows.map(({ t, minutes, running }) => {
+      const live = isRunning(t);
+      const task = store.task(t.taskId)?.title;
+      const phase = clock.phaseLabel(t);
+      const sub = t.jobId ? phase : clock.overheadName(t.overhead, t.partId);
+      return h('tr.link', {
+        onclick: () => (live ? openRunningSheet() : openEntrySheet({ id: t.id })),
+        oncontextmenu: (e) => { e.preventDefault(); entryMenu(t, { x: e.clientX, y: e.clientY }); },
+      },
+        h('td.num.s-date', usDate(t.date)), h('td.s-day', weekday(t.date)),
+        h('td.r.num.s-in', at(t.start) || h('span.muted', '—')), h('td.r.num.s-out', live ? 'now' : at(t.end) || h('span.muted', '—')),
+        h('td.r.num.s-hours', (minutes / 60).toFixed(2)), h('td.r.num.s-run', (running / 60).toFixed(2)),
+        h('td.s-job', single ? sub : targetName(t.jobId ? `j:${t.jobId}` : `a:${t.overhead}`), !single && t.jobId && phase ? h('span.sub', phase) : null),
+        h('td.s-note', task && task !== t.note ? h('div', task) : null, t.note || null),
+        h('td.r.s-act.no-print', h('button.icon-btn', { type: 'button', 'aria-label': `Actions for ${usDate(t.date)} ${at(t.start)}`, onclick: (e) => { e.stopPropagation(); entryMenu(t, { from: e.currentTarget }); } }, icon('more'))));
+    })),
+    h('tfoot', h('tr', h('th', { colspan: 4 }, 'Total'), h('th.r.num', (r.minutes / 60).toFixed(2)), h('th', { colspan: 3 }), h('th.no-print'))));
 }
 
+/** The job page's hours, and what makes them differ from this report's. */
+function jobPageNote(job, range, minutes) {
+  const c = comparedToJobPage(job, store.entriesForJob(job.id), range);
+  const more = [
+    c.outside ? `${hours(c.outside)} h outside these dates` : null,
+    c.imported ? `${hours(c.imported)} h imported from Airtable without dates` : null,
+  ].filter(Boolean).join(' and ');
+  const why = [c.unbilled ? `leaves out ${hours(c.unbilled)} h on phases that aren't billed` : null, more ? `includes ${more}` : null].filter(Boolean).join(', and ');
+  if (!why) return c.page === minutes ? h('p.muted', 'Same hours as the Jobs page.') : null;
+  return h('p.muted', `The Jobs page shows ${hours(c.page)} h. It ${why}.`);
+}
+
+/** "Adona Corporation › Order 101" */
+function targetName(target) {
+  const id = target.slice(2);
+  if (target === 'all') return 'Jobs and activities';
+  if (target === 'jobs') return 'All jobs';
+  if (target.startsWith('c:')) return store.client(id)?.name || 'Client';
+  if (target.startsWith('a:')) return clock.overheadName(id === 'undefined' || id === 'null' ? null : id);
+  const j = store.job(id);
+  const c = j && store.client(j.clientId);
+  return [c?.name, j?.name || 'Deleted job'].filter(Boolean).join(' › ');
+}
+
+/** Everything with time on it: each client with their jobs, then the activities. */
+function targetOptions(entries, current) {
+  const jobs = new Set(entries.map((t) => t.jobId).filter(Boolean));
+  const used = new Set(entries.filter((t) => !t.jobId).map((t) => t.overhead));
+  const byClient = new Map();
+  for (const j of store.jobs()) {
+    if (!jobs.has(j.id) && current !== `j:${j.id}`) continue;
+    if (!byClient.has(j.clientId)) byClient.set(j.clientId, []);
+    byClient.get(j.clientId).push(j);
+  }
+  const az = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+  const groups = [...byClient].map(([id, list]) => ({ id, name: store.client(id)?.name || 'No client', short: clientShort(store.client(id)), list: list.sort((a, b) => az(a.name || '', b.name || '')) })).sort((a, b) => az(a.name, b.name));
+  const acts = store.activities().filter((a) => isTracked(a) || used.has(a.id));
+  return [
+    h('option', { value: 'jobs' }, 'All jobs'), h('option', { value: 'all' }, 'Jobs and activities'),
+    groups.map((g) => h('optgroup', { label: g.name },
+      g.list.length > 1 && store.client(g.id) ? h('option', { value: `c:${g.id}` }, `All ${g.short || g.name} jobs`) : null,
+      g.list.map((j) => h('option', { value: `j:${j.id}` }, j.name)))),
+    h('optgroup', { label: 'Activities' }, acts.map((a) => h('option', { value: `a:${a.id}` }, a.name))),
+  ];
+}
+
+// ---------- Deep and Shallow Work ----------
+// Chart colours are their own set, picked to be told apart side by side (also when colour-blind). A
+// type keeps its colour whatever the dates show; anything without one is grey.
+const SLOTS = { 'email-and-admin': 1, 'designs-estimates-and-planning': 2, 'app-development': 3, 'workshop-improvement': 4, 'workshop-maintenance': 5, 'career-capital': 6, 'job-unbilled': 7 };
+const colour = (id) => `var(--v${SLOTS[id] || 0})`;
+
+function workTab(root) {
+  const out = h('div');
+  const picker = datePicker(view.work, draw);
+  root.append(
+    h('div.page-head', h('div.grow', h('p.eyebrow', 'Where your time goes'), h('h1', 'Deep and Shallow Work'))),
+    h('div.card.pad.report-filters', picker.el),
+    out);
+  draw();
+
+  function draw() {
+    clear(out);
+    const range = picker.range();
+    const w = workSplit(store.timeEntries(), { list: store.activities(), jobOf: store.job, ...range });
+    out.append(h('p.muted.report-span', `${rangeText(range)} · ${hours(w.total)} h tracked`));
+    if (!w.total) { out.append(h('div.card.empty', h('h2', 'No time here'), h('p', 'Nothing was tracked in these dates.'))); return; }
+    out.append(h('div.work-split',
+      h('section.card.pad', h('h2.section-title', `${share(w.deep, w.total)} Deep Work`),
+        pie([{ name: 'Deep Work', minutes: w.deep, color: 'var(--v1)' }, { name: 'Shallow Work', minutes: w.shallow, color: 'var(--v2)' }].filter((x) => x.minutes), { label: 'Deep Work and Shallow Work' }),
+        h('p.muted', { style: { fontSize: '12.5px', margin: '14px 0 0' } }, `Deep Work is time on jobs. Shallow Work is activities, Preliminaries and Closeout${store.jobs().some((j) => oldWorkType(j.jobType)) ? ', and older jobs typed Career Capital or Shallow Work' : ''}.`)),
+      h('section.card.pad', h('h2.section-title', `Types of Shallow Work · ${hours(w.shallow)}\u00a0h`),
+        w.types.length ? pie(w.types.map((t) => ({ ...t, color: colour(t.id) })), { label: 'Types of Shallow Work' }) : h('p.muted', 'None in these dates.'))));
+  }
+}

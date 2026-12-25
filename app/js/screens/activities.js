@@ -1,30 +1,24 @@
 // Activities: what fills the day besides jobs (Email and Admin, Lunch, App Development, ...). They have
 // no client, phases or materials; they're here to be put on the calendar and, for business ones, to
-// have their time tracked. Any of them can have sub-categories, listed under it. Below the list: how Deep Work and Shallow Work compare. Maths in lib/activities.js.
+// have their time tracked. Any of them can have sub-categories, listed under it. The Deep and
+// Shallow Work charts are on Reports.
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 import * as store from '../data/store.js';
 import * as planner from '../data/planner.js';
 import * as clock from '../data/clock.js';
-import { localDate, weekStart } from '../lib/time.js';
-import { isTracked, activityOfBlock, workSplit, activityLabel, liveParts, placeBeside, addPart, dropPart } from '../lib/activities.js';
-import { oldWorkType } from '../lib/job-lists.js';
+import { localDate } from '../lib/time.js';
+import { isTracked, activityOfBlock, activityLabel, liveParts, placeBeside, addPart, dropPart } from '../lib/activities.js';
 import { repeatText } from '../lib/repeat.js';
 import { blockSpan, clockLabelAmPm, span } from '../lib/plan.js';
-import { hours, parseHours, HOURS_LIKE } from '../lib/format.js';
+import { parseHours, HOURS_LIKE } from '../lib/format.js';
 import { slug } from '../lib/tsheets.js';
 import { openSheet } from '../ui/sheet.js';
 import { openMenu, menuFrom } from '../ui/menu.js';
 import { draggable } from '../ui/drag.js';
 import { openBlockSheet } from '../ui/plan-editors.js';
-import { pie, share } from '../ui/pie.js';
 
-const view = { period: 'quarter' };
 const COLOURS = [['admin', 'Grey'], ['design', 'Purple'], ['app', 'Teal'], ['shop', 'Orange'], ['turn', 'Olive'], ['cnc', 'Blue'], ['read', 'Gold'], ['exer', 'Green'], ['pers', 'Rose']];
-// Chart colours are their own set, picked to be told apart side by side (also when colour-blind). A
-// type keeps its colour whatever the period shows; anything without one is grey.
-const SLOTS = { 'email-and-admin': 1, 'designs-estimates-and-planning': 2, 'app-development': 3, 'workshop-improvement': 4, 'workshop-maintenance': 5, 'career-capital': 6, 'job-unbilled': 7 };
-const colour = (id) => `var(--v${SLOTS[id] || 0})`;
 
 export function renderActivities(root) {
   const list = store.activities();
@@ -100,9 +94,8 @@ export function renderActivities(root) {
   root.append(
     h('div.page-head', h('div.grow', h('p.eyebrow', 'Everything that isn\'t a job'), h('h1', 'Activities')),
       h('button.btn.primary', { type: 'button', onclick: () => editActivity(null) }, icon('plus', { size: 18 }), 'New activity')),
-    group('Business', 'All Shallow Work. Time on these is tracked.', live.filter(isTracked)),
-    group('Personal', 'On the calendar so your day has room for them. Never tracked.', live.filter((a) => !isTracked(a))),
-    charts());
+    group('Business', ['All Shallow Work. Time on these is tracked. ', h('a', { href: '#/reports/work' }, 'See the charts in Reports')], live.filter(isTracked)),
+    group('Personal', 'On the calendar so your day has room for them. Never tracked.', live.filter((a) => !isTracked(a))));
 
   const old = [...list.filter((a) => a.retired).map((a) => ({ a, name: a.name, back: { ...a, retired: false } })),
     ...list.filter((a) => !a.retired).flatMap((a) => (a.parts || []).filter((p) => p.retired).map((p) => ({ a, name: activityLabel(a, p.id), back: addPart(a, p.name, slug) })))];
@@ -111,23 +104,6 @@ export function renderActivities(root) {
       h('p.muted', 'Time already filed under these still counts in the charts and reports. New time can\'t go to them.'),
       old.map(({ a, name, back }) => h('div.act-old', h(`span.cat-dot.cat-${a.cat || 'admin'}`), h('span', name),
         h('button.btn', { type: 'button', onclick: () => replace(back, `${name} is back in use`) }, 'Use again')))));
-  }
-
-  function charts() {
-    const month = Number(today.slice(5, 7));
-    const from = { week: weekStart(today), month: `${today.slice(0, 7)}-01`, quarter: `${today.slice(0, 4)}-${String(month - ((month - 1) % 3)).padStart(2, '0')}-01`, year: `${today.slice(0, 4)}-01-01` }[view.period];
-    const w = workSplit(store.timeEntries(), { list, jobOf: store.job, from, to: today });
-    const seg = h('div.seg', { role: 'tablist', 'aria-label': 'Period' }, [['week', 'Week'], ['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year']].map(([k, l]) =>
-      h('button', { type: 'button', role: 'tab', 'aria-selected': String(view.period === k), onclick: () => { view.period = k; const y = window.scrollY; clear(root); renderActivities(root); window.scrollTo(0, y); } }, l)));
-    const head = h('div', { style: { display: 'flex', gap: '14px', alignItems: 'center', flexWrap: 'wrap', margin: '28px 0 12px' } },
-      h('h2.section-title', { style: { flex: 1, whiteSpace: 'nowrap' } }, 'Deep Work and Shallow Work'), seg);
-    if (!w.total) return h('div', head, h('div.card.pad', { style: { marginBottom: '20px' } }, h('p.muted', { style: { margin: 0 } }, `No time tracked this ${view.period} yet.`)));
-    return h('div', head, h('div.work-split',
-      h('section.card.pad', h('h3.section-title', `${share(w.deep, w.total)} Deep Work`),
-        pie([{ name: 'Deep Work', minutes: w.deep, color: 'var(--v1)' }, { name: 'Shallow Work', minutes: w.shallow, color: 'var(--v2)' }].filter((x) => x.minutes), { label: 'Deep Work and Shallow Work' }),
-        h('p.muted', { style: { fontSize: '12.5px', margin: '14px 0 0' } }, `Deep Work is time on jobs. Shallow Work is activities, Preliminaries and Closeout${store.jobs().some((j) => oldWorkType(j.jobType)) ? ', and older jobs typed Career Capital or Shallow Work' : ''}.`)),
-      h('section.card.pad', h('h3.section-title', `Types of Shallow Work · ${hours(w.shallow)}\u00a0h`),
-        w.types.length ? pie(w.types.map((t) => ({ ...t, color: colour(t.id) })), { label: 'Types of Shallow Work' }) : h('p.muted', 'None in this period.'))));
   }
 }
 
