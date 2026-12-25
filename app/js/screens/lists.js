@@ -8,7 +8,7 @@ import * as planner from '../data/planner.js';
 import { navigate } from '../lib/router.js';
 import { plural } from '../lib/format.js';
 import { slug } from '../lib/tsheets.js';
-import { GROUPS, groupLists, onTodo } from '../lib/todo.js';
+import { stepList, onTodo } from '../lib/todo.js';
 import { offered, isTracked, activityLabel } from '../lib/activities.js';
 import { JOB_STATUSES } from '../lib/job-lists.js';
 import { openSheet } from '../ui/sheet.js';
@@ -22,14 +22,13 @@ const phone = () => window.matchMedia('(max-width: 819px)').matches;
 
 export function renderLists(root, { id = null } = {}) {
   root.classList.add('wide');
-  const groups = groupLists(planner.lists());
+  const groups = planner.listGroups({ empty: true });
   const all = groups.flatMap((g) => g.lists);
   const cur = all.find((l) => l.id === id) || (phone() ? null : all.find((l) => l.id === last) || all[0]) || null;
   if (cur) last = cur.id;
 
-  const index = h('nav.card.lists-index', { 'aria-label': 'Lists' }, groups.map((g) => h('div',
-    h('p.eyebrow', g.name),
-    g.lists.map((l) => indexRow(l)))));
+  const index = h('nav.card.lists-index', { 'aria-label': 'Lists' }, groups.map((g) => groupEl(g)),
+    h('button.linkish', { type: 'button', onclick: () => editGroup(null) }, '+ New group'));
   if (phone()) {
     if (cur) { root.append(h('nav.crumbs', { 'aria-label': 'Breadcrumb' }, h('a', { href: '#/lists' }, 'Idea lists'), icon('chevronRight'), h('span', cur.name)), listCard(cur)); return; }
     root.append(head(), index);
@@ -47,9 +46,60 @@ export function renderLists(root, { id = null } = {}) {
     const el = h('div.list-row', { 'data-list': l.id, 'aria-current': cur?.id === l.id && !phone() ? 'page' : null, oncontextmenu: (e) => { e.preventDefault(); listMenu(l, { x: e.clientX, y: e.clientY }); }, onclick: () => navigate(`/lists/${l.id}`) },
       h(`span.cat-dot.cat-${planner.catFor({ projectId: l.id })}`),
       h('div.list-name', { role: 'link', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter') navigate(`/lists/${l.id}`); } }, l.name),
-      h('span.num.muted', n ? String(n) : ''));
-    draggable(el, { data: l.id, targets: '.list-row', canDrop: (t, d) => t.dataset.list !== d, onDrop: (t, d) => planner.reorderList(d, t.dataset.list) });
+      h('span.num.muted', n ? String(n) : ''),
+      h('button.icon-btn', { type: 'button', 'aria-label': `Actions for the list ${l.name}`, title: 'Edit or move this list', onclick: (e) => { e.stopPropagation(); listMenu(l, { from: e.currentTarget }); } }, icon('more', { size: 20 })));
+    draggable(el, {
+      data: l.id,
+      targets: '.list-row, .list-group',
+      canDrop: (t, d, e) => {
+        if (t.dataset.list === d) return false;
+        t.classList.toggle('drop-after', !!t.dataset.list && isLower(t, e));
+        return true;
+      },
+      onDrop: (t, d, e) => {
+        const group = t.closest('.list-group').dataset.group;
+        const { lists } = groups.find((g) => g.name === group);
+        const rest = lists.filter((x) => x.id !== d);
+        const at = t.dataset.list ? rest.findIndex((x) => x.id === t.dataset.list) + (isLower(t, e) ? 1 : 0) : 0;
+        planner.moveList(d, group, rest[at]?.id || null);
+      },
+    });
     return el;
+  }
+
+  function groupEl(g) {
+    // The heading is what's dragged; the whole group is where another one lands.
+    const top = h('div.list-group-head', { oncontextmenu: (e) => { e.preventDefault(); groupMenu(g, { x: e.clientX, y: e.clientY }); } },
+      h('p.eyebrow', g.name),
+      h('button.icon-btn', { type: 'button', 'aria-label': `Actions for the group ${g.name}`, title: 'Edit or move this group', onclick: (e) => groupMenu(g, { from: e.currentTarget }) }, icon('more', { size: 20 })));
+    draggable(top, {
+      data: g.name,
+      targets: '.list-group',
+      canDrop: (t, d, e) => {
+        if (t.dataset.group === d) return false;
+        t.classList.toggle('drop-after', isLower(t, e));
+        return true;
+      },
+      onDrop: (t, d, e) => {
+        const rest = groups.map((x) => x.name).filter((n) => n !== d);
+        planner.moveGroup(d, rest[rest.indexOf(t.dataset.group) + (isLower(t, e) ? 1 : 0)] || null);
+      },
+    });
+    return h('div.list-group', { 'data-group': g.name }, top, g.lists.length ? g.lists.map((l) => indexRow(l)) : h('p.muted.list-none', 'No lists in this group. Drag one here.'));
+  }
+
+  function groupMenu(g, at) {
+    const names = groups.map((x) => x.name);
+    const i = names.indexOf(g.name);
+    const items = [
+      { label: 'Rename group', icon: 'edit', onClick: () => editGroup(g.name) },
+      { label: 'New list in this group', icon: 'plus', onClick: () => editList(null, g.name) },
+      i > 0 ? { label: 'Move up', icon: 'up', onClick: () => planner.moveGroup(g.name, names[i - 1]) } : null,
+      i < names.length - 1 ? { label: 'Move down', icon: 'down', onClick: () => planner.moveGroup(g.name, names[i + 2] || null) } : null,
+      // Lists have to be in some group.
+      names.length > 1 || !g.lists.length ? { label: 'Delete group', icon: 'trash', danger: true, onClick: () => (g.lists.length ? deleteGroupSheet(g, names) : planner.deleteGroup(g.name)) } : null,
+    ];
+    return at.from ? menuFrom(at.from, items) : openMenu(at.x, at.y, items);
   }
 
   function listCard(l) {
@@ -75,27 +125,61 @@ export function renderLists(root, { id = null } = {}) {
   }
 
   function listMenu(l, at) {
-    const order = groups.flatMap((g) => g.lists);
-    const i = order.findIndex((x) => x.id === l.id);
+    const up = stepList(groups, l.id, -1); const down = stepList(groups, l.id, 1);
     const items = [
       { label: 'Edit list', icon: 'edit', onClick: () => editList(l) },
       planner.listTasks(l.id).length ? { label: 'Make it a job', icon: 'jobs', onClick: () => jobSheet(l) } : null,
-      i > 0 ? { label: 'Move up', icon: 'up', onClick: () => planner.reorderList(l.id, order[i - 1].id) } : null,
-      i < order.length - 1 ? { label: 'Move down', icon: 'down', onClick: () => planner.reorderList(l.id, order[i + 1].id) } : null,
+      up ? { label: up[0] === l.group ? 'Move up' : `Move up to ${up[0]}`, icon: 'up', onClick: () => planner.moveList(l.id, ...up) } : null,
+      down ? { label: down[0] === l.group ? 'Move down' : `Move down to ${down[0]}`, icon: 'down', onClick: () => planner.moveList(l.id, ...down) } : null,
       { label: 'Delete list', icon: 'trash', danger: true, onClick: () => deleteSheet(l) },
     ];
     return at.from ? menuFrom(at.from, items) : openMenu(at.x, at.y, items);
   }
 }
 
+/** Is the pointer over the lower half? Then what's dragged goes after. */
+const isLower = (el, e) => { const r = el.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
+
+/** Add a group, or rename one. */
+function editGroup(old) {
+  const names = planner.listGroups({ empty: true }).map((g) => g.name);
+  const name = h('input.input', { value: old || '', placeholder: 'Name' });
+  const err = h('p.err', { role: 'alert', style: { margin: 0, color: 'var(--bad)' } });
+  const submit = () => {
+    const n = name.value.trim();
+    if (!n) { err.textContent = 'Give it a name'; name.focus(); return; }
+    if (names.some((x) => x !== old && x.toLowerCase() === n.toLowerCase())) { err.textContent = `There's already a group called ${n}`; return; }
+    close();
+    if (!old) planner.addGroup(n);
+    else if (n !== old) planner.renameGroup(old, n);
+  };
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  const { close } = openSheet({
+    title: old ? 'Rename group' : 'New group',
+    body: h('div', { style: { display: 'grid', gap: '16px' } }, h('label.field', 'Name', name), err),
+    actions: [h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', { type: 'button', onclick: submit }, old ? 'Save' : 'Add group')],
+  });
+  name.focus();
+}
+
+function deleteGroupSheet(g, names) {
+  const to = h('select.input', names.filter((n) => n !== g.name).map((n) => h('option', { value: n }, `Move to ${n}`)));
+  const { close } = openSheet({
+    title: `Delete the group ${g.name}?`,
+    body: h('label.field', `Its ${plural(g.lists.length, 'list')}`, to, h('span.hint', 'The lists and their tasks are kept.')),
+    actions: [h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'),
+      h('button.btn.primary', { type: 'button', onclick: () => { close(); planner.deleteGroup(g.name, to.value); } }, 'Delete group')],
+  });
+}
+
 /** Add a list, or change one. */
-function editList(l) {
+function editList(l, into = null) {
   const all = planner.lists();
-  const names = [...new Set([...GROUPS, ...all.map((x) => x.group)])];
+  const names = planner.listGroups({ empty: true }).map((g) => g.name);
   const st = { activityId: l?.activityId || null, partId: l?.partId || null };
   const name = h('input.input', { value: l?.name || '', placeholder: 'Name' });
-  const group = h('select.input', names.map((g) => h('option', { value: g, selected: g === (l?.group || 'Workshop') }, g)), h('option', { value: '__new' }, 'New group…'));
-  const newGroup = h('input.input', { placeholder: 'Name of the group', 'aria-label': 'Name of the new group', hidden: true });
+  const group = h('select.input', names.map((g) => h('option', { value: g, selected: g === (l?.group || into || names[0]) }, g)), h('option', { value: '__new' }, 'New group…'));
+  const newGroup = h('input.input', { placeholder: 'Name of the group', 'aria-label': 'Name of the new group', hidden: names.length > 0 });
   group.addEventListener('change', () => { newGroup.hidden = group.value !== '__new'; if (!newGroup.hidden) newGroup.focus(); });
   const acts = offered(store.activities(), { keep: st.activityId });
   const activity = h('select.input', { onchange: () => { st.activityId = activity.value || null; st.partId = null; drawPart(); } },
@@ -115,7 +199,7 @@ function editList(l) {
     if (!n) { err.textContent = 'Give it a name'; name.focus(); return; }
     if (!g) { err.textContent = 'Give the new group a name'; newGroup.focus(); return; }
     if (all.some((x) => x.id !== l?.id && x.name.toLowerCase() === n.toLowerCase())) { err.textContent = `There's already a list called ${n}`; return; }
-    const next = { cat: { Workshop: 'shop', Personal: 'pers' }[g] || 'admin', ...l, name: n, group: g, ...st };
+    const next = { cat: { Workshop: 'shop', Personal: 'pers' }[g] || all.find((x) => x.group === g)?.cat || 'admin', ...l, name: n, group: g, ...st };
     close();
     if (l) planner.saveLists(all.map((x) => (x.id === l.id ? next : x)), `Saved ${n}`);
     else {

@@ -3,7 +3,8 @@
 // list, or skipped; the hub guesses from the project's place in Todoist (Personal > CNC, Workshop > 3D
 // Prints, Syzygy Woodworks > client > job).
 // Tasks keep their Todoist id (td_…). Importing again adds new ones and never undoes work done here: a
-// task that's already in the hub only moves to its list, and only if it isn't on a job.
+// task that's already in the hub only moves to its list if it hasn't been sorted since v0.11.0, and isn't on
+// a job. Lists are followed by where their tasks are now, so new names, groups and order stay.
 // Todoist's all-day tasks that rolled from day to day go on To-Do without a date; undated ones are ideas.
 // Timed tasks with a duration (your Todoist time blocks) can also become calendar blocks.
 import { h, clear } from '../lib/h.js';
@@ -70,13 +71,26 @@ const REPEAT = [
 ];
 const repeatOf = (s) => (s ? REPEAT.find(([re]) => re.test(s))?.[1] || '' : '');
 
+/** Has this task been sorted into To-Do or a list, by an import since v0.11.0 or by hand? */
+const isSorted = (t) => t.todo != null;
+/** The list most of a Todoist project's tasks are in now, whatever it's called since. */
+function listNow(p, data, existing) {
+  const n = new Map();
+  for (const x of data.tasks) {
+    const t = x.projectId === p.id && existing.get(x.id);
+    if (t && isSorted(t) && planner.project(t.projectId)) n.set(t.projectId, (n.get(t.projectId) || 0) + 1);
+  }
+  const best = [...n].sort((a, b) => b[1] - a[1])[0];
+  return best ? `proj:${best[0]}` : null;
+}
+
 export function openTodoistImport(data) {
   const projects = data.projects.map((p) => ({ ...p, count: data.tasks.filter((t) => t.projectId === p.id && !t.parentId).length, choice: null }));
   const existing = new Map(store.tasks().filter((t) => t.todoistId).map((t) => [t.todoistId, t]));
   for (const p of projects) {
     // One that went to a job last time still goes there.
     const jobId = data.tasks.filter((t) => t.projectId === p.id).map((t) => existing.get(t.id)?.jobId).find((id) => id && store.job(id));
-    p.choice = jobId ? `job:${jobId}` : guess(p);
+    p.choice = jobId ? `job:${jobId}` : listNow(p, data, existing) || guess(p);
   }
   const blocksToo = h('input', { type: 'checkbox', checked: true });
   const timed = data.tasks.filter((t) => /T\d/.test(t.dueDate || '') && t.duration && t.dueDate.slice(0, 10) >= localDate());
@@ -97,7 +111,7 @@ export function openTodoistImport(data) {
     title: 'Import from Todoist',
     body: h('div', { style: { display: 'grid', gap: '14px' } },
       h('p', { style: { margin: 0 } }, `${plural(data.tasks.length, 'open task')} from ${plural(projects.length, 'Todoist project')}. Choose where each project's tasks go. Undated tasks wait in their list as ideas. Dated ones go on To-Do.`),
-      existing.size ? h('p.notice', `${plural(existing.size, 'task')} came from Todoist before. They keep what you've changed here, and move to the list you choose. Any new ones are added.`) : null,
+      existing.size ? h('p.notice', `${plural(existing.size, 'task')} came from Todoist before. They keep what you've changed here, including their list. Any new ones are added.`) : null,
       rows,
       timed.length ? h('label', { style: { display: 'flex', gap: '12px', alignItems: 'center', minHeight: '44px' } }, h('span.switch', blocksToo, h('span')),
         h('span', `Also put ${plural(timed.length, 'timed task')} from today on onto the calendar as blocks`, h('span.muted', { style: { display: 'block', fontSize: '12.5px' } }, 'Your Todoist time blocks, with their times and durations.'))) : null),
@@ -119,14 +133,20 @@ async function run(data, projects, makeBlocks) {
   // Lists to make, in their Todoist group.
   const lists = planner.lists();
   let made = 0;
+  // A new list goes where the other lists from the same part of Todoist are now, in case that group was renamed.
+  const groupOf = (p) => {
+    const usual = GROUP_OF[p.path[0].toLowerCase()] || 'Business';
+    const near = projects.filter((x) => x.path[0] === p.path[0] && x.choice?.startsWith('proj:')).map((x) => planner.project(x.choice.slice(5))?.group).filter(Boolean);
+    return !near.length || near.includes(usual) ? usual : near[0];
+  };
   for (const p of projects) {
     if (!p.choice.startsWith('new:') || !p.count) continue;
     const name = p.path.at(-1);
     const base = slug(name) || 'list';
     let id = base; for (let i = 2; lists.some((l) => l.id === id); i++) id = `${base}-${i}`;
-    const group = GROUP_OF[p.path[0].toLowerCase()] || 'Business';
-    const activityId = group === 'Workshop' && store.activity('workshop-improvement') ? 'workshop-improvement' : null;
-    lists.push({ id, name, group, cat: { Workshop: 'shop', Personal: 'pers' }[group] || 'admin', activityId, partId: null });
+    const group = groupOf(p);
+    const activityId = GROUP_OF[p.path[0].toLowerCase()] === 'Workshop' && store.activity('workshop-improvement') ? 'workshop-improvement' : null;
+    lists.push({ id, name, group, cat: { Workshop: 'shop', Personal: 'pers' }[GROUP_OF[p.path[0].toLowerCase()]] || 'admin', activityId, partId: null });
     choice.set(p.id, `proj:${id}`);
     made++;
   }
@@ -148,7 +168,7 @@ async function run(data, projects, makeBlocks) {
     const id = `td_${t.id}`;
     const before = store.task(id);
     if (before) {
-      if (!before.jobId && !owner.jobId && owner.projectId && before.projectId !== owner.projectId) {
+      if (!before.jobId && !isSorted(before) && !owner.jobId && owner.projectId && before.projectId !== owner.projectId) {
         // To its list. Whether it's on To-Do follows from its Todoist date, unless that was already set here.
         const todo = before.todo ?? (!!due || !!before.due || !!before.blockId);
         ops.push({ type: 'merge', coll: 'tasks', id, data: { ...settle(before, { projectId: owner.projectId, todo }), updatedAt: now } });

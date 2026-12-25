@@ -8,7 +8,7 @@ import { localDate, addDays, entryMinutes } from '../lib/time.js';
 import { relistTask, toDraft, isUnbilledPhase } from '../lib/phases.js';
 import { activityLabel, activityOfBlock, isTracked } from '../lib/activities.js';
 import { repeatDates } from '../lib/repeat.js';
-import { settle, onTodo, deadline, todoGroups, isResting, placeAt, byRank, priorityOf, listsOf, moveList } from '../lib/todo.js';
+import { settle, onTodo, deadline, todoGroups, isResting, placeAt, byRank, priorityOf, listsOf, groupNames, groupLists, placeList } from '../lib/todo.js';
 import { clientShort } from '../lib/format.js';
 import {
   blockSpan, isoAt, nextWorkDay, placeSlot, clockLabel, firstFreeSlot, hhmm, nextRepeat, pushLater, clockLabelAmPm, scheduleSteps, taskSlot, span, DAY,
@@ -32,8 +32,15 @@ export function jobName(jobId, { short = false } = {}) {
   const who = clientShort(c);
   return short || !who ? j.name : `${who} · ${j.name}`;
 }
-/** The idea lists (settings.projects), each with its group and activity. */
-export const lists = () => listsOf(s().projects);
+/** The idea lists by group: [{ name, lists }], in the order they're shown. `empty` adds groups without lists. */
+export function listGroups({ empty = false } = {}) {
+  const all = listsOf(s().projects);
+  return groupLists(all, groupNames(s().listGroups, all), { empty });
+}
+/** The idea lists (settings.projects) in the order they're shown, each with its group and activity. */
+export const lists = () => listGroups().flatMap((g) => g.lists);
+/** What's written when the lists change. The groups go with them, so one that loses its last list stays. */
+const listsData = (list, names = listGroups({ empty: true }).map((g) => g.name)) => ({ projects: list, listGroups: groupNames(names, list) });
 export function project(id) { return (id && lists().find((p) => p.id === id)) || null; }
 /** The activity a list's time counts for, or null. */
 export const listActivity = (id) => store.activity(project(id)?.activityId);
@@ -414,12 +421,30 @@ export function placeTask(id, list, at, patch = {}) {
     patch.priority && patch.priority !== priorityOf(t) ? `Priority ${patch.priority}: ${t.title}` : patch.projectId && patch.projectId !== t.projectId ? `Moved to ${ownerLabel(patch)}: ${t.title}` : `Moved "${t.title}"`);
 }
 
-/** Save the lists. Everything they start with is written out. */
-export const saveLists = (list, label) => store.saveSettings({ projects: list }, label);
-export function reorderList(id, toId) {
-  const next = moveList(lists(), id, toId);
-  saveLists(next, `Moved ${project(id)?.name}`);
+/** Save the lists, and the groups' names in order. Everything they start with is written out. */
+export const saveLists = (list, label, names) => store.saveSettings(listsData(list, names), label);
+/** Move a list into a group, before another list or last. */
+export function moveList(id, group, before = null) {
+  const now = lists();
+  const next = placeList(now, id, group, before);
+  const flat = (l) => groupLists(l).flatMap((g) => g.lists.map((x) => `${g.name}/${x.id}`)).join();
+  if (flat(next) === flat(now)) return;
+  const l = project(id);
+  saveLists(next, l.group === group ? `Moved ${l.name}` : `Moved ${l.name} to ${group}`);
 }
+const names = () => listGroups({ empty: true }).map((g) => g.name);
+export const addGroup = (name) => saveLists(lists(), `Group added: ${name}`, [...names(), name]);
+export const renameGroup = (from, to) => saveLists(lists().map((l) => (l.group === from ? { ...l, group: to } : l)), `Renamed ${from} to ${to}`, names().map((n) => (n === from ? to : n)));
+/** Move a group, with its lists, before another group or last. */
+export function moveGroup(name, before = null) {
+  const now = names();
+  if (name === before) return;
+  const next = now.filter((n) => n !== name);
+  next.splice(before ? next.indexOf(before) : next.length, 0, name);
+  if (next.join('\n') !== now.join('\n')) saveLists(lists(), `Moved ${name}`, next);
+}
+/** Delete a group. Its lists, if any, go to another one. */
+export const deleteGroup = (name, to) => saveLists(lists().map((l) => (l.group === name ? { ...l, group: to } : l)), `Deleted group ${name}`, names().filter((n) => n !== name));
 /** Delete a list. Its open tasks move to another list, to To-Do ('todo'), or go with it ('delete'). */
 export function deleteList(id, to) {
   const name = project(id)?.name;
@@ -427,7 +452,7 @@ export function deleteList(id, to) {
   const ops = mine.map((t) => (to === 'delete' ? { type: 'delete', coll: 'tasks', id: t.id }
     : { type: 'merge', coll: 'tasks', id: t.id, data: settle(t, to === 'todo' ? { projectId: null } : { projectId: to }) }));
   if (to === 'delete') for (const t of mine) ops.push(...touch(t.blockId));
-  store.batch([{ type: 'merge', coll: 'settings', id: 'main', data: { projects: lists().filter((l) => l.id !== id) } }, ...ops], `Deleted ${name}`);
+  store.batch([{ type: 'merge', coll: 'settings', id: 'main', data: listsData(lists().filter((l) => l.id !== id)) }, ...ops], `Deleted ${name}`);
 }
 /** Turn a list into a job: its open tasks become the job's, in one phase, and the list goes. Returns the job's id. */
 export function listToJob(listId, { name, clientId, status, jobType }) {
@@ -440,7 +465,7 @@ export function listToJob(listId, { name, clientId, status, jobType }) {
     // Time already planned for these tasks is the job's from now on.
     ...mine.flatMap((t) => store.blocksForTask(t.id)).filter((b) => !b.readOnly && b.date >= localDate())
       .map((b) => ({ type: 'merge', coll: 'blocks', id: b.id, data: { jobId: id, phase: 1, projectId: null, activityId: null, partId: null, cat: 'job' } })),
-    { type: 'merge', coll: 'settings', id: 'main', data: { projects: lists().filter((l) => l.id !== listId) } },
+    { type: 'merge', coll: 'settings', id: 'main', data: listsData(lists().filter((l) => l.id !== listId)) },
   ], `${name} is now a job`);
   return id;
 }
