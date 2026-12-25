@@ -17,7 +17,9 @@ import { toast } from './toast.js';
 import { openPullSheet } from './stock-sheets.js';
 import { openEntrySheet } from './time-sheets.js';
 import * as clock from '../data/clock.js';
-import { JOB_STATUSES } from '../lib/job-lists.js';
+import { JOB_STATUSES, statusLabel } from '../lib/job-lists.js';
+import { offered, isTracked } from '../lib/activities.js';
+import { REPEAT_KINDS, MAX_DAYS, repeatDates, repeatText, quarterEnd } from '../lib/repeat.js';
 
 export const isWide = () => window.matchMedia('(min-width: 1280px)').matches;
 const dayLabel = (date) => new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -104,19 +106,156 @@ function taskPicker(rows, { jobId, phase, blockLen, disabled, onchange }) {
   return box;
 }
 
+/** Activities a block can be for, business ones first. */
+function activitySelect(id, props) {
+  const list = offered(store.activities(), { keep: id });
+  const group = (label, l) => (l.length ? h('optgroup', { label }, l.map((a) => h('option', { value: a.id, selected: a.id === id }, a.name))) : null);
+  return h('select.input', props, h('option', { value: '', selected: !id }, 'Choose an activity'),
+    group('Business', list.filter(isTracked)), group('Personal, not tracked', list.filter((a) => !isTracked(a))));
+}
+
 /**
- * The block form. `b` is a block, or a draft { date, a, b, ... } for a new one.
+ * The tasks in an activity's block: any number, from any jobs. `rows` is changed in place:
+ * [{ id, title, jobId, phase, len, at }], as in taskPicker. Tasks without a job show here too, when
+ * they were dragged in or added from Today.
+ */
+function manyTasks(rows, { blockLen, disabled, clockable, onchange }) {
+  const box = h('div', { style: { display: 'grid', gap: '10px' } });
+  const step = store.settings().snapMinutes || 15;
+  const same = (r, jobId, phase, x) => (x.id ? r.id === x.id : !r.id && r.jobId === jobId && r.phase === phase && r.title === x.title);
+  let adding = false; let jobId = null;
+  const row = (r) => {
+    const t = r.id && store.task(r.id);
+    const lens = Array.from({ length: Math.floor(600 / step) }, (_, n) => (n + 1) * step);
+    if (!lens.includes(r.len)) lens.push(r.len);
+    const len = h('select.input', { 'aria-label': `How long for ${r.title}`, disabled, onchange: () => { r.len = Number(len.value); onchange(); } },
+      lens.sort((x, y) => x - y).map((m) => h('option', { value: m, selected: m === r.len }, span(m))));
+    const where = r.jobId ? [planner.jobName(r.jobId, { short: true }), r.phase != null ? planner.phaseName(r.jobId, r.phase) : ''].filter(Boolean).join(' · ') : t?.projectId ? planner.ownerLabel(t) : 'No job';
+    return h('div.act-task',
+      t ? h('label.tick', h('input', { type: 'checkbox', checked: !!t.done, disabled, 'aria-label': `Done: ${r.title}`, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) })) : null,
+      h('div.act-task-text', h('span', { class: t?.done ? 'struck' : null }, r.title), h('span.muted', where)),
+      len,
+      clockable && t?.jobId && !t.done ? h('button.icon-btn', { type: 'button', title: `Start the clock on this task (counts for ${planner.jobName(t.jobId, { short: true })})`, 'aria-label': `Start the clock on ${r.title}`, onclick: () => planner.startTaskClock(t) }, icon('play', { size: 18 })) : null,
+      disabled ? null : h('button.icon-btn', { type: 'button', title: 'Take out of block', 'aria-label': `Take "${r.title}" out of the block`, onclick: () => { rows.splice(rows.indexOf(r), 1); onchange(); draw(); } }, icon('close', { size: 16 })));
+  };
+  function draw(focus) {
+    clear(box);
+    if (rows.length || !disabled) box.append(h('div', { style: { fontSize: '13px', fontWeight: 500 } }, 'Tasks'));
+    box.append(...rows.map(row));
+    if (disabled) return;
+    if (!adding) {
+      box.append(h('button.btn', { type: 'button', 'data-add': true, style: { justifySelf: 'start' }, onclick: () => { adding = true; draw('[data-job]'); } }, icon('plus', { size: 18 }), 'Add task'));
+    } else {
+      const jobs = planner.jobsWithTasks();
+      const jobSel = h('select.input', { 'data-job': true, onchange: () => { jobId = jobSel.value || null; draw('[data-task-pick]'); } },
+        h('option', { value: '', selected: !jobId }, 'Choose a job'),
+        [...new Set(jobs.map((j) => j.status))].map((st) => h('optgroup', { label: statusLabel(st) }, jobs.filter((j) => j.status === st).map((j) => h('option', { value: j.id, selected: j.id === jobId }, planner.jobName(j.id))))));
+      const phases = jobId ? planner.openTasks(jobId) : [];
+      const pick = h('select.input', { 'data-task-pick': true, disabled: !jobId, onchange: () => {
+        const [pi, ii] = pick.value.split(':').map(Number);
+        const p = phases[pi]; const x = p.items[ii];
+        const free = blockLen() - rows.reduce((n, r) => n + r.len, 0);
+        const want = Math.min(planner.nextLength(x.id ? store.task(x.id) : x), Math.max(step, free));
+        rows.push({ id: x.id, title: x.title, jobId, phase: p.n, len: Math.max(step, Math.floor(want / step) * step), at: null });
+        adding = false; jobId = null;
+        onchange(); draw('[data-add]');
+      } }, h('option', { value: '', selected: true }, jobId ? 'Choose a task' : 'Pick the job first'),
+        phases.map((p, pi) => h('optgroup', { label: p.name }, p.items.map((x, ii) => h('option', { value: `${pi}:${ii}`, disabled: rows.some((r) => same(r, jobId, p.n, x)) }, x.title)))));
+      box.append(h('div.act-add', h('label.field', 'Job', jobSel), h('label.field', 'Task', pick),
+        h('button.linkish', { type: 'button', style: { justifySelf: 'start' }, onclick: () => { adding = false; jobId = null; draw('[data-add]'); } }, 'Cancel')));
+    }
+    if (focus) box.querySelector(focus)?.focus();
+  }
+  draw();
+  return box;
+}
+
+/** Which days a block repeats on, and until when. `read()` gives { kind, days, until }, null for none, or { error }. */
+function repeatFields(b, { date }) {
+  const on = !!b.repeatId;
+  const all = on ? planner.repeatBlocks(b.repeatId) : [];
+  const end0 = on ? all.at(-1)?.date || b.date : quarterEnd(b.date);
+  const kind = h('select.input', REPEAT_KINDS.map((k) => h('option', { value: k.id }, k.label)));
+  const picked = new Set([new Date(`${b.date}T12:00:00`).getDay()]);
+  const days = h('div.day-picks', { hidden: true, role: 'group', 'aria-label': 'Days' }, [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']].map(([d, l]) =>
+    h('button.filter', { type: 'button', 'aria-pressed': String(picked.has(d)), onclick: (e) => { if (picked.has(d)) picked.delete(d); else picked.add(d); e.currentTarget.setAttribute('aria-pressed', String(picked.has(d))); note(); } }, l)));
+  const until = h('input.input.num', { type: 'date', value: end0, style: { textAlign: 'left' } });
+  const untilWrap = h('label.field', { hidden: !on }, on ? 'Last day' : 'Until', until);
+  const text = h('p.muted.pick-note', { 'aria-live': 'polite' });
+  let touched = false;
+  const pattern = () => (on ? b.repeat : { kind: kind.value, days: [...picked], from: date.value });
+  function read() {
+    if (on) {
+      if (!until.value || until.value === end0) return null;
+    } else if (!kind.value) return null;
+    const from = on ? b.date : date.value;
+    if (!until.value || until.value < from) return { error: on ? 'The last day can\'t be before this one' : 'Give a last day after the first' };
+    if (repeatDates({ kind: 'daily', from: pattern().from }, until.value).at(-1) < until.value) return { error: `A repeat can run for up to ${MAX_DAYS} days` };
+    if (!repeatDates(pattern(), until.value).length) return { error: pattern().kind === 'days' && !picked.size ? 'Choose the days it repeats on' : 'None of those days come before the last day' };
+    return { kind: pattern().kind, days: pattern().days, until: until.value };
+  }
+  function note() {
+    if (on) { text.textContent = `Repeats: ${repeatText(b.repeat)}, ${all.length} ${all.length === 1 ? 'day' : 'days'} on the calendar.`; return; }
+    days.hidden = kind.value !== 'days'; untilWrap.hidden = !kind.value; text.hidden = !kind.value;
+    if (!kind.value) return;
+    const r = read();
+    const list = r.error ? [] : repeatDates(pattern(), r.until);
+    text.textContent = r.error || `${list.length} ${list.length === 1 ? 'day' : 'days'}, ${dayLabel(list[0])} to ${dayLabel(list.at(-1))}. Tasks go on the first day only.`;
+  }
+  kind.addEventListener('change', note);
+  until.addEventListener('change', () => { touched = true; note(); });
+  date.addEventListener('change', () => { if (!on && !touched && date.value) until.value = quarterEnd(date.value); note(); });
+  note();
+  return { el: h('div', { style: { display: 'grid', gap: '10px' } }, on ? text : h('label.field', 'Repeat', kind), days, untilWrap, on ? null : text), read };
+}
+
+/** One of a few answers, or null when it's closed. options: [{ id, label, danger }] */
+function chooseSheet({ title, message, options }) {
+  return new Promise((resolve) => {
+    let answer = null;
+    const { close } = openSheet({
+      title,
+      body: h('div', { style: { display: 'grid', gap: '10px' } }, message ? h('p', { style: { margin: '0 0 6px' } }, message) : null,
+        options.map((o, i) => h(`button.btn${i ? '' : '.primary'}`, { type: 'button', style: { justifyContent: 'center', minHeight: '48px' }, onclick: () => { answer = o.id; close(); } }, o.label))),
+      onClose: () => resolve(answer),
+    });
+  });
+}
+
+/** Delete a block. For one day of a repeating block, ask how much of it. Resolves false when nothing was deleted. */
+export async function askDeleteBlock(b) {
+  const all = b.repeatId ? planner.repeatBlocks(b.repeatId) : [];
+  if (all.length < 2) { planner.deleteBlock(b.id); return true; }
+  const later = all.filter((x) => x.date >= b.date).length;
+  const which = await chooseSheet({
+    title: `Delete ${b.title || 'this block'}?`, message: 'This block repeats.',
+    options: [
+      { id: 'one', label: `Only ${dayLabel(b.date)}` },
+      later > 1 && later < all.length ? { id: 'later', label: `${dayLabel(b.date)} and the ${later - 1} after it` } : null,
+      { id: 'all', label: `All ${all.length} days` },
+    ].filter(Boolean),
+  });
+  if (!which) return false;
+  if (which === 'one') planner.deleteBlock(b.id); else planner.deleteRepeat(b.id, which);
+  return true;
+}
+
+/**
+ * The block form. `b` is a block, or a draft { date, a, b, ... } for a new one: for a job, or for an
+ * activity when it has an activityId. `sized`: the draft's length was drawn, so keep it.
  * onDone() after save, delete or close.
  */
 export function blockForm(b, { onDone = () => {}, onClose } = {}) {
   const isNew = !b.id;
   const sp = isNew ? { a: b.a, b: b.b } : blockSpan(b);
   const ro = !!b.readOnly;
-  const st = { jobId: b.jobId || null, projectId: b.projectId || null };
-  const auto0 = b.jobId ? planner.blockTitle(b.jobId) : '';
+  const st = { jobId: b.jobId || null, projectId: b.projectId || null, activityId: b.activityId || null, partId: b.partId || null };
+  // What it's for: a job, an activity, or (made before there were activities, or in Google) just a name.
+  let kind = b.activityId ? 'activity' : isNew || b.jobId ? 'job' : 'other';
+  const auto0 = b.jobId ? planner.blockTitle(b.jobId) : b.activityId ? planner.activityTitle(b.activityId, b.partId) : '';
   // A new block is called after its project. One with a name of its own (made before, or
   // in Google, like "Lunch") keeps it, and keeps its category while it has no project.
-  const named = !isNew && (!b.jobId || (b.title || '') !== auto0);
+  const named = !isNew && (kind === 'other' || (b.title || '') !== auto0);
   const title = h('input.input', { value: b.title || '', placeholder: 'Name', 'aria-label': 'Name', disabled: ro });
   const date = h('input.input.num', { type: 'date', value: b.date, style: { textAlign: 'left' }, disabled: ro || b.allDay });
   const start = timeInput(sp.a); const end = timeInput(sp.b >= 1440 ? 1439 : sp.b);
@@ -125,7 +264,7 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
   const cat = h('select.input', { disabled: ro }, store.settings().categories.map((c) => h('option', { value: c.id, selected: c.id === (b.cat || 'job') }, c.label)));
   const catDot = h(`span.cat-dot.cat-${b.cat || 'job'}`);
   cat.addEventListener('change', () => { catDot.className = `cat-dot cat-${cat.value}`; });
-  const catWrap = h('label.field', { hidden: !!st.jobId || isNew }, 'Category', cat);
+  const catWrap = h('label.field', { hidden: kind !== 'other' }, 'Category', cat);
 
   const err = h('p.err', { role: 'alert', style: { margin: 0, color: 'var(--bad)' } });
 
@@ -142,7 +281,14 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
   let rows = [];
   const resetRows = (same) => { rows = [0, 1].map((i) => (same && first[i] ? { ...first[i] } : null)); };
   resetRows(true);
-  const sig = () => rows.filter(Boolean).map((r) => `${r.id || r.title}:${r.len}`).join('|');
+  // An activity's block: all its tasks, from any job.
+  const many = kind !== 'activity' ? [] : inBlock.map((t) => {
+    const s = taskSlot(t, sp);
+    return { id: t.id, title: t.title, jobId: t.jobId || null, phase: t.phase ?? null, at: s ? s.a - sp.a : null, len: s ? s.b - s.a : Math.min(t.estMinutes || 15, sp.b - sp.a) };
+  }).sort((x, y) => (x.at ?? 1e4) - (y.at ?? 1e4));
+  const wasMany = many.map((r) => r.id);
+  const pickedRows = () => (kind === 'activity' ? many : rows.filter(Boolean));
+  const sig = () => pickedRows().map((r) => `${r.id || r.title}:${r.len}`).join('|');
   const sig0 = sig();
 
   let phaseEl; let tasksEl;
@@ -150,7 +296,7 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
   const phaseNow = () => (phaseEl.value === '' ? null : Number(phaseEl.value));
   const plan = h('p.muted.num.pick-note', { 'aria-live': 'polite' });
   function layout() {
-    const picked = rows.filter(Boolean);
+    const picked = pickedRows();
     return { picked, slots: layoutTasks(blockLen(), picked) };
   }
   function showPlan() {
@@ -159,13 +305,14 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
     const a = hhmm(start.value) ?? 0;
     plan.hidden = !picked.length;
     plan.style.color = slots ? '' : 'var(--bad)';
-    plan.textContent = slots ? slots.map((s) => `${clockLabel(a + s.a)}–${clockLabel(a + s.b)}`).join(', then ')
+    const free = blockLen() - picked.reduce((n, r) => n + r.len, 0);
+    plan.textContent = slots ? slots.map((s) => `${clockLabel(a + s.a)}–${clockLabel(a + s.b)}`).join(', then ') + (kind === 'activity' && free > 0 ? `. ${span(free)} free.` : '')
       : `The tasks need ${span(picked.reduce((n, r) => n + r.len, 0))} and the block is ${span(blockLen())}.`;
   }
   function drawTasks() {
-    tasksEl = st.jobId && !b.allDay ? taskPicker(rows, { jobId: st.jobId, phase: phaseNow(), blockLen, disabled: ro, onchange: showPlan }) : h('div');
+    tasksEl = b.allDay ? h('div') : kind === 'activity' ? manyTasks(many, { blockLen, disabled: ro, clockable: !isNew, onchange: showPlan }) : st.jobId ? taskPicker(rows, { jobId: st.jobId, phase: phaseNow(), blockLen, disabled: ro, onchange: showPlan }) : h('div');
     clear(tasksWrap).append(tasksEl, plan);
-    tasksWrap.hidden = !st.jobId;
+    tasksWrap.hidden = kind === 'activity' ? false : !st.jobId;
     showPlan();
   }
   function drawPhase(phase) {
@@ -173,10 +320,14 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
     if (ro) phaseEl.disabled = true;
     phaseEl.addEventListener('change', () => { resetRows(st.jobId === b.jobId && phaseNow() === (b.phase ?? null)); drawTasks(); });
     clear(phaseWrap).append('Phase', phaseEl);
-    phaseWrap.hidden = !isNew && !st.jobId;
+    phaseWrap.hidden = kind === 'activity' || (!isNew && !st.jobId);
     drawTasks();
   }
-  start.addEventListener('change', showPlan); end.addEventListener('change', showPlan);
+  // Until the end is set by hand, a new block keeps its length when the start moves.
+  let length = sp.b - sp.a; let sized = !isNew || !!b.sized; let endSet = !isNew;
+  const putEnd = () => { const a = hhmm(start.value); if (a != null) end.value = toHHMM(Math.min(1439, a + length)); };
+  start.addEventListener('change', () => { if (!endSet) putEnd(); showPlan(); });
+  end.addEventListener('change', () => { endSet = true; sized = true; showPlan(); });
 
   const owner = blockJobSelect(st.jobId, { none: isNew ? 'Choose a project' : b.jobId ? null : 'No project', disabled: ro, onchange: () => {
     st.jobId = owner.value || null;
@@ -188,6 +339,26 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
     drawPhase(back ? b.phase ?? null : null);
     if (addressAuto) fillAddress();
   } });
+
+  // ---- Activity, and which app (or other part) of it.
+  const partWrap = h('label.field');
+  const drawPart = () => {
+    const parts = store.activity(st.activityId)?.parts || [];
+    const sel = h('select.input', { disabled: ro, onchange: () => { st.partId = sel.value || null; } },
+      h('option', { value: '', selected: !st.partId }, 'Not given'), parts.map((x) => h('option', { value: x.id, selected: x.id === st.partId }, x.name)));
+    clear(partWrap).append('Which one', sel);
+    partWrap.hidden = kind !== 'activity' || !parts.length;
+  };
+  const drawClock = () => { auto.el.hidden = kind === 'activity' && !!st.activityId && !isTracked(store.activity(st.activityId)); };
+  const activityEl = activitySelect(st.activityId, { disabled: ro, onchange: () => {
+    st.activityId = activityEl.value || null; st.partId = null;
+    err.textContent = '';
+    const a = store.activity(st.activityId);
+    if (a?.minutes && !sized) { length = a.minutes; putEnd(); }
+    if (a) { cat.value = a.cat; catDot.className = `cat-dot cat-${a.cat}`; }
+    drawPart(); drawClock(); showPlan();
+  } });
+  const activityWrap = h('label.field', 'Activity', activityEl);
 
   // ---- Address: only for fixed appointments, starting from the client's. One already there stays visible.
   const address = h('input.input', { value: b.address || '', placeholder: 'Address (opens Google Maps)', disabled: ro });
@@ -204,10 +375,24 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
   const auto = toggleRow('Start clock when block starts', !!b.startClock, 'While the hub is open on any device');
   if (ro) { fixed.input.disabled = true; auto.input.disabled = true; }
   drawPhase(b.phase ?? null);
+  drawPart(); drawClock();
+  // A finishing schedule, an all-day event and one from Google keep the days they have.
+  const repeats = ro || b.allDay || b.seriesId || b.source === 'google' ? null : repeatFields(b, { date });
+
+  // ---- New blocks: a job or an activity?
+  const ownerWrap = h('label.field', 'Project', owner);
+  const showKind = () => { ownerWrap.hidden = kind === 'activity'; activityWrap.hidden = kind !== 'activity'; };
+  const kinds = !isNew ? null : h('div.seg.kind-seg', { role: 'tablist', 'aria-label': 'What the block is for' }, [['job', 'Job'], ['activity', 'Activity']].map(([k, l]) =>
+    h('button', { type: 'button', role: 'tab', 'aria-selected': String(kind === k), onclick: (e) => {
+      kind = k; err.textContent = '';
+      for (const x of e.currentTarget.parentElement.children) x.setAttribute('aria-selected', String(x === e.currentTarget));
+      showKind(); drawPhase(st.jobId ? phaseNow() : null); drawPart(); drawClock();
+    } }, l)));
+  showKind();
 
   // ---- What's in the block already, to tick off, take out or add to.
   const est = inBlock.reduce((s, t) => s + (slotOf(t) ? slotOf(t).b - slotOf(t).a : t.estMinutes || 0), 0);
-  const taskList = isNew ? null : h('div', { style: { display: 'grid', gap: '2px' } },
+  const taskList = isNew || kind === 'activity' ? null : h('div', { style: { display: 'grid', gap: '2px' } },
     h('div', { style: { fontSize: '13px', fontWeight: 500, marginBottom: '4px' } }, `Tasks in this block${inBlock.length ? ` · ${span(est)} of ${span(sp.b - sp.a)}` : ''}`),
     inBlock.map((t) => h('label', { style: { display: 'flex', gap: '10px', alignItems: 'center', minHeight: '36px', fontSize: '14px' } },
       h('input', { type: 'checkbox', checked: !!t.done, style: { width: '18px', height: '18px', accentColor: 'var(--brass)' }, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) }),
@@ -216,32 +401,47 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
       ro ? null : h('button.icon-btn', { type: 'button', 'aria-label': `Take "${t.title}" out of the block`, title: 'Take out of block', onclick: () => planner.unscheduleTask(t.id, b.id) }, icon('close', { size: 16 })))),
     ro ? null : h('button.linkish', { type: 'button', onclick: () => openTaskSheet({ draft: { jobId: b.jobId || null, projectId: b.projectId || null, phase: b.phase ?? null, due: b.date, blockId: b.id } }) }, '+ Add a task to this block'));
 
-  function save() {
+  async function save() {
     const a = hhmm(start.value);
     // A block that runs to midnight shows 11:59 PM, the last time the box can hold.
     const e = sp.b >= 1440 && end.value === toHHMM(1439) ? sp.b : hhmm(end.value);
     const fail = (text) => { err.textContent = text; err.scrollIntoView({ block: 'nearest' }); return false; };
-    if (isNew && !st.jobId) return fail('Choose a project');
+    const act = kind === 'activity' ? store.activity(st.activityId) : null;
+    if (kind === 'activity' && !act) return fail('Choose an activity');
+    if (isNew && kind === 'job' && !st.jobId) return fail('Choose a project');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value)) return fail('Pick a day');
     if (!b.allDay && (a == null || e == null || e <= a)) return fail('The end must be after the start');
-    const phase = st.jobId ? phaseNow() : null;
+    const rep = repeats?.read() || null;
+    if (rep?.error) return fail(rep.error);
+    const jobId = act ? null : st.jobId;
+    const phase = jobId ? phaseNow() : null;
     const { picked, slots } = layout();
     const moved = picked.some((r) => r.at != null && r.at + r.len > blockLen()); // the block got shorter
     const changed = sig() !== sig0 || moved;
     if (changed && !slots) return fail('The tasks are longer than the block. Shorten one, or make the block longer.');
     const fields = {
-      title: (named && title.value.trim()) || (st.jobId ? planner.blockTitle(st.jobId) : ''),
-      cat: st.jobId && st.jobId !== b.jobId ? 'job' : cat.value,
-      jobId: st.jobId, projectId: st.jobId ? null : st.projectId, phase,
+      title: (named && title.value.trim()) || (act ? planner.activityTitle(act.id, st.partId) : jobId ? planner.blockTitle(jobId) : ''),
+      cat: act ? act.cat : jobId && jobId !== b.jobId ? 'job' : cat.value,
+      jobId, projectId: jobId || act ? null : st.projectId, phase, activityId: act?.id || null, partId: act ? st.partId : null,
       address: addressWrap.hidden ? '' : address.value.trim(), notes: notes.value.trim(), fixed: fixed.input.checked, startClock: auto.input.checked,
     };
-    planner.saveBlock(b.id || null, { ...fields, date: date.value, a, b: e }, changed ? picked.map((r, i) => ({ id: r.id, title: r.title, slot: slots[i] })) : null, was);
+    const when = { ...fields, date: date.value, a, b: e };
+    let later = false;
+    if (b.repeatId && planner.repeatChanges(b, when).length) {
+      const n = planner.repeatBlocks(b.repeatId).filter((x) => x.date > b.date && !(rep && x.date > rep.until)).length;
+      if (n) {
+        const which = await chooseSheet({ title: 'Which days?', message: `This block repeats. Change ${dayLabel(b.date)} only, or the days after it too?`, options: [{ id: 'one', label: `Only ${dayLabel(b.date)}` }, { id: 'later', label: `${dayLabel(b.date)} and the ${n} after it` }] });
+        if (!which) return false;
+        later = which === 'later';
+      }
+    }
+    planner.saveBlock(b.id || null, when, changed ? picked.map((r, i) => ({ id: r.id, title: r.title, slot: slots[i], jobId: r.jobId, phase: r.phase })) : null, kind === 'activity' ? wasMany : was, { repeat: rep, later });
     return true;
   }
 
   const r = store.running();
-  const target = planner.clockTargetFor({ ...b, ...st, cat: cat.value });
-  const clockOn = r && (target.jobId ? r.jobId === target.jobId : r.overhead === target.overhead);
+  const canClock = !isNew && (b.jobId || b.activityId) && !!planner.clockTargetFor(b);
+  const clockOn = canClock && planner.clockIsOn(b, r);
   const head = h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
     h('p.eyebrow', { style: { flex: 1 } }, ro ? 'Read-only event' : isNew ? 'New Time Block' : 'Time Block'),
     isNew ? null : gStatusChip(b),
@@ -249,15 +449,17 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
   const ttl = named ? h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } }, catDot, title) : null;
 
   return h('div.block-form', { style: { display: 'grid', gap: '14px' } },
-    head,
+    isNew && !onClose ? null : head,
     ro ? h('p.muted', { style: { margin: 0 } }, b.gCal && b.gCal !== store.settings().google?.calendarId ? 'From a calendar you show alongside yours. It can\'t be changed here. If it\'s yours (an old Todoist calendar), right-click it and choose "Move into my calendar".' : 'Google won\'t let the hub change this event (an invitation, or "Events made in Google" is switched off in Settings).') : null,
     ttl,
-    !isNew && !ro && b.jobId ? h('button.btn.primary.lg.clock-go', { type: 'button', disabled: clockOn, onclick: () => { planner.startClockFor(b.id); onDone(); } }, icon('play', { size: 20 }), clockOn ? 'Clock is running on this' : 'Start clock') : null,
-    isNew || b.jobId ? h('label.field', 'Project', owner) : null,
+    !ro && canClock ? h('button.btn.primary.lg.clock-go', { type: 'button', disabled: clockOn, onclick: () => { planner.startClockFor(b.id); onDone(); } }, icon('play', { size: 20 }), clockOn ? 'Clock is running on this' : 'Start clock') : null,
+    kinds,
+    kind !== 'other' ? [ownerWrap, activityWrap, partWrap] : null,
     h('label.field', 'Day', date),
     b.allDay ? null : h('div.grid.cols-2', { style: { gap: '12px' } }, h('label.field', 'Start', start), h('label.field', 'End', end)),
+    repeats?.el,
     catWrap,
-    isNew || b.jobId ? null : h('label.field', 'Project', owner),
+    kind !== 'other' ? null : ownerWrap,
     phaseWrap,
     tasksWrap,
     taskList,
@@ -265,10 +467,10 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
     h('div', fixed.el, addressWrap, auto.el),
     err,
     ro ? null : h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
-      h('button.btn.primary', { type: 'button', style: { flex: 1 }, onclick: () => { if (save()) onDone(); } }, isNew ? 'Add time block' : 'Save'),
+      h('button.btn.primary', { type: 'button', style: { flex: 1 }, onclick: async () => { if (await save()) onDone(); } }, isNew ? 'Add time block' : 'Save'),
       isNew ? null : h('button.btn', { type: 'button', title: 'Duplicate (D)', 'aria-label': 'Duplicate', onclick: () => { planner.duplicateBlock(b.id); onDone(); } }, icon('duplicate', { size: 18 })),
       isNew ? null : h('button.btn', { type: 'button', title: 'Copy to tomorrow morning (T)', onclick: () => { planner.copyBlockToTomorrow(b.id); onDone(); } }, icon('undo', { size: 18 }), 'Tomorrow'),
-      isNew ? null : h('button.btn.danger', { type: 'button', title: 'Delete', 'aria-label': 'Delete', onclick: () => { planner.deleteBlock(b.id); onDone(); } }, icon('trash', { size: 18 }))));
+      isNew ? null : h('button.btn.danger', { type: 'button', title: 'Delete', 'aria-label': 'Delete', onclick: async () => { if (await askDeleteBlock(b)) onDone(); } }, icon('trash', { size: 18 }))));
 }
 
 export function openBlockSheet(b) {
@@ -290,12 +492,12 @@ export function blockMenu(b, at) {
     { label: 'Duplicate', icon: 'duplicate', onClick: () => planner.duplicateBlock(b.id) },
     { label: 'Copy to tomorrow morning', icon: 'undo', onClick: () => planner.copyBlockToTomorrow(b.id) },
     { label: 'Move to…', icon: 'calendar', onClick: () => openMoveSheet(b) },
-    { label: 'Start clock', icon: 'play', onClick: () => planner.startClockFor(b.id) },
+    planner.clockTargetFor(b) ? { label: 'Start clock', icon: 'play', onClick: () => planner.startClockFor(b.id) } : null,
     { label: b.done ? 'Mark not done' : 'Mark done', icon: 'check', onClick: () => planner.setBlockDone(b.id, !b.done) },
     b.jobId ? { label: 'Open job', icon: 'jobs', onClick: () => { location.hash = `#/jobs/${b.jobId}`; } } : null,
     b.address ? { label: 'Directions', icon: 'pin', onClick: () => window.open(mapsUrl(b.address), '_blank', 'noopener') } : null,
     b.seriesId && planner.seriesFinishes(b.seriesId).length ? { label: 'Pull the finishes to the job', icon: 'box', onClick: () => pullSeriesFinishes(b) } : null,
-    { label: 'Delete', icon: 'trash', danger: true, onClick: () => planner.deleteBlock(b.id) },
+    { label: 'Delete', icon: 'trash', danger: true, onClick: () => askDeleteBlock(b) },
   ];
   return at.from ? menuFrom(at.from, items) : openMenu(at.x, at.y, items);
 }
@@ -558,6 +760,7 @@ export function taskMenu(t, at) {
     { label: 'Duplicate', icon: 'duplicate', onClick: () => planner.duplicateTask(t.id) },
     { label: 'Copy to tomorrow morning', icon: 'undo', onClick: () => planner.copyTaskToTomorrow(t.id) },
     { label: 'Schedule and time worked…', icon: 'calendar', onClick: () => openScheduleSheet(t) },
+    t.jobId && !t.done ? { label: 'Start clock', icon: 'play', onClick: () => planner.startTaskClock(t) } : null,
     t.jobId ? { label: 'Open job', icon: 'jobs', onClick: () => { location.hash = `#/jobs/${t.jobId}`; } } : null,
     { label: 'Delete', icon: 'trash', danger: true, onClick: () => planner.deleteTask(t.id) },
   ];

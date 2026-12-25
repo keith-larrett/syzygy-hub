@@ -17,7 +17,7 @@ import { currentQuery } from '../lib/router.js';
 import { blockSpan, layoutColumns, clockLabel, span, isWorkDay, DAY, taskSlot } from '../lib/plan.js';
 import { snap as snapTo } from '../lib/time.js';
 import {
-  blockForm, openBlockSheet, blockMenu, taskMenu, openTaskSheet, isWide,
+  blockForm, openBlockSheet, blockMenu, taskMenu, openTaskSheet, isWide, askDeleteBlock,
 } from '../ui/plan-editors.js';
 
 const PX = 1; // pixels per minute (60 px an hour)
@@ -152,12 +152,12 @@ export function renderCalendar(root) {
     const tasks = allTasks.filter((t) => !timed.some((x) => x.t === t));
     const pending = gcal.isConfigured() && !b.readOnly && (!b.gSyncedAt || (b.updatedAt || '') > b.gSyncedAt);
     const sub = b.jobId ? [b.phase != null ? `Ph ${b.phase}${planner.phaseName(b.jobId, b.phase) ? ` ${planner.phaseName(b.jobId, b.phase)}` : ''}` : planner.jobName(b.jobId, { short: true })]
-      : b.projectId ? [planner.project(b.projectId)?.name || ''] : [planner.categoryLabel(b.cat)];
+      : b.projectId ? [planner.project(b.projectId)?.name || ''] : b.title === planner.blockKind(b) ? [] : [planner.blockKind(b)];
     if (b.address && height >= 60) sub.push(b.address.split('\n')[0]);
     const cls = [`cat-${b.cat || 'job'}`, timed.length ? 'has-slots' : '', b.readOnly ? 'ro' : '', b.done ? 'done' : '', b.carriedTo ? 'carried' : '', b.id === view.selected ? 'sel' : '', b.fixed ? 'fixed' : '', height < 34 ? 'tiny' : ''].filter(Boolean).join('.');
     const el = h(`div.cal-block.${cls}`, {
       'data-id': b.id, 'data-drop': b.readOnly ? null : 'block', tabindex: '0', role: 'button',
-      'aria-label': `${b.title || 'Block'}, ${clockLabel(sp.a)} to ${clockLabel(sp.b)}${b.readOnly ? ', read only' : ''}`,
+      'aria-label': `${b.title || 'Block'}, ${clockLabel(sp.a)} to ${clockLabel(sp.b)}${b.repeatId ? ', repeats' : ''}${b.readOnly ? ', read only' : ''}`,
       style: { top: `${yOf(sp.a)}px`, height: `${height}px`, left: `calc(${(pos.col / pos.cols) * 100}% + 2px)`, width: `calc(${100 / pos.cols}% - 5px)` },
     },
       b.readOnly ? null : h('span.edge.t', { 'aria-hidden': 'true' }),
@@ -171,6 +171,7 @@ export function renderCalendar(root) {
         b.readOnly ? h('span.cb-badge', icon('lock', { size: 12 }), b.gCal && b.gCal !== store.settings().google?.calendarId ? 'Google · read-only' : 'Read-only') : null,
         b.done ? h('span.cb-badge.ok', icon('check', { size: 12 }), 'Done') : null,
         b.carriedTo ? h('span.cb-badge', 'Carried over') : null,
+        b.repeatId ? h('span.cb-badge', icon('repeat', { size: 12 }), 'Repeats') : null,
         b.seriesId ? h('span.cb-badge', `Step ${(b.seriesStep ?? 0) + 1}`) : null,
         pending ? h('span.cb-sync', { title: 'Waiting to reach Google Calendar' }, icon('sync', { size: 12 })) : null),
       timed.length ? h('div.cb-slots', timed.map(({ t, s: ts }) => slotEl(b, sp, t, ts))) : null,
@@ -192,14 +193,16 @@ export function renderCalendar(root) {
   // edge to change its length, click to open it, right-click for the task menu.
   function slotEl(b, sp, t, ts) {
     const hgt = Math.max(14, (Math.min(ts.b, to) - ts.a) * PX - 2);
+    // In a block that isn't for one job, say whose task it is.
+    const whose = !b.jobId && t.jobId ? planner.jobName(t.jobId, { short: true }) : '';
     const el = h(`div.cb-slot${t.done ? '.done' : ''}${hgt < 30 ? '.thin' : ''}`, {
-      'data-task': t.id, tabindex: '0', role: 'button',
+      title: [t.title, whose].filter(Boolean).join(' · '), 'data-task': t.id, tabindex: '0', role: 'button',
       'aria-label': `${t.title}, ${clockLabel(ts.a)} to ${clockLabel(ts.b)}${t.done ? ', done' : ''}`,
       style: { top: `${(ts.a - sp.a) * PX}px`, height: `${hgt}px` },
     },
       h('label.cbs-check', { onclick: (e) => e.stopPropagation() },
         h('input', { type: 'checkbox', checked: !!t.done, 'aria-label': `Done: ${t.title}`, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) })),
-      h('div.cbs-body', h('div.cbs-title', t.title), hgt >= 40 ? h('div.cbs-time.num', `${clockLabel(ts.a)}–${clockLabel(ts.b)}`) : null),
+      h('div.cbs-body', h('div.cbs-title', whose ? `${whose}: ${t.title}` : t.title), hgt >= 40 ? h('div.cbs-time.num', `${clockLabel(ts.a)}–${clockLabel(ts.b)}`) : null),
       b.readOnly ? null : h('span.sedge', { 'aria-hidden': 'true' }));
     el.addEventListener('click', (e) => { e.stopPropagation(); if (el.dataset.justDragged) return; openTaskSheet({ id: t.id }); });
     el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); taskMenu(t, { x: e.clientX, y: e.clientY }); });
@@ -275,7 +278,7 @@ export function renderCalendar(root) {
       refocus(b.id);
     } else if (key === 'd' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); planner.duplicateBlock(b.id); }
     else if (key === 't' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); planner.copyBlockToTomorrow(b.id); }
-    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); planner.deleteBlock(b.id); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); askDeleteBlock(b); }
     else if (e.key === 'Escape') { view.selected = null; redraw(); }
   }
   function refocus(id) { setTimeout(() => document.querySelector(`.cal-block[data-id="${id}"]`)?.focus({ preventScroll: true }), 30); }
@@ -451,8 +454,9 @@ export function renderCalendar(root) {
     });
   }
 
-  function newBlockAt(d, a, b = a + 60) {
-    const draft = { date: d, a, b, cat: 'job' };
+  // `b`: the end, when it was dragged out. Without one, an activity's usual length can set it.
+  function newBlockAt(d, a, b = null) {
+    const draft = { date: d, a, b: b ?? a + 60, sized: b != null, cat: 'job' };
     if (isWide()) {
       view.selected = null;
       const host = root.querySelector('.cal-layout');

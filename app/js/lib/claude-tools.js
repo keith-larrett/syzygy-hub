@@ -172,7 +172,7 @@ const READERS = {
       jobsByStatus: count((j) => statusLabel(j.status)), jobsByType: count((j) => workTypeLabel(j.jobType, s.workTypes)),
       clients: db.clients().length,
       timeRecords: { count: dates.length, first: dates[0] || null, last: dates[dates.length - 1] || null },
-      overheadCategories: s.overheadCategories.map((c) => ({ id: c.id, name: c.name, notShopWork: !!c.notShop })),
+      overheadCategories: s.overheadCategories.map((c) => ({ id: c.id, name: c.name, notShopWork: !!c.notShop, ...(c.tracked === false ? { personal: true } : {}), ...(c.retired ? { pastTimeOnly: true } : {}), ...(c.parts?.length ? { parts: c.parts.map((p) => p.name) } : {}) })),
       inventory: { items: items.length, low: items.filter((i) => isLow(i)).length, stalePrices: items.filter((i) => isStale(i, s.stalePriceDays, now)).length },
       starterTemplate: s.phaseTemplate.map((p) => ({ n: p.n, name: p.name, optional: !!p.optional, billable: p.billable !== false, estHours: hrs(p.estMinutes || 0) })),
       typeTemplates: (s.typeTemplates || []).map((t) => t.type),

@@ -15,7 +15,7 @@ import { openSheet } from './sheet.js';
 const seen = new Set(JSON.parse(sessionStorage.getItem('hub-block-watch') || '[]'));
 const remember = (k) => { seen.add(k); sessionStorage.setItem('hub-block-watch', JSON.stringify([...seen].slice(-200))); };
 const nowMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
-const sameTarget = (r, t) => !!r && (t.jobId ? r.jobId === t.jobId && (t.phase == null || r.phase === t.phase) && (!t.taskId || !r.taskId || r.taskId === t.taskId) : !r.jobId && r.overhead === t.overhead);
+const sameTarget = (r, t) => !!r && (t.jobId ? r.jobId === t.jobId && (t.phase == null || r.phase === t.phase) && (!t.taskId || !r.taskId || r.taskId === t.taskId) : !r.jobId && r.overhead === t.overhead && (!t.partId || r.partId === t.partId));
 
 export function startBlockWatch() {
   setInterval(check, 30000);
@@ -37,7 +37,7 @@ function check() {
     if (m < sp.a || m > sp.a + 3 || seen.has(key) || b.clockStartedAt === b.start) continue;
     remember(key);
     const target = planner.clockTargetFor(b);
-    if (sameTarget(r, target)) continue;
+    if (!target || sameTarget(r, target)) continue;
     store.syncWrite([{ type: 'merge', coll: 'blocks', id: b.id, data: { clockStartedAt: b.start } }]);
     clock.start({ ...target, note: b.title || '' });
     return;
@@ -45,7 +45,7 @@ function check() {
 
   // Block end: the running clock matches a block that just ended (in the last 10 minutes).
   if (!r) return;
-  const ended = todays.find((b) => { const sp = blockSpan(b); return m >= sp.b && m <= sp.b + 10 && sameTarget(r, planner.clockTargetFor(b)); });
+  const ended = todays.find((b) => { const sp = blockSpan(b); return m >= sp.b && m <= sp.b + 10 && (b.jobId ? sameTarget(r, planner.clockTargetFor(b)) : planner.clockIsOn(b, r)); });
   if (!ended) return;
   const key = `end:${ended.id}:${ended.end}`;
   if (seen.has(key)) return;
@@ -63,7 +63,7 @@ function check() {
         seen.delete(key);
         close();
       } }, 'Extend 15 m'),
-      next && !sameTarget(r, nextTarget)
+      nextTarget && !sameTarget(r, nextTarget)
         ? h('button.btn.primary', { type: 'button', onclick: () => { clock.start({ ...nextTarget, note: next.title || '' }); close(); } }, icon('switch', { size: 18 }), `Switch to ${next.title || 'next block'}`)
         : h('button.btn.primary', { type: 'button', onclick: () => close() }, 'Keep going'),
     ],

@@ -3,7 +3,7 @@
 // are copied onto each job, so editing the template never changes existing jobs.
 // Phase 0, Preliminaries and Close-out aren't billed, so their hours never count toward the estimate.
 import { DEFAULT_WORK_TYPES } from '../lib/job-lists.js';
-import { DEFAULT_OVERHEAD } from '../lib/time.js';
+import { fromCategories } from '../lib/activities.js';
 import { DEFAULT_CATEGORIES, DEFAULT_PROJECTS, DEFAULT_FINISHING } from '../lib/plan.js';
 
 export const STARTER_PHASES = [
@@ -69,7 +69,8 @@ export const DEFAULT_SETTINGS = {
   typeTemplates: [],
   // Keith's own, saved from a job under a name (lib/phases.js). [{ id, name, phases }]
   templates: [],
-  overheadCategories: DEFAULT_OVERHEAD,
+  // Activities: everything that isn't a job (lib/activities.js).
+  overheadCategories: fromCategories(),
   overheadTarget: [0.3, 0.4],
   // Phase 4: tasks and calendar.
   workDays: [1, 2, 3, 4, 5],

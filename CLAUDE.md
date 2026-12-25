@@ -21,3 +21,6 @@
 - Short client names come from `clientShort` in `lib/format.js`, never the last word of the name ("Adona Corporation" is "Adona").
 - A typed length of time is always read with `parseHours` (`lib/format.js`): 1h45m, 3h, 30m or decimal hours. A plain number is hours, and anything else is an error, never a guess. No `inputmode: 'decimal'` on those fields: phones would hide the letters.
 - Google Calendar answers 403 both for "not yours to change" and "too many requests" (`isRateLimit` in `lib/plan.js`). Only events not made by the hub (`isHubEvent`) may ever be marked `readOnly`.
+- Everything that isn't a job is an activity. There is one list, `settings.overheadCategories`, read with `store.activities()` (`lib/activities.js`): time entries point at it with `overhead` + `partId`, blocks with `activityId` + `partId`. Activities with `tracked: false` (Lunch, Reading, Exercise) go on the calendar and never on the clock.
+- An activity block holds any number of tasks from any jobs. Time clocked on one of those tasks goes to its own job and phase.
+- A repeating time block is one ordinary block per day sharing a `repeatId` (`lib/repeat.js`), so a day can be moved or deleted alone. Changing the later days leaves alone any day changed by hand.

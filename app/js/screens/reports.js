@@ -85,7 +85,7 @@ export function renderReports(root) {
         h('span.num', { style: { fontSize: '34px', color: 'var(--heading)' } }, pct(billed.share)),
         h('span.muted', `billed to jobs · ${hours(billed.jobMinutes)} of ${hours(billed.allMinutes)} h`)),
       h('div.bar', { style: { width: '100%', height: '10px' } }, h('i', { style: { width: `${(billed.share || 0) * 100}%` } })),
-      leftOut ? h('p.muted', { style: { fontSize: '12.5px' } }, `Leaves out ${notShop.map(catName).join(', ')} (${hours(leftOut)} h), not shop work. Change in Settings.`) : null),
+      leftOut ? h('p.muted', { style: { fontSize: '12.5px' } }, `Leaves out ${notShop.map(catName).join(', ')} (${hours(leftOut)} h), not shop work. Change it under Activities.`) : null),
     h('div',
       h('h2.section-title', `Overhead share · ${pct(overhead.share)}`),
       h('div.stack', overhead.byCategory.map((c) => h(`i.cat-${catCls(c.id)}`, { style: { width: `${(c.minutes / (overhead.minutes || 1)) * 100}%` }, title: `${catName(c.id)} ${pct(c.share)}` }))),

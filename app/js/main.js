@@ -7,6 +7,7 @@ import { route, fallback, startRouter, resolve, navigate } from './lib/router.js
 import { mountShell, setActive, setDemoBanner, SECTIONS } from './ui/shell.js';
 import { initToasts, toast } from './ui/toast.js';
 import { renderJobs } from './screens/jobs.js';
+import { renderActivities } from './screens/activities.js';
 import { renderJobDetail } from './screens/job-detail.js';
 import { renderJobForm } from './screens/job-form.js';
 import { renderTemplateForm } from './screens/template-form.js';
@@ -79,6 +80,7 @@ function defineRoutes() {
   route('/jobs/new', (_, q) => view('jobs', 'New job', (r) => renderJobForm(r, { clientId: q.client }), { live: false }));
   route('/jobs/:id/edit', ({ id }) => navigate(`/jobs/${id}`, { replace: true })); // links from before the job page was editable
   route('/jobs/:id', ({ id }) => view('jobs', store.job(id)?.name || 'Job', (r) => renderJobDetail(r, { id })));
+  route('/activities', () => view('activities', 'Activities', renderActivities));
   route('/clients', () => view('clients', 'Clients', (r) => renderClients(r, {})));
   route('/clients/new', (_, q) => view('clients', 'New client', (r) => renderClientForm(r, { returnTo: q.returnTo }), { live: false }));
   route('/clients/:id/edit', ({ id }) => view('clients', 'Edit client', (r) => renderClientForm(r, { id }), { live: false }));
@@ -104,7 +106,7 @@ function defineRoutes() {
   route('/equipment/:id', ({ id }) => view('equipment', store.equipmentItem(id)?.name || 'Equipment', (r) => renderEquipment(r, { id })));
   route('/more', () => view('more', 'More', renderMore));
   for (const s of SECTIONS) {
-    if (s.sep || ['jobs', 'clients', 'settings', 'inventory', 'time', 'profit', 'reports', 'calendar', 'tasks', 'today', 'schedule', 'equipment'].includes(s.id)) continue;
+    if (s.sep || ['jobs', 'activities', 'clients', 'settings', 'inventory', 'time', 'profit', 'reports', 'calendar', 'tasks', 'today', 'schedule', 'equipment'].includes(s.id)) continue;
     route(`/${s.id}`, () => view(s.id, s.label, (r) => renderPlaceholder(r, s.id)));
   }
   fallback(() => navigate('/today', { replace: true }));
