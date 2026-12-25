@@ -9,8 +9,8 @@ import { navigate } from '../lib/router.js';
 import { plural } from '../lib/format.js';
 import { slug } from '../lib/tsheets.js';
 import { stepList, onTodo } from '../lib/todo.js';
-import { offered, isTracked, activityLabel } from '../lib/activities.js';
-import { JOB_STATUSES } from '../lib/job-lists.js';
+import { offered, isTracked, activityLabel, liveParts } from '../lib/activities.js';
+import { JOB_STATUSES, workTypeLabel } from '../lib/job-lists.js';
 import { openSheet } from '../ui/sheet.js';
 import { openMenu, menuFrom } from '../ui/menu.js';
 import { draggable } from '../ui/drag.js';
@@ -186,9 +186,9 @@ function editList(l, into = null) {
     h('option', { value: '', selected: !st.activityId }, 'None'), acts.map((a) => h('option', { value: a.id, selected: a.id === st.activityId }, isTracked(a) ? a.name : `${a.name} (not tracked)`)));
   const partWrap = h('label.field');
   function drawPart() {
-    const parts = store.activity(st.activityId)?.parts || [];
+    const parts = liveParts(store.activity(st.activityId), st.partId);
     const sel = h('select.input', { onchange: () => { st.partId = sel.value || null; } }, h('option', { value: '', selected: !st.partId }, 'Not given'), parts.map((p) => h('option', { value: p.id, selected: p.id === st.partId }, p.name)));
-    clear(partWrap).append('Which one', sel);
+    clear(partWrap).append('Sub-category', sel);
     partWrap.hidden = !parts.length;
   }
   drawPart();
@@ -238,7 +238,7 @@ function jobSheet(l) {
   const types = store.settings().workTypes;
   const name = h('input.input', { value: l.name });
   const client = h('select.input', h('option', { value: '' }, 'Choose a client'), store.clients().sort((a, b) => (a.name || '').localeCompare(b.name || '')).map((c) => h('option', { value: c.id }, c.name || 'Unnamed client')));
-  const type = h('select.input', types.map((t) => h('option', { value: t.id, selected: t.id === 'shallow' }, `${t.symbol} ${t.name}`)));
+  const type = h('select.input', h('option', { value: '' }, 'Choose a type'), types.map((t) => h('option', { value: t.id }, workTypeLabel(t.id, types))));
   const status = h('select.input', JOB_STATUSES.filter((s) => !['closed', 'unproductive'].includes(s.id)).map((s) => h('option', { value: s.id, selected: s.id === 'design' }, s.label)));
   const err = h('p.err', { role: 'alert', style: { margin: 0, color: 'var(--bad)' } });
   const { close } = openSheet({
@@ -246,7 +246,7 @@ function jobSheet(l) {
     body: h('div', { style: { display: 'grid', gap: '16px' } },
       h('p', { style: { margin: 0 } }, `Its ${plural(n, 'task')} move to the job, in one phase you can split up later. The list goes away.`),
       h('label.field', 'Job name', name),
-      h('label.field', 'Client', client, h('span.hint', 'Every job needs one. For a shop project, use yourself or the shop. ', h('a', { href: '#/clients/new', onclick: () => close() }, 'New client'))),
+      h('label.field', 'Client', client, h('span.hint', 'Every job needs one. A shop project can stay a list, with its time counted under an activity (Edit list). ', h('a', { href: '#/clients/new', onclick: () => close() }, 'New client'))),
       h('div.grid.cols-2', h('label.field', 'Job type', type), h('label.field', 'Status', status)), err),
     actions: [h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'),
       h('button.btn.primary', { type: 'button', onclick: () => {

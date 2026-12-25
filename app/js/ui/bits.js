@@ -37,7 +37,7 @@ export function jobStatusChip(status) {
 export function jobTypeText(job) {
   const types = store.settings().workTypes;
   const t = types.find((x) => x.id === job.jobType);
-  if (!t) return h('span.muted', 'Not set');
+  if (!t) return h('span.muted', workTypeLabel(job.jobType, types));
   return h('span.job-type', { title: t.name }, h('span', { 'aria-hidden': 'true' }, workTypeLabel(t.id, types)), h('span.sr-only', t.name));
 }
 

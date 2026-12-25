@@ -101,7 +101,7 @@ export function renderSettings(root) {
       h('div', { style: { display: 'flex', gap: '20px', flexWrap: 'wrap' } }, h('label.field', 'Week target (hours)', weekIn), h('label.field', 'Shop hours a day on jobs', dayIn))),
     section('Inventory', 'A price is stale when an item hasn\'t been bought for this many days, so you know to check it before quoting.',
       h('label.field', 'Stale price after (days)', staleInput)),
-    section('Job types', 'The symbol and name of each type. Deep Work jobs show just their symbol.', typeRows),
+    section('Job types', 'The symbol and name of each size. Jobs show just the symbol.', typeRows),
     savedTemplatesSection(section, s),
     section('Job starter template', 'Phases and tasks copied onto every new job. Changing the template never changes existing jobs.',
       templateList,

@@ -20,7 +20,7 @@ export const SYSTEM_PROMPT = `You are Claude, working inside the Syzygy Hub, the
 
 What the hub holds:
 - Clients and jobs. Each job has a quote, a materials estimate, one time estimate for the whole job, and phases with tasks (from a 13-phase starter template: 0 Lead and design, 1 Preliminaries, 2 Cabinet boxes ... 12 Close-out). Phases marked billable: false (phase 0, Preliminaries, Close-out) are overhead: time on them never counts as job labor or in the rate. Phases can also have estimated hours of their own. Those are optional and only for comparing with the hours clocked on that phase; money always uses the job's one time estimate.
-- Each job has a job type: ★ Career Capital (improves skills or leads to better projects), ≈ Shallow Work (keeps the lights on: leads, designs, shop upkeep), or Deep Work, the paying jobs, in three sizes written $, $$ and $$$. Older jobs without a type were sized from their quote. oldKind is what the work was (Built-ins, Vanity, ...) on jobs from before December 2026; use it to find similar past jobs, but Keith no longer keeps it.
+- Each job has a job type, its size: $, $$ or $$$. A few older jobs may still say Career Capital or Shallow Work; those are activities now, not job types. Older jobs without a type were sized from their quote. oldKind is what the work was (Built-ins, Vanity, ...) on jobs from before December 2026; use it to find similar past jobs, but Keith no longer keeps it.
 - Time entries from the hub's clock and Keith's TSheets history (Jan to Nov 2026). Only hours on a job bill to it. Overhead time (admin, design, estimates, shop upkeep) is about 30 to 40 percent of his hours and is meant to be covered by the shop rate.
 - Inventory (wood, finishes, hardware) costed at a weighted average of landed cost (invoice price plus a share of tax and freight). Stock pulled to a job charges it at the average at that time.
 - Outside job costs (for example a refinisher), purchase orders and receipts.
@@ -50,7 +50,7 @@ export const READ_TOOLS = [
   { name: 'find_jobs', description: 'Search and list jobs with their quote, materials, hours, rate and profit. Filters combine. Returns up to `limit` jobs (default 25, max 80).', input_schema: { type: 'object', properties: {
     text: { type: 'string', description: 'Words in the job name, client name, type or notes' },
     status: { type: 'array', items: { type: 'string', enum: JOB_STATUSES.map((x) => x.id) }, description: JOB_STATUSES.map((x) => `${x.id} = ${x.label}`).join(', ') },
-    type: { type: 'string', description: 'Job type as hub_overview lists it, e.g. "$$" or "★ Career Capital"' },
+    type: { type: 'string', description: 'Job type as hub_overview lists it, e.g. "$$"' },
     clientId: str,
     from: { ...dateStr, description: 'Jobs active on or after this date (start or end date)' },
     to: dateStr,
@@ -172,7 +172,7 @@ const READERS = {
       jobsByStatus: count((j) => statusLabel(j.status)), jobsByType: count((j) => workTypeLabel(j.jobType, s.workTypes)),
       clients: db.clients().length,
       timeRecords: { count: dates.length, first: dates[0] || null, last: dates[dates.length - 1] || null },
-      overheadCategories: s.overheadCategories.map((c) => ({ id: c.id, name: c.name, notShopWork: !!c.notShop, ...(c.tracked === false ? { personal: true } : {}), ...(c.retired ? { pastTimeOnly: true } : {}), ...(c.parts?.length ? { parts: c.parts.map((p) => p.name) } : {}) })),
+      overheadCategories: s.overheadCategories.map((c) => ({ id: c.id, name: c.name, notShopWork: !!c.notShop, ...(c.tracked === false ? { personal: true } : {}), ...(c.retired ? { pastTimeOnly: true } : {}), ...(c.parts?.length ? { parts: c.parts.filter((p) => !p.retired).map((p) => p.name) } : {}) })),
       inventory: { items: items.length, low: items.filter((i) => isLow(i)).length, stalePrices: items.filter((i) => isStale(i, s.stalePriceDays, now)).length },
       starterTemplate: s.phaseTemplate.map((p) => ({ n: p.n, name: p.name, optional: !!p.optional, billable: p.billable !== false, estHours: hrs(p.estMinutes || 0) })),
       typeTemplates: (s.typeTemplates || []).map((t) => t.type),

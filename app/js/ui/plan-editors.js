@@ -18,7 +18,7 @@ import { openPullSheet } from './stock-sheets.js';
 import { openEntrySheet } from './time-sheets.js';
 import * as clock from '../data/clock.js';
 import { JOB_STATUSES, statusLabel } from '../lib/job-lists.js';
-import { offered, isTracked } from '../lib/activities.js';
+import { offered, isTracked, liveParts } from '../lib/activities.js';
 import { onTodo, deadline, priorityOf } from '../lib/todo.js';
 import { REPEAT_KINDS, MAX_DAYS, repeatDates, repeatText, quarterEnd } from '../lib/repeat.js';
 
@@ -352,10 +352,10 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
   // ---- Activity, and which app (or other part) of it.
   const partWrap = h('label.field');
   const drawPart = () => {
-    const parts = store.activity(st.activityId)?.parts || [];
+    const parts = liveParts(store.activity(st.activityId), st.partId);
     const sel = h('select.input', { disabled: ro, onchange: () => { st.partId = sel.value || null; } },
       h('option', { value: '', selected: !st.partId }, 'Not given'), parts.map((x) => h('option', { value: x.id, selected: x.id === st.partId }, x.name)));
-    clear(partWrap).append('Which one', sel);
+    clear(partWrap).append('Sub-category', sel);
     partWrap.hidden = kind !== 'activity' || !parts.length;
   };
   const drawClock = () => { auto.el.hidden = kind === 'activity' && !!st.activityId && !isTracked(store.activity(st.activityId)); };

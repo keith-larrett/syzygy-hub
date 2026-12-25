@@ -4,7 +4,7 @@ import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 import { money, rate, hours, parseMoney, moneyInput } from '../lib/format.js';
 import * as store from '../data/store.js';
-import { workTypeLabel } from '../lib/job-lists.js';
+import { workTypeLabel, OLD_WORK_TYPES } from '../lib/job-lists.js';
 import { shopRateReport, phaseActuals, rateForTarget, classify } from '../lib/profit.js';
 import { localDate, addDays, entryMinutes } from '../lib/time.js';
 import { statusWordChip } from '../ui/bits.js';
@@ -25,7 +25,7 @@ export function renderReports(root) {
   const entries = store.timeEntries();
   const typeOf = (j) => workTypeLabel(j.jobType, s.workTypes);
   const has = new Set(store.jobs().filter((j) => j.status === 'closed').map(typeOf));
-  const types = [...s.workTypes.map((t) => workTypeLabel(t.id, s.workTypes)), 'Not set'].filter((t) => has.has(t));
+  const types = [...[...s.workTypes, ...OLD_WORK_TYPES].map((t) => workTypeLabel(t.id, s.workTypes)), 'Not set'].filter((t) => has.has(t));
   const rows = store.jobs().filter((j) => j.status === 'closed' && (!view.type || typeOf(j) === view.type)).map((job) => {
     const own = store.entriesForJob(job.id);
     return { job, actuals: store.actualsFor(job), phases: phaseActuals(job, own), lastDate: own.reduce((m, t) => (t.date > m ? t.date : m), job.startDate || '') };

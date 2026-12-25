@@ -5,7 +5,7 @@ import { icon } from '../lib/icons.js';
 import { shortDate, parseMoney, moneyInput, parseHours, hoursInput } from '../lib/format.js';
 import { estimatedMinutes } from '../lib/profit.js';
 import * as store from '../data/store.js';
-import { JOB_STATUSES, SCHEDULE_STATUSES, isDone, isDeep, workTypeLabel, oldStatusLabel, fillFinished } from '../lib/job-lists.js';
+import { JOB_STATUSES, SCHEDULE_STATUSES, isDone, oldWorkType, workTypeLabel, oldStatusLabel, fillFinished } from '../lib/job-lists.js';
 import { scheduledDates, workdaysBetween } from '../lib/schedule.js';
 import { applyTemplate, templatePhases, toDraft } from '../lib/phases.js';
 import { phasesFromTemplate } from '../data/template.js';
@@ -50,8 +50,9 @@ export function jobFields({ draft, text, onChange, newClient = false, saved = nu
   const name = h('input.input', { value: draft.name, oninput: (e) => { draft.name = e.target.value; if (draft.name.trim()) err('name', ''); onChange('name'); } });
   const type = h('select.input', { onchange: (e) => { draft.jobType = e.target.value || null; draft.jobTypeGuessed = false; onChange('jobType'); } },
     h('option', { value: '', selected: !draft.jobType }, 'Choose a type'),
-    types.filter((t) => !isDeep(t.id)).map(typeOption),
-    h('optgroup', { label: 'Deep Work' }, types.filter((t) => isDeep(t.id)).map(typeOption)));
+    types.map(typeOption),
+    // A job from before v0.12.0 shows its old type until another is picked.
+    oldWorkType(draft.jobType) ? h('option', { value: draft.jobType, selected: true }, `${workTypeLabel(draft.jobType)} (old type)`) : null);
   const status = h('select.input', { onchange: (e) => { draft.status = e.target.value; fillFinished(draft); if (finished) finished.value = draft.endDate || ''; showDates(); onChange('status'); } },
     JOB_STATUSES.map((st) => h('option', { value: st.id, selected: st.id === draft.status }, st.label)));
 

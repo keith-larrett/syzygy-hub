@@ -1,7 +1,7 @@
 // Status and Job Type lists, and how older jobs read: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliseJob, statusLabel, workTypeLabel, sizeFromQuote, JOB_STATUSES, OPEN_STATUSES, DONE_STATUSES, filterJobRows, sortJobRows, nextSort, fillFinished } from '../app/js/lib/job-lists.js';
+import { normaliseJob, statusLabel, currentWorkTypes, DEFAULT_WORK_TYPES, workTypeLabel, sizeFromQuote, JOB_STATUSES, OPEN_STATUSES, DONE_STATUSES, filterJobRows, sortJobRows, nextSort, fillFinished } from '../app/js/lib/job-lists.js';
 
 test('every old status lands on one of the new ones, and the old one is remembered', () => {
   const map = (status) => { const j = normaliseJob({ status, jobType: null }); return [statusLabel(j.status), j.wasStatus]; };
@@ -26,8 +26,8 @@ test('jobs without a type are sized from the quote until one is picked; the old 
 });
 
 test('symbols come from Settings; Deep Work shows only its size', () => {
-  assert.equal(workTypeLabel('shallow'), '≈ Shallow Work');
-  assert.equal(workTypeLabel('career', [{ id: 'career', symbol: '☆', name: 'Career Capital' }]), '☆ Career Capital');
+  assert.equal(workTypeLabel('shallow'), 'Shallow Work');
+  assert.equal(workTypeLabel('career'), 'Career Capital');
   assert.equal(workTypeLabel(undefined), 'Not set');
 });
 
@@ -48,6 +48,12 @@ const ROWS = [
 ];
 const names = (rows) => rows.map((r) => r.job.name);
 
+test('Career Capital and Shallow Work can no longer be picked, even with settings saved before', () => {
+  const saved = [{ id: 'career', symbol: '★', name: 'Career Capital' }, { id: 'shallow', symbol: '≈', name: 'Shallow Work' }, { id: 'deep-s', symbol: 'S', name: 'Small' }];
+  assert.deepEqual(currentWorkTypes(saved), [saved[2]]);
+  assert.deepEqual(DEFAULT_WORK_TYPES.map((t) => t.symbol), ['$', '$$', '$$$']);
+});
+
 test('Jobs list tabs: any in a row, both rows together, and an empty row shows everything', () => {
   const pick = (statuses, types, q) => names(filterJobRows(ROWS, { statuses: new Set(statuses), types: new Set(types), q }));
   assert.equal(pick([], []).length, 4);
@@ -62,8 +68,8 @@ test('Jobs list sorting: list order for Type and Status, blanks last both ways, 
   assert.deepEqual(by(null), ['Shelf 2', 'Bench', 'vanity', 'Shelf 10']);
   assert.deepEqual(by('name'), ['Bench', 'Shelf 2', 'Shelf 10', 'vanity']);
   assert.deepEqual(by('name', true), ['vanity', 'Shelf 10', 'Shelf 2', 'Bench']);
-  assert.deepEqual(by('type'), ['Bench', 'Shelf 10', 'vanity', 'Shelf 2']);
-  assert.deepEqual(by('type', true), ['vanity', 'Shelf 10', 'Bench', 'Shelf 2']);
+  assert.deepEqual(by('type'), ['Shelf 10', 'vanity', 'Bench', 'Shelf 2']);
+  assert.deepEqual(by('type', true), ['Bench', 'vanity', 'Shelf 10', 'Shelf 2']);
   assert.deepEqual(by('status'), ['Shelf 2', 'Bench', 'vanity', 'Shelf 10']);
   assert.deepEqual(by('quote'), ['Bench', 'Shelf 10', 'vanity', 'Shelf 2']);
   assert.deepEqual(by('quote', true), ['vanity', 'Bench', 'Shelf 10', 'Shelf 2']);

@@ -4,9 +4,10 @@
 // their labels are new, so older jobs need no rewriting. The four statuses that went away are
 // translated when a job is read (normaliseJob), and the old one is kept on `wasStatus`.
 //
-// Job Type (job.jobType) says how the work serves the business: Career Capital, Shallow Work, or
-// Deep Work in three sizes. It's a new field. job.type still holds the old list's value
-// ("Built-ins", ...), which no screen shows any more.
+// Job Type (job.jobType) is the size of the job: $, $$ or $$$. Until v0.12.0 it could also be Career
+// Capital or Shallow Work; those are activities now (lib/activities.js). A job that has one keeps it
+// until it's changed by hand. job.type still holds the list before that ("Built-ins", ...), which no
+// screen shows any more.
 
 import { localDate } from './time.js';
 import { markUnbilled, phaseMinutes } from './phases.js';
@@ -48,18 +49,18 @@ export const oldStatusLabel = (id) => OLD_STATUSES[id]?.label || '';
 
 /** Settings can change the symbols and names; the ids stay. */
 export const DEFAULT_WORK_TYPES = [
-  { id: 'career', symbol: '★', name: 'Career Capital' },
-  { id: 'shallow', symbol: '≈', name: 'Shallow Work' },
   { id: 'deep-s', symbol: '$', name: 'Deep Work - Small' },
   { id: 'deep-m', symbol: '$$', name: 'Deep Work - Medium' },
   { id: 'deep-l', symbol: '$$$', name: 'Deep Work - Large' },
 ];
-export const isDeep = (id) => String(id || '').startsWith('deep-');
-/** What a type is called on screen. Deep Work is just its size: "$$". */
+/** Types a job can't be given any more. Only for showing the jobs that still have one. */
+export const OLD_WORK_TYPES = [{ id: 'career', name: 'Career Capital' }, { id: 'shallow', name: 'Shallow Work' }];
+export const oldWorkType = (id) => OLD_WORK_TYPES.find((t) => t.id === id) || null;
+/** The saved types without the old ones, which settings from before v0.12.0 still list. */
+export const currentWorkTypes = (types) => types.filter((t) => !oldWorkType(t.id));
+/** What a type is called on screen: just its size, "$$". */
 export function workTypeLabel(id, types = DEFAULT_WORK_TYPES) {
-  const t = types.find((x) => x.id === id);
-  if (!t) return 'Not set';
-  return isDeep(id) ? t.symbol : `${t.symbol} ${t.name}`;
+  return types.find((x) => x.id === id)?.symbol || oldWorkType(id)?.name || 'Not set';
 }
 
 // Jobs from before the list existed get a Deep Work size from their quote until one is picked.
@@ -132,7 +133,7 @@ const position = (list, id) => { const i = list.findIndex((x) => x.id === id); r
 export function sortJobRows(rows, sort, desc = false, workTypes = DEFAULT_WORK_TYPES) {
   const value = {
     name: (j) => j.name || null,
-    type: (j) => position(workTypes, j.jobType),
+    type: (j) => position([...workTypes, ...OLD_WORK_TYPES], j.jobType),
     status: (j) => position(JOB_STATUSES, j.status),
     quote: (j) => j.quoteCents ?? null,
   }[sort] || (() => null);

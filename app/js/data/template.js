@@ -61,7 +61,7 @@ export const DEFAULT_SETTINGS = {
   snapMinutes: 15,
   workingDay: { start: '04:00', end: '17:00' },
   stalePriceDays: 90,
-  // Career Capital, Shallow Work and Deep Work, with their symbols (lib/job-lists.js). [{ id, symbol, name }]
+  // The three sizes of job, with their symbols (lib/job-lists.js). [{ id, symbol, name }]
   workTypes: DEFAULT_WORK_TYPES,
   jobTypes: DEFAULT_JOB_TYPES,
   phaseTemplate: STARTER_PHASES,

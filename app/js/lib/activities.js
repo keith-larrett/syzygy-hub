@@ -4,8 +4,9 @@
 // filed under, so an activity's id is what a time entry holds in `overhead`:
 //   { id, name, cat (calendar colour), minutes (usual length of a block),
 //     tracked (false: personal, only ever scheduled), notShop (tracked, but left out of the overhead
-//     share), retired (no longer offered; its past time still counts), parts: [{ id, name }] }
-// `parts` splits an activity further, e.g. App Development by app. Blocks hold activityId and partId;
+//     share), retired (no longer offered; its past time still counts), parts: [{ id, name, retired }] }
+// `parts` are its sub-categories, e.g. App Development by app. Ids never change, so renaming or moving
+// one leaves its time where it is; deleting one that has time only retires it. Blocks hold activityId and partId;
 // time entries hold overhead and partId.
 import { entryMinutes, isBilled, DEFAULT_OVERHEAD } from './time.js';
 
@@ -47,11 +48,34 @@ export const isTracked = (a) => !!a && a.tracked !== false;
 /** Activities to choose from. One that's already chosen (`keep`) is always listed. */
 export const offered = (list, { tracked = false, keep = null } = {}) => list.filter((a) => a.id === keep || (!a.retired && (!tracked || isTracked(a))));
 export const partOf = (a, partId) => (partId && a?.parts?.find((p) => p.id === partId)) || null;
+/** Sub-categories to choose from. One that's already chosen (`keep`) is always listed. */
+export const liveParts = (a, keep = null) => (a?.parts || []).filter((p) => !p.retired || p.id === keep);
 /** "App Development · Daily Rituals" */
 export function activityLabel(a, partId) {
   const p = partOf(a, partId);
   return p ? `${a.name} · ${p.name}` : a?.name || '';
 }
+/** Copy of a list (activities, or one's parts) with `id` moved to just before or after `target`. */
+export function placeBeside(list, id, target, after = false) {
+  const it = list.find((x) => x.id === id);
+  const rest = list.filter((x) => x.id !== id);
+  const at = rest.findIndex((x) => x.id === target);
+  if (!it || at < 0) return list;
+  rest.splice(at + (after ? 1 : 0), 0, it);
+  return rest;
+}
+/** An activity with one more sub-category. A name that was deleted before comes back with its time. */
+export function addPart(a, name, idFor) {
+  const parts = a.parts || [];
+  const old = parts.find((p) => p.name.toLowerCase() === name.toLowerCase());
+  if (old) return { ...a, parts: parts.map((p) => (p === old ? { id: p.id, name } : p)) };
+  const base = idFor(name) || 'part';
+  let id = base; for (let i = 2; parts.some((p) => p.id === id); i++) id = `${base}-${i}`;
+  return { ...a, parts: [...parts, { id, name }] };
+}
+/** An activity without a sub-category. If anything is filed under it (`used`) it's kept, but not offered. */
+export const dropPart = (a, partId, used) => ({ ...a, parts: used ? a.parts.map((p) => (p.id === partId ? { ...p, retired: true } : p)) : a.parts.filter((p) => p.id !== partId) });
+
 /** The activity time goes to when nothing says otherwise. */
 export const defaultActivity = (list) => list.find((a) => a.id === EMAIL && !a.retired) || list.find((a) => isTracked(a) && !a.retired) || list.find(isTracked) || null;
 
@@ -69,7 +93,7 @@ export function activityOfBlock(list, b) {
 
 /**
  * Deep Work and Shallow Work. Deep is time that bills to a paying job; everything else tracked is
- * Shallow: activities, a job's Preliminaries and Closeout, and jobs typed Career Capital or Shallow Work.
+ * Shallow: activities, a job's Preliminaries and Closeout, and older jobs typed Career Capital or Shallow Work.
  *   jobOf(id): the job. Returns { deep, shallow, total, types }, types largest first:
  *   [{ id, name, minutes, parts: [{ id, name, minutes }] }]
  */
