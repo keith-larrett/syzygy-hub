@@ -7,6 +7,7 @@ import { hhmm, toHHMM, span, DEFAULT_FINISHING } from '../lib/plan.js';
 import { slug } from '../lib/tsheets.js';
 import { openSheet, confirmSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
+import { openClearCalendar } from './clear-calendar.js';
 
 const WEEK = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
 
@@ -26,7 +27,8 @@ export function calendarSection(section, s) {
         if (days.has(n)) days.delete(n); else days.add(n);
         if (!days.size) return;
         store.saveSettings({ workDays: [...days].sort() }, 'Working days changed');
-      } }, l)))));
+      } }, l)))),
+    h('div', { style: { marginTop: '16px' } }, h('button.btn', { type: 'button', onclick: () => openClearCalendar() }, icon('trash', { size: 18 }), 'Clear calendar entries')));
 }
 
 export function projectsSection(section) {

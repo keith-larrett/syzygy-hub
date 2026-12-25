@@ -313,15 +313,16 @@ function current(coll, id) {
 /**
  * Apply ops and record how to undo them.
  * ops: [{ type: 'set' | 'merge' | 'delete', coll, id, data }]
+ * exact: the undo puts everything back just as it was, and doesn't mark blocks as changed for Google.
  */
-function apply(ops, label) {
+function apply(ops, label, { exact = false } = {}) {
   const inverse = ops.map((op) => {
     const before = current(op.coll, op.id);
     return before ? { type: 'set', coll: op.coll, id: op.id, data: before } : { type: 'delete', coll: op.coll, id: op.id };
   }).reverse();
   track(state.backend.commit(ops));
   if (label) {
-    undoStack.push({ label, inverse });
+    undoStack.push({ label, inverse, exact });
     if (undoStack.length > 50) undoStack.shift();
     window.dispatchEvent(new CustomEvent('hub:undoable', { detail: { label } }));
   }
@@ -332,7 +333,7 @@ export function undo() {
   const entry = undoStack.pop();
   if (!entry) return null;
   const now = new Date().toISOString();
-  const ops = entry.inverse.map((op) => {
+  const ops = entry.exact ? entry.inverse : entry.inverse.map((op) => {
     // A block that reached Google since it was made is deleted there too: mark it, the sync removes it.
     if (op.type === 'delete' && op.coll === 'blocks' && state.blocks.get(op.id)?.gId) {
       return { type: 'merge', coll: 'blocks', id: op.id, data: { deleted: true, updatedAt: now } };
@@ -385,7 +386,7 @@ export function remove(coll, id, label) {
  * Several changes as one undoable step, e.g. a pull writes the stock move and the item's new count.
  * ops: [{ type: 'create' | 'merge' | 'set' | 'delete', coll, id?, data }]. Returns the ids, in order.
  */
-export function batch(ops, label) {
+export function batch(ops, label, opts) {
   const ids = [];
   const real = ops.map((op) => {
     if (op.type === 'create') {
@@ -401,7 +402,7 @@ export function batch(ops, label) {
     }
     return { type: 'merge', coll: op.coll, id: op.id, data: stamp(op.data, false) };
   });
-  apply(real, label);
+  apply(real, label, opts);
   return ids;
 }
 

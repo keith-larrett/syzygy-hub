@@ -604,9 +604,9 @@ export function deleteRepeat(id, which) {
   store.batch(deleteOps(list), `Deleted ${b.title || 'block'} on ${list.length} ${list.length === 1 ? 'day' : 'days'}`);
 }
 /** Ops that delete blocks and take their tasks off the calendar, or to another sitting that stays. */
-function deleteOps(list) {
+function deleteOps(list, opFor = deleteBlockOp) {
   const gone = new Set(list.map((b) => b.id));
-  return [...list.map(deleteBlockOp), ...list.flatMap((b) => store.tasksInBlock(b.id).filter((t) => !t.also).flatMap((t) => leaveFirstOps(t, gone)))];
+  return [...list.map(opFor), ...list.flatMap((b) => store.tasksInBlock(b.id).filter((t) => !t.also).flatMap((t) => leaveFirstOps(t, gone)))];
 }
 const deleteBlockOp = (b) => (b.gId ? { type: 'merge', coll: 'blocks', id: b.id, data: { deleted: true } } : { type: 'delete', coll: 'blocks', id: b.id });
 /** Delete a block. One that reached Google is marked, and the sync deletes the event, then the block. */
@@ -614,6 +614,16 @@ export function deleteBlock(id) {
   const b = store.block(id);
   if (!b) return;
   store.batch(deleteOps([b]), `Deleted ${b.title || 'block'}`);
+}
+/**
+ * Take entries off the hub's calendar only (Settings > Clear calendar entries). Unlike deleteBlock, one
+ * that has an event in Google isn't marked for the sync to delete there: the event stays. So with the
+ * sync on it would just come back, and the screen asks for the sync to be off.
+ */
+export function clearBlocks(list) {
+  if (!list.length) return;
+  store.batch(deleteOps(list, (b) => ({ type: 'delete', coll: 'blocks', id: b.id })),
+    `Cleared ${list.length} calendar ${list.length === 1 ? 'entry' : 'entries'}`, { exact: true });
 }
 
 /**
