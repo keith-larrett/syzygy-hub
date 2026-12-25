@@ -13,7 +13,7 @@
 //   deleted (a synced block waiting for its Google event to be deleted).
 //
 // A task (Firestore `tasks`):
-//   title, jobId | projectId | neither (Inbox), phase, estMinutes, due ('YYYY-MM-DD'), priority (1 high .. 4),
+//   title, jobId | projectId (an idea list) | neither, todo and rank (lib/todo.js), phase, estMinutes, due ('YYYY-MM-DD'), priority (1 high .. 4),
 //   repeat, notes, checklist [{ text, done }], blockId, done, doneAt, carriedTo, carriedFrom, order, source.
 
 import { addDays, localDate } from './time.js';
@@ -259,7 +259,7 @@ export function parseDuration(word) {
 /**
  * Quick add (screens/17): "#mudroom p3 30m tomorrow !1 Edge-band uppers".
  *   #word   job (name, client name) or project; p3 / ph3 phase; 30m / 1h estimate;
- *   today, tomorrow, fri, 12/18 due; !1..!4 priority. Everything else is the title.
+ *   today, tomorrow, fri, 12/18 due; !1..!4 priority, or p1..p4 on a task without a job. Everything else is the title.
  * targets: [{ kind: 'job' | 'project', id, words: ['araujo', 'mudroom'] }]
  */
 export function parseQuickAdd(text, targets = [], today = localDate()) {
@@ -290,6 +290,11 @@ export function parseQuickAdd(text, targets = [], today = localDate()) {
     const day = parseDay(lw, today);
     if (day && !out.due) { out.due = day; out.matched.push(w); continue; }
     rest.push(w);
+  }
+  // Phases belong to jobs. On a task without one, "p1" to "p4" is the priority, as in Todoist.
+  if (!out.jobId && out.phase != null) {
+    if (out.phase >= 1 && out.phase <= 4) out.priority = out.phase;
+    out.phase = null;
   }
   out.title = rest.join(' ');
   return out;

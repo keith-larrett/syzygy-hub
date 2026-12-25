@@ -81,4 +81,6 @@ Past purchases and job usage from the Airtable Wood, Finishes and Hardware bases
 
 Google Calendar sync runs in the browser (`app/js/data/gcal.js`); the Cloud Functions in `functions/` only keep the Google refresh token and hand out short-lived access tokens.
 
-Open Todoist tasks import from **Settings → Import** with a `kind: "todoist"` file (never committed). Each Todoist project is mapped to a hub job or project before import; importing again refreshes rather than duplicates.
+Open Todoist tasks import from **Settings → Import** with a `kind: "todoist"` file (never committed). Each Todoist project is mapped to a hub job or an idea list before import. Importing again adds new tasks and moves ones without a job to their list; it never undoes work done in the hub.
+
+**Tasks without a job** (`app/js/lib/todo.js`, tests in `tests/todo.test.js`) are either on To-Do (`todo: true`) or an idea in a list (`todo: false`). To-Do has no dates of its own: tasks stay, by priority and then `rank` (the order dragged into), until ticked or put in a time block, and one left unfinished in a past block comes back. `due` on these is a real deadline, and scheduling never changes it. Lists are `settings.projects` (`projectId` on the task), shown at `#/lists`; a list can point at an activity so its time counts there.

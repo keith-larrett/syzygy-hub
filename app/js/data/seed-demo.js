@@ -1,6 +1,7 @@
 // Demo data from design/data/sample-data.json. Names, addresses and numbers are made up.
 // Hours and materials sit in `legacy` because time entries and stock pulls arrive in later phases.
 import { phasesFromTemplate } from './template.js';
+import { DEFAULT_PROJECTS } from '../lib/plan.js';
 
 export function demoSeed() {
   const now = new Date().toISOString();
@@ -150,6 +151,15 @@ export function demoSeed() {
     t10: tk('Cut door rails and stiles', { jobId: 'job101', phase: 4, estMinutes: 90 }),
     t11: tk('Empty shop vac and clean filters', { projectId: 'workshop', estMinutes: 15, due: dayOf(0), repeat: 'monthly', priority: 1 }),
     t12: tk('Revisit cutting dovetails on the CNC', { projectId: 'cnc' }),
+    t13: tk('Design template for laser engraved quotes', { projectId: 'workshop', todo: true, priority: 3, estMinutes: 60 }),
+    t14: tk('Archive emails into single PDF', { projectId: 'software', todo: true, priority: 2, estMinutes: 45 }),
+    t15: tk('Figure out estimate for new order', { todo: true, priority: 1, estMinutes: 30 }),
+    t16: tk('Look into replacing security camera hard drive', { projectId: 'workshop', todo: true, priority: 3 }),
+    t17: tk('Renew shop insurance', { projectId: 'business', todo: true, due: dayOf(5), estMinutes: 30 }),
+    t18: tk('80/20 pneumatic clamps for workbench', { projectId: 'pneumatic', todo: false }),
+    t19: tk('80/20 pneumatic clamps for front of workbench', { projectId: 'pneumatic', todo: false }),
+    t20: tk('Pneumatic x-axis fence for CNC', { projectId: 'pneumatic', todo: false }),
+    t21: tk('Pneumatic y-axis pop up for CNC', { projectId: 'pneumatic', todo: false }),
   };
 
   // The schedule (Phase 5), as on screen 25: dates on the jobs and their phases.
@@ -206,6 +216,6 @@ export function demoSeed() {
     stockMoves,
     purchaseOrders,
     jobCosts,
-    settings: { main: { shopRateCents: 7500, amberBand: 0.1 } },
+    settings: { main: { shopRateCents: 7500, amberBand: 0.1, projects: [...DEFAULT_PROJECTS, { id: 'pneumatic', name: 'Pneumatic Cylinder Applications', group: 'Workshop', cat: 'shop', activityId: 'workshop-improvement' }] } },
   };
 }

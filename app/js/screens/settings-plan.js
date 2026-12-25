@@ -29,28 +29,9 @@ export function calendarSection(section, s) {
       } }, l)))));
 }
 
-const CATS = ['job', 'admin', 'design', 'app', 'exer', 'read', 'pers', 'turn', 'cnc', 'shop'];
-export function projectsSection(section, s) {
-  const list = structuredClone(s.projects);
-  const save = (label) => store.saveSettings({ projects: list }, label);
-  const name = h('input.input', { placeholder: 'New project', style: { maxWidth: '260px' } });
-  const used = new Map();
-  for (const t of store.tasks()) if (t.projectId) used.set(t.projectId, (used.get(t.projectId) || 0) + 1);
-  return section('Projects', 'Buckets for tasks and blocks that aren\'t a client job: personal, workshop jigs, CNC, the business. The colour is the calendar category new blocks get.',
-    h('div', list.map((p, i) => h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--line)', flexWrap: 'wrap' } },
-      h(`span.cat-dot.cat-${p.cat || 'admin'}`),
-      h('input.input', { value: p.name, 'aria-label': 'Project name', style: { maxWidth: '260px' }, onchange: (e) => { if (e.target.value.trim()) { list[i].name = e.target.value.trim(); save('Project renamed'); } } }),
-      h('select.input', { 'aria-label': 'Calendar category', style: { width: 'auto' }, onchange: (e) => { list[i].cat = e.target.value; save('Project category changed'); } },
-        CATS.map((k) => h('option', { value: k, selected: k === (p.cat || 'admin') }, s.categories.find((c) => c.id === k)?.label || k))),
-      h('span.muted', { style: { fontSize: '13px' } }, used.get(p.id) ? `${used.get(p.id)} task${used.get(p.id) === 1 ? '' : 's'}` : ''),
-      used.get(p.id) ? null : h('button.icon-btn', { type: 'button', 'aria-label': `Remove ${p.name}`, onclick: () => { list.splice(i, 1); save(`Removed ${p.name}`); } }, icon('trash', { size: 18 }))))),
-    h('div', { style: { display: 'flex', gap: '12px', marginTop: '12px', flexWrap: 'wrap' } }, name,
-      h('button.btn', { type: 'button', onclick: () => {
-        const n = name.value.trim();
-        if (!n || list.some((p) => p.id === slug(n))) return;
-        list.push({ id: slug(n), name: n, cat: 'admin' });
-        save(`Added ${n}`);
-      } }, icon('plus', { size: 18 }), 'Add project')));
+export function projectsSection(section) {
+  return section('Idea lists', 'Lists for tasks that aren\'t a client job. They used to be called projects, and were changed here.',
+    h('a.btn', { href: '#/lists' }, icon('lists', { size: 18 }), 'Open Idea lists'));
 }
 
 export function finishingSection(section, s) {

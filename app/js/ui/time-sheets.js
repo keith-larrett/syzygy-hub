@@ -37,7 +37,7 @@ function targetPicker(s, { allJobs = false, onChange = () => {} } = {}) {
     clear(box);
     const kind = s.jobId ? 'job' : 'overhead';
     box.append(h('div.seg', { role: 'tablist', 'aria-label': 'Job or activity' },
-      h('button', { type: 'button', role: 'tab', 'aria-selected': String(kind === 'job'), onclick: () => { if (!s.jobId) { s.jobId = pickableJobs()[0]?.id || null; s.phase = s.jobId ? lastPhase(s.jobId) : null; } draw(); onChange(); } }, 'Job'),
+      h('button', { type: 'button', role: 'tab', 'aria-selected': String(kind === 'job'), onclick: () => { if (!s.jobId) { s.taskId = null; s.jobId = pickableJobs()[0]?.id || null; s.phase = s.jobId ? lastPhase(s.jobId) : null; } draw(); onChange(); } }, 'Job'),
       h('button', { type: 'button', role: 'tab', 'aria-selected': String(kind === 'overhead'), onclick: () => { s.jobId = null; s.phase = null; s.taskId = null; s.overhead ||= clock.usualActivity(); draw(); onChange(); } }, 'Activity')));
 
     if (kind === 'job') {
@@ -134,7 +134,7 @@ export function openRunningSheet() {
     actions: [
       h('button.btn', { type: 'button', onclick: () => { close(); openClockSheet(); } }, icon('switch', { size: 18 }), 'Switch'),
       h('button.btn', { type: 'button', onclick: () => {
-        clock.retarget(r.id, { jobId: s.jobId, phase: s.jobId ? s.phase : null, taskId: s.jobId ? s.taskId : null, overhead: s.jobId ? null : s.overhead, partId: s.jobId ? null : s.partId, aboutJobId: s.jobId ? null : s.aboutJobId, note: note.value.trim() });
+        clock.retarget(r.id, { jobId: s.jobId, phase: s.jobId ? s.phase : null, taskId: s.taskId || null, overhead: s.jobId ? null : s.overhead, partId: s.jobId ? null : s.partId, aboutJobId: s.jobId ? null : s.aboutJobId, note: note.value.trim() });
         close();
       } }, 'Save changes'),
       h('button.btn.primary.clock-stop', { type: 'button', onclick: () => { clock.stop(); close(); } }, icon('stop', { size: 18 }), 'Stop'),
@@ -146,12 +146,12 @@ const timeInput = (min) => h('input.input.num', { type: 'time', step: 300, value
 const readTime = (el) => { const m = el.value.match(/^(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 
 /** Add or edit a time entry. */
-export function openEntrySheet({ id = null, date = null, jobId = null, phase = null, taskId = null, overhead = null, startMin = null, endMin = null } = {}) {
+export function openEntrySheet({ id = null, date = null, jobId = null, phase = null, taskId = null, overhead = null, partId = null, startMin = null, endMin = null } = {}) {
   const t = id ? store.timeEntry(id) : null;
   if (t && isRunning(t)) { openRunningSheet(); return; }
   const s = t
     ? { jobId: t.jobId || null, phase: t.phase ?? null, taskId: t.taskId || null, overhead: t.overhead || clock.usualActivity(), partId: t.partId || null, aboutJobId: t.aboutJobId || null }
-    : { jobId: overhead ? null : (jobId || pickableJobs()[0]?.id || null), phase, taskId, overhead: overhead || clock.usualActivity(), partId: null, aboutJobId: null };
+    : { jobId: overhead ? null : (jobId || pickableJobs()[0]?.id || null), phase, taskId, overhead: overhead || clock.usualActivity(), partId, aboutJobId: null };
   if (!t && s.jobId && !s.taskId && s.phase == null) s.phase = lastPhase(s.jobId);
   const day = h('input.input.num', { type: 'date', value: t?.date || date || localDate(), style: { textAlign: 'left' } });
   const startEl = timeInput(t?.start ? minuteOfDay(t.start) : startMin);
@@ -186,7 +186,7 @@ export function openEntrySheet({ id = null, date = null, jobId = null, phase = n
       data = { date: d, start: a == null ? null : atMinute(d, a), end: a == null ? null : atMinute(d, a + m), minutes: m };
     }
     Object.assign(data, {
-      jobId: s.jobId, phase: s.jobId ? s.phase : null, taskId: s.jobId ? s.taskId : null, overhead: s.jobId ? null : s.overhead, partId: s.jobId ? null : s.partId,
+      jobId: s.jobId, phase: s.jobId ? s.phase : null, taskId: s.taskId || null, overhead: s.jobId ? null : s.overhead, partId: s.jobId ? null : s.partId,
       aboutJobId: s.jobId ? null : s.aboutJobId, note: note.value.trim(), phaseGuessed: false,
     });
     if (t) clock.saveEntry(id, data); else clock.addEntry(data);

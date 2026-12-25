@@ -19,21 +19,23 @@ import { openEntrySheet } from './time-sheets.js';
 import * as clock from '../data/clock.js';
 import { JOB_STATUSES, statusLabel } from '../lib/job-lists.js';
 import { offered, isTracked } from '../lib/activities.js';
+import { groupLists, onTodo, deadline, priorityOf } from '../lib/todo.js';
 import { REPEAT_KINDS, MAX_DAYS, repeatDates, repeatText, quarterEnd } from '../lib/repeat.js';
 
 export const isWide = () => window.matchMedia('(min-width: 1280px)').matches;
 const dayLabel = (date) => new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 
 // ---------- Shared pieces ----------
-/** Job / project / Inbox select. Value "job:ID", "proj:ID" or "". */
+/** Job / idea list / no list select. Value "job:ID", "proj:ID" or "". */
 export function ownerSelect(x, { inbox = true, onchange } = {}) {
   const cur = x.jobId ? `job:${x.jobId}` : x.projectId ? `proj:${x.projectId}` : '';
   const jobs = planner.openJobs();
   if (x.jobId && !jobs.some((j) => j.id === x.jobId) && store.job(x.jobId)) jobs.unshift(store.job(x.jobId));
+  const lists = planner.lists();
   return h('select.input', { onchange },
-    inbox ? h('option', { value: '', selected: !cur }, 'Inbox (no job or project)') : h('option', { value: '', selected: !cur }, 'Nothing linked'),
+    h('option', { value: '', selected: !cur }, inbox ? 'To-Do, no list' : 'Nothing linked'),
     h('optgroup', { label: 'Jobs' }, jobs.map((j) => h('option', { value: `job:${j.id}`, selected: cur === `job:${j.id}` }, planner.jobName(j.id)))),
-    h('optgroup', { label: 'Projects' }, store.settings().projects.map((p) => h('option', { value: `proj:${p.id}`, selected: cur === `proj:${p.id}` }, p.name))));
+    groupLists(lists).map((g) => h('optgroup', { label: `Lists: ${g.name}` }, g.lists.map((p) => h('option', { value: `proj:${p.id}`, selected: cur === `proj:${p.id}` }, p.name)))));
 }
 export function readOwner(value) {
   if (value.startsWith('job:')) return { jobId: value.slice(4), projectId: null };
@@ -116,26 +118,32 @@ function activitySelect(id, props) {
 
 /**
  * The tasks in an activity's block: any number, from any jobs. `rows` is changed in place:
- * [{ id, title, jobId, phase, len, at }], as in taskPicker. Tasks without a job show here too, when
- * they were dragged in or added from Today.
+ * [{ id, title, jobId, phase, len, at }], as in taskPicker. They can also come from To-Do or an idea list.
  */
-function manyTasks(rows, { blockLen, disabled, clockable, onchange }) {
+function manyTasks(rows, { blockLen, disabled, clockable, blk, onchange }) {
   const box = h('div', { style: { display: 'grid', gap: '10px' } });
   const step = store.settings().snapMinutes || 15;
   const same = (r, jobId, phase, x) => (x.id ? r.id === x.id : !r.id && r.jobId === jobId && r.phase === phase && r.title === x.title);
-  let adding = false; let jobId = null;
+  let adding = false; let jobId = null; // or 'todo', or 'list:ID'
+  const isJob = () => !!jobId && jobId !== 'todo' && !jobId.startsWith('list:');
+  const items = (list) => list.map((t) => ({ id: t.id, title: t.title }));
+  const choices = () => (!jobId ? [] : isJob() ? planner.openTasks(jobId)
+    : jobId === 'todo' ? planner.todoList().groups.filter((g) => g.list.length).map((g) => ({ n: null, name: g.id === 'due' ? 'Due soon' : `Priority ${g.id}`, items: items(g.list) }))
+      : [{ n: null, name: 'Ideas', items: items(ideas(jobId.slice(5))) }]);
+  const ideas = (id) => planner.listTasks(id).filter((t) => !onTodo(t));
   const row = (r) => {
     const t = r.id && store.task(r.id);
     const lens = Array.from({ length: Math.floor(600 / step) }, (_, n) => (n + 1) * step);
     if (!lens.includes(r.len)) lens.push(r.len);
     const len = h('select.input', { 'aria-label': `How long for ${r.title}`, disabled, onchange: () => { r.len = Number(len.value); onchange(); } },
       lens.sort((x, y) => x - y).map((m) => h('option', { value: m, selected: m === r.len }, span(m))));
-    const where = r.jobId ? [planner.jobName(r.jobId, { short: true }), r.phase != null ? planner.phaseName(r.jobId, r.phase) : ''].filter(Boolean).join(' · ') : t?.projectId ? planner.ownerLabel(t) : 'No job';
+    const where = r.jobId ? [planner.jobName(r.jobId, { short: true }), r.phase != null ? planner.phaseName(r.jobId, r.phase) : ''].filter(Boolean).join(' · ') : t?.projectId ? planner.ownerLabel(t) : 'To-Do';
+    const target = clockable && t && !t.done ? planner.taskClockTarget(t, blk) : null;
     return h('div.act-task',
       t ? h('label.tick', h('input', { type: 'checkbox', checked: !!t.done, disabled, 'aria-label': `Done: ${r.title}`, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) })) : null,
       h('div.act-task-text', h('span', { class: t?.done ? 'struck' : null }, r.title), h('span.muted', where)),
       len,
-      clockable && t?.jobId && !t.done ? h('button.icon-btn', { type: 'button', title: `Start the clock on this task (counts for ${planner.jobName(t.jobId, { short: true })})`, 'aria-label': `Start the clock on ${r.title}`, onclick: () => planner.startTaskClock(t) }, icon('play', { size: 18 })) : null,
+      target ? h('button.icon-btn', { type: 'button', title: `Start the clock on this task (counts for ${clock.targetLabel(target)})`, 'aria-label': `Start the clock on ${r.title}`, onclick: () => planner.startTaskClock(t, blk) }, icon('play', { size: 18 })) : null,
       disabled ? null : h('button.icon-btn', { type: 'button', title: 'Take out of block', 'aria-label': `Take "${r.title}" out of the block`, onclick: () => { rows.splice(rows.indexOf(r), 1); onchange(); draw(); } }, icon('close', { size: 16 })));
   };
   function draw(focus) {
@@ -148,20 +156,22 @@ function manyTasks(rows, { blockLen, disabled, clockable, onchange }) {
     } else {
       const jobs = planner.jobsWithTasks();
       const jobSel = h('select.input', { 'data-job': true, onchange: () => { jobId = jobSel.value || null; draw('[data-task-pick]'); } },
-        h('option', { value: '', selected: !jobId }, 'Choose a job'),
-        [...new Set(jobs.map((j) => j.status))].map((st) => h('optgroup', { label: statusLabel(st) }, jobs.filter((j) => j.status === st).map((j) => h('option', { value: j.id, selected: j.id === jobId }, planner.jobName(j.id))))));
-      const phases = jobId ? planner.openTasks(jobId) : [];
+        h('option', { value: '', selected: !jobId }, 'Choose a job or list'),
+        h('option', { value: 'todo', selected: jobId === 'todo', disabled: !planner.todoList().count }, 'To-Do'),
+        [...new Set(jobs.map((j) => j.status))].map((st) => h('optgroup', { label: statusLabel(st) }, jobs.filter((j) => j.status === st).map((j) => h('option', { value: j.id, selected: j.id === jobId }, planner.jobName(j.id))))),
+        h('optgroup', { label: 'Idea lists' }, planner.lists().filter((l) => ideas(l.id).length).map((l) => h('option', { value: `list:${l.id}`, selected: jobId === `list:${l.id}` }, l.name))));
+      const phases = choices();
       const pick = h('select.input', { 'data-task-pick': true, disabled: !jobId, onchange: () => {
         const [pi, ii] = pick.value.split(':').map(Number);
         const p = phases[pi]; const x = p.items[ii];
         const free = blockLen() - rows.reduce((n, r) => n + r.len, 0);
         const want = Math.min(planner.nextLength(x.id ? store.task(x.id) : x), Math.max(step, free));
-        rows.push({ id: x.id, title: x.title, jobId, phase: p.n, len: Math.max(step, Math.floor(want / step) * step), at: null });
+        rows.push({ id: x.id, title: x.title, jobId: isJob() ? jobId : null, phase: p.n, len: Math.max(step, Math.floor(want / step) * step), at: null });
         adding = false; jobId = null;
         onchange(); draw('[data-add]');
-      } }, h('option', { value: '', selected: true }, jobId ? 'Choose a task' : 'Pick the job first'),
-        phases.map((p, pi) => h('optgroup', { label: p.name }, p.items.map((x, ii) => h('option', { value: `${pi}:${ii}`, disabled: rows.some((r) => same(r, jobId, p.n, x)) }, x.title)))));
-      box.append(h('div.act-add', h('label.field', 'Job', jobSel), h('label.field', 'Task', pick),
+      } }, h('option', { value: '', selected: true }, jobId ? 'Choose a task' : 'Pick where it\'s from first'),
+        phases.map((p, pi) => h('optgroup', { label: p.name }, p.items.map((x, ii) => h('option', { value: `${pi}:${ii}`, disabled: rows.some((r) => same(r, isJob() ? jobId : null, p.n, x)) }, x.title)))));
+      box.append(h('div.act-add', h('label.field', 'From', jobSel), h('label.field', 'Task', pick),
         h('button.linkish', { type: 'button', style: { justifySelf: 'start' }, onclick: () => { adding = false; jobId = null; draw('[data-add]'); } }, 'Cancel')));
     }
     if (focus) box.querySelector(focus)?.focus();
@@ -282,8 +292,8 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
   const resetRows = (same) => { rows = [0, 1].map((i) => (same && first[i] ? { ...first[i] } : null)); };
   resetRows(true);
   // An activity's block: all its tasks, from any job.
-  const many = kind !== 'activity' ? [] : inBlock.map((t) => {
-    const s = taskSlot(t, sp);
+  const many = kind !== 'activity' ? [] : (own ? [own, ...inBlock] : inBlock).map((t) => {
+    const s = slotOf(t) || (t.id === b.taskId ? sp : null); // a block made for one task is all that task's
     return { id: t.id, title: t.title, jobId: t.jobId || null, phase: t.phase ?? null, at: s ? s.a - sp.a : null, len: s ? s.b - s.a : Math.min(t.estMinutes || 15, sp.b - sp.a) };
   }).sort((x, y) => (x.at ?? 1e4) - (y.at ?? 1e4));
   const wasMany = many.map((r) => r.id);
@@ -310,7 +320,7 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
       : `The tasks need ${span(picked.reduce((n, r) => n + r.len, 0))} and the block is ${span(blockLen())}.`;
   }
   function drawTasks() {
-    tasksEl = b.allDay ? h('div') : kind === 'activity' ? manyTasks(many, { blockLen, disabled: ro, clockable: !isNew, onchange: showPlan }) : st.jobId ? taskPicker(rows, { jobId: st.jobId, phase: phaseNow(), blockLen, disabled: ro, onchange: showPlan }) : h('div');
+    tasksEl = b.allDay ? h('div') : kind === 'activity' ? manyTasks(many, { blockLen, disabled: ro, clockable: !isNew, blk: b, onchange: showPlan }) : st.jobId ? taskPicker(rows, { jobId: st.jobId, phase: phaseNow(), blockLen, disabled: ro, onchange: showPlan }) : h('div');
     clear(tasksWrap).append(tasksEl, plan);
     tasksWrap.hidden = kind === 'activity' ? false : !st.jobId;
     showPlan();
@@ -399,7 +409,7 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
       h('span', { style: { flex: 1, textDecoration: t.done ? 'line-through' : 'none' } }, t.title),
       slotOf(t) ? h('span.muted.num', { style: { fontSize: '12.5px' } }, `${clockLabel(slotOf(t).a)}–${clockLabel(slotOf(t).b)}`) : null,
       ro ? null : h('button.icon-btn', { type: 'button', 'aria-label': `Take "${t.title}" out of the block`, title: 'Take out of block', onclick: () => planner.unscheduleTask(t.id, b.id) }, icon('close', { size: 16 })))),
-    ro ? null : h('button.linkish', { type: 'button', onclick: () => openTaskSheet({ draft: { jobId: b.jobId || null, projectId: b.projectId || null, phase: b.phase ?? null, due: b.date, blockId: b.id } }) }, '+ Add a task to this block'));
+    ro ? null : h('button.linkish', { type: 'button', onclick: () => openTaskSheet({ draft: { jobId: b.jobId || null, projectId: b.projectId || null, phase: b.phase ?? null, due: b.jobId ? b.date : null, blockId: b.id } }) }, '+ Add a task to this block'));
 
   async function save() {
     const a = hhmm(start.value);
@@ -561,7 +571,10 @@ export function taskForm(t, { onClose } = {}) {
   const done = h('input', { type: 'checkbox', checked: !!t.done, 'aria-label': 'Done', style: { width: '24px', height: '24px', accentColor: 'var(--brass)', flex: 'none', marginTop: '6px' }, onchange: (e) => planner.setTaskDone(id, e.target.checked) });
   const title = h('textarea.input.task-title', { rows: 2, 'aria-label': 'Task' }, t.title);
   title.addEventListener('change', () => { const v = title.value.trim(); if (v && v !== t.title) set({ title: v }, `Renamed to "${v}"`); });
-  const owner = ownerSelect(t, { onchange: (e) => set({ ...readOwner(e.target.value), phase: null }, 'Task moved') });
+  const owner = ownerSelect(t, { onchange: (e) => { const o = readOwner(e.target.value); set({ ...o, phase: null }, 'Task moved'); showFor(o); } });
+  const todo = toggleRow('On To-Do', onTodo(t), 'Off: it stays an idea in its list');
+  todo.input.addEventListener('change', () => planner.setTodo(id, todo.input.checked));
+  const showFor = (o) => { phaseField.hidden = !o.jobId; todo.el.hidden = !!o.jobId || !o.projectId; };
   const phase = phaseSelect(t.jobId, t.phase ?? null);
   phase.addEventListener('change', () => set({ phase: phase.value === '' ? null : Number(phase.value) }, 'Phase changed'));
   const est = h('input.input.num', { value: t.estMinutes ? span(t.estMinutes) : '', placeholder: '45m', style: { textAlign: 'left' } });
@@ -574,11 +587,11 @@ export function taskForm(t, { onClose } = {}) {
     est.value = minutes ? span(minutes) : '';
     set({ estMinutes: minutes }, 'Estimate changed');
   });
-  const due = h('input.input.num', { type: 'date', value: t.due || '', style: { textAlign: 'left' } });
+  const due = h('input.input.num', { type: 'date', value: deadline(t) || '', style: { textAlign: 'left' } });
   due.addEventListener('change', () => set({ due: due.value || null }, due.value ? `Due ${dayLabel(due.value)}` : 'Due date removed'));
   const repeat = h('select.input', REPEATS.map((r) => h('option', { value: r.id, selected: (t.repeat || '') === r.id }, r.label)));
   repeat.addEventListener('change', () => set({ repeat: repeat.value }, 'Repeat changed'));
-  const prio = h('select.input', [1, 2, 3, 4].map((p) => h('option', { value: p, selected: (t.priority || 4) === p }, `P${p}${p === 1 ? ' · urgent' : p === 4 ? ' · normal' : ''}`)));
+  const prio = h('select.input', [1, 2, 3, 4].map((p) => h('option', { value: p, selected: priorityOf(t) === p }, `P${p}${p === 1 ? ' · urgent' : p === 4 ? ' · normal' : ''}`)));
   prio.addEventListener('change', () => set({ priority: Number(prio.value) }, 'Priority changed'));
   const notes = h('textarea.input', { rows: 3 }, t.notes || '');
   notes.addEventListener('change', () => set({ notes: notes.value.trim() }, 'Notes changed'));
@@ -606,21 +619,25 @@ export function taskForm(t, { onClose } = {}) {
     h(`button.btn${list1.length ? '' : '.primary'}`, { type: 'button', onclick: () => openScheduleSheet(t) }, icon('calendar', { size: 18 }), list1.length ? 'Schedule and time worked' : 'Schedule'));
 
   const carried = t.carriedTo ? h('span.chip.st-warn', icon('undo'), `Carried over to ${dayLabel(t.carriedTo)}`)
-    : t.due && t.due < localDate() && !t.done ? h('span.chip.st-warn', icon('warn'), 'Unfinished') : null;
+    : deadline(t) && deadline(t) < localDate() && !t.done ? h('span.chip.st-warn', icon('warn'), t.jobId ? 'Unfinished' : 'Late') : null;
+  const phaseField = h('label.field', 'Phase', phase);
+  showFor(t);
+  const target = planner.taskClockTarget(t);
   return h('div.task-form', { style: { display: 'grid', gap: '14px' } },
     h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } }, h('p.eyebrow', { style: { flex: 1 } }, 'Task'), carried,
       onClose ? h('button.icon-btn', { type: 'button', 'aria-label': 'Close', onclick: onClose }, icon('close')) : null),
     h('div', { style: { display: 'flex', gap: '12px', alignItems: 'flex-start' } }, done, title),
-    h('div.grid.cols-2', { style: { gap: '12px' } }, h('label.field', 'Job or project', owner), h('label.field', 'Phase', phase)),
+    h('div.grid.cols-2', { style: { gap: '12px' } }, h('label.field', 'Job or list', owner), phaseField),
+    todo.el,
     h('div.grid.cols-2', { style: { gap: '12px' } }, h('label.field', 'Estimate', est, estErr), h('label.field', 'Due', due)),
     h('div.grid.cols-2', { style: { gap: '12px' } }, h('label.field', 'Repeat', repeat), h('label.field', 'Priority', prio)),
     h('label.field', 'Notes', notes),
     checklist,
     sched,
     h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
-      h('button.btn', { type: 'button', title: 'Copy to tomorrow morning (T)', onclick: () => planner.copyTaskToTomorrow(id) }, icon('undo', { size: 18 }), 'Tomorrow'),
+      h('button.btn', { type: 'button', title: t.jobId ? 'Copy to tomorrow morning (T)' : 'Put it on tomorrow morning\'s calendar', onclick: () => planner.copyTaskToTomorrow(id) }, icon('undo', { size: 18 }), 'Tomorrow'),
       h('button.btn', { type: 'button', title: 'Duplicate (D)', 'aria-label': 'Duplicate', onclick: () => planner.duplicateTask(id) }, icon('duplicate', { size: 18 })),
-      t.jobId ? h('button.btn', { type: 'button', title: 'Start the clock on this job and phase', onclick: () => clock.start({ jobId: t.jobId, phase: t.phase ?? null, taskId: t.id, note: t.title }) }, icon('play', { size: 18 }), 'Clock') : null,
+      target ? h('button.btn', { type: 'button', title: `Start the clock (counts for ${clock.targetLabel(target)})`, onclick: () => planner.startTaskClock(t) }, icon('play', { size: 18 }), 'Clock') : null,
       h('button.btn.danger', { type: 'button', 'aria-label': 'Delete', title: 'Delete', style: { marginLeft: 'auto' }, onclick: () => { planner.deleteTask(id); onClose?.(); } }, icon('trash', { size: 18 }))));
 }
 
@@ -634,7 +651,10 @@ export function openTaskSheet({ id, draft } = {}) {
   // New task: a short form, then the full editor is available from the list.
   const d = { jobId: null, projectId: null, phase: null, ...draft };
   const title = h('input.input', { placeholder: 'Task', 'aria-label': 'Task' });
-  const owner = ownerSelect(d);
+  const owner = ownerSelect(d, { onchange: () => { const o = readOwner(owner.value); todo.el.hidden = !o.projectId || !!d.blockId; } });
+  const todo = toggleRow('Put it on To-Do now', !!d.todo, 'Off: it stays an idea in its list');
+  todo.el.hidden = !d.projectId || !!d.blockId;
+  const prio = h('select.input', [1, 2, 3, 4].map((p) => h('option', { value: p, selected: p === (d.priority || 4) }, `P${p}`)));
   const est = h('input.input.num', { placeholder: '45m', style: { textAlign: 'left' } });
   const estErr = h('span.err', { role: 'alert' });
   const due = h('input.input.num', { type: 'date', value: d.due || '', style: { textAlign: 'left' } });
@@ -644,13 +664,13 @@ export function openTaskSheet({ id, draft } = {}) {
     const { minutes: m, error } = readEstimate(est.value);
     estErr.textContent = error || '';
     if (error) { est.setAttribute('aria-invalid', 'true'); est.focus(); return; }
-    planner.createTask({ title: title.value.trim(), ...o, phase: o.jobId === d.jobId ? d.phase : null, estMinutes: m, due: due.value || null, blockId: d.blockId || null });
+    planner.createTask({ title: title.value.trim(), ...o, phase: o.jobId === d.jobId ? d.phase : null, estMinutes: m, due: due.value || null, blockId: d.blockId || null, priority: Number(prio.value), ...(o.jobId ? {} : { todo: !o.projectId || !!d.blockId || todo.input.checked }) });
     close();
   };
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
   const { close } = openSheet({
     title: 'New task',
-    body: h('div', { style: { display: 'grid', gap: '14px' } }, title, h('label.field', 'Job or project', owner), h('div.grid.cols-2', h('label.field', 'Estimate', est, estErr), h('label.field', 'Due', due))),
+    body: h('div', { style: { display: 'grid', gap: '14px' } }, title, h('label.field', 'Job or list', owner), todo.el, h('div.grid.cols-3', h('label.field', 'Estimate', est, estErr), h('label.field', 'Due', due), h('label.field', 'Priority', prio))),
     actions: [h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', { type: 'button', onclick: add }, 'Add task')],
   });
   setTimeout(() => title.focus(), 50);
@@ -664,7 +684,7 @@ export function openTaskSheet({ id, draft } = {}) {
 export function openScheduleSheet(t) {
   let task = t;
   const now = () => { task = (task.id && store.task(task.id)) || task; return task; };
-  const date = h('input.input.num', { type: 'date', value: t.due && t.due >= localDate() ? t.due : localDate(), style: { textAlign: 'left' } });
+  const date = h('input.input.num', { type: 'date', value: t.jobId && t.due && t.due >= localDate() ? t.due : localDate(), style: { textAlign: 'left' } });
   const start = timeInput(planner.dayStartMin());
   const length = h('input.input.num', { value: span(planner.nextLength(t)), style: { textAlign: 'left' }, 'aria-label': 'How long' });
   const err = h('p.err', { role: 'alert', style: { margin: 0, color: 'var(--bad)' } });
@@ -691,8 +711,8 @@ export function openScheduleSheet(t) {
         h('button.icon-btn', { type: 'button', 'aria-label': `Edit time on ${dayLabel(e.date)}`, title: 'Edit', onclick: () => openEntrySheet({ id: e.id }) }, icon('edit', { size: 16 }))]))
         : [h('p.muted', { style: { margin: 0 } }, 'Nothing yet. Start the clock on this task, or add time you\'ve already worked.')]),
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' } },
-        h('button.btn', { type: 'button', onclick: () => { const id = real(); close(); clock.start({ jobId: task.jobId, phase: task.phase ?? null, taskId: id, note: task.title }); }, disabled: !task.jobId || (!!task.id && store.running()?.taskId === task.id) }, icon('play', { size: 18 }), 'Start clock'),
-        h('button.btn', { type: 'button', disabled: !task.jobId, onclick: () => openEntrySheet({ jobId: task.jobId, phase: task.phase ?? null, taskId: real() }) }, icon('plus', { size: 18 }), 'Add time worked')));
+        h('button.btn', { type: 'button', onclick: () => { const id = real(); close(); planner.startTaskClock({ ...task, id }); }, disabled: !planner.taskClockTarget(task) || (!!task.id && store.running()?.taskId === task.id) }, icon('play', { size: 18 }), 'Start clock'),
+        h('button.btn', { type: 'button', disabled: !planner.taskClockTarget(task), onclick: () => openEntrySheet({ ...planner.taskClockTarget(task), taskId: real() }) }, icon('plus', { size: 18 }), 'Add time worked')));
     clear(into);
     const options = task.id && !list.length ? store.blocksOn(date.value).filter((b) => !b.readOnly && !b.allDay) : [];
     if (options.length) {
@@ -753,14 +773,21 @@ function slotFields(t, blk) {
     h('span', { style: { fontSize: '13px' } }, 'Time in block'), a, h('span', '–'), b, msg);
 }
 
-export function taskMenu(t, at) {
+/** `list` and `place`: the tasks shown around it and what being among them means (ui/todo-list.js), to move it up and down. */
+export function taskMenu(t, at, { list = [], place = null, blk = null } = {}) {
+  const i = place ? list.findIndex((x) => x.id === t.id) : -1;
+  const listName = !t.jobId && planner.project(t.projectId)?.name;
   const items = [
     { label: 'Edit', icon: 'edit', onClick: () => openTaskSheet({ id: t.id }) },
     { label: t.done ? 'Mark not done' : 'Mark done', icon: 'check', onClick: () => planner.setTaskDone(t.id, !t.done) },
+    t.done ? null : { label: 'Priority', choices: [1, 2, 3, 4].map((p) => ({ label: `P${p}`, title: `Priority ${p}`, class: `p${p}`, current: priorityOf(t) === p, onClick: () => planner.setPriority(t.id, p) })) },
+    !listName || t.done ? null : onTodo(t) ? { label: `Back to ideas in ${listName}`, icon: 'lists', onClick: () => planner.setTodo(t.id, false) } : { label: 'Move to To-Do', icon: 'tasks', onClick: () => planner.setTodo(t.id, true) },
+    i > 0 ? { label: 'Move up', icon: 'up', onClick: () => planner.placeTask(t.id, list, i - 1, place) } : null,
+    i >= 0 && i < list.length - 1 ? { label: 'Move down', icon: 'down', onClick: () => planner.placeTask(t.id, list, i + 2, place) } : null,
     { label: 'Duplicate', icon: 'duplicate', onClick: () => planner.duplicateTask(t.id) },
-    { label: 'Copy to tomorrow morning', icon: 'undo', onClick: () => planner.copyTaskToTomorrow(t.id) },
+    { label: t.jobId ? 'Copy to tomorrow morning' : 'Put on tomorrow morning', icon: t.jobId ? 'undo' : 'calendar', onClick: () => planner.copyTaskToTomorrow(t.id) },
     { label: 'Schedule and time worked…', icon: 'calendar', onClick: () => openScheduleSheet(t) },
-    t.jobId && !t.done ? { label: 'Start clock', icon: 'play', onClick: () => planner.startTaskClock(t) } : null,
+    planner.taskClockTarget(t, blk) && !t.done ? { label: 'Start clock', icon: 'play', onClick: () => planner.startTaskClock(t, blk) } : null,
     t.jobId ? { label: 'Open job', icon: 'jobs', onClick: () => { location.hash = `#/jobs/${t.jobId}`; } } : null,
     { label: 'Delete', icon: 'trash', danger: true, onClick: () => planner.deleteTask(t.id) },
   ];

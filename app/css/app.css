@@ -468,7 +468,7 @@ div.group-row:first-child { border-top: 0; }
 .sel-panel { margin-top: 28px; position: sticky; top: 84px; }
 @media (max-width: 1000px) { .time-day { grid-template-columns: 1fr; } .sel-panel { position: static; margin-top: 0; } }
 .clip2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
-.ctx-menu { position: fixed; top: 0; left: 0; z-index: 90; }
+.ctx-menu { position: fixed; top: 0; left: 0; right: auto; width: max-content; max-width: calc(100vw - 16px); z-index: 90; }
 .menu button.danger-item { color: var(--bad); }
 
 /* Estimate vs actual */
@@ -1031,3 +1031,64 @@ textarea.claude-input { flex: 1; resize: none; min-height: 44px; height: 44px; m
 .pie-row > i { width: 12px; height: 12px; border-radius: 3px; align-self: center; }
 .pie-row .num { text-align: right; }
 .pie-part { font-size: 13px; color: var(--muted); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 2px 48px 2px 22px; }
+
+/* ---------- To-Do and idea lists ---------- */
+/* Todoist's priority colors. The group's name or "P1" always says it in words too. */
+.p1 { --p: #d1453b; --p-soft: #fbeae8; }
+.p2 { --p: #d97706; --p-soft: #fdf1df; }
+.p3 { --p: #246fe0; --p-soft: #e8f0fc; }
+.p4 { --p: #857a68; --p-soft: transparent; }
+.prio-tick { flex: none; margin: 0; }
+.prio-tick input { appearance: none; width: 20px; height: 20px; margin: 0; border: 2px solid var(--p); border-radius: 50%; background: var(--p-soft); display: grid; place-items: center; }
+.prio-tick input::after { content: ''; width: 9px; height: 5px; margin-top: -2px; border: solid transparent; border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.prio-tick:hover input:not(:checked)::after { border-color: var(--p); }
+.prio-tick input:checked { background: var(--p); }
+.prio-tick input:checked::after { border-color: #fff; }
+.todo-group { padding-bottom: 10px; border-radius: 8px; }
+.todo-group.none { padding-bottom: 4px; }
+.todo-head { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px; border-bottom: 1px solid var(--line); }
+.todo-head h3 { margin: 0; font: 600 13px/18px var(--font-ui); color: var(--heading); }
+.todo-group.none h3 { font-weight: 400; color: var(--muted); }
+.todo-group.due .todo-head { color: var(--warn); } .todo-group.due h3 { color: var(--warn); }
+.prio-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--p); background: var(--p-soft); }
+.todo-group.drop-over { outline-offset: -1px; background: var(--brass-soft); }
+.todo-row { display: flex; align-items: center; gap: 2px; min-height: 48px; border-bottom: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+.todo-row:hover { background: #FBF8F3; }
+.todo-row.selected { background: var(--brass-soft); }
+.todo-row.drop-over { outline: 0; box-shadow: inset 0 3px 0 var(--brass); }
+.todo-row.drop-over.drop-after { box-shadow: inset 0 -3px 0 var(--brass); }
+.todo-row .icon-btn { flex: none; }
+.todo-main { flex: 1; min-width: 0; padding: 7px 0; border-radius: 4px; }
+.todo-title { font-size: 14.5px; line-height: 1.35; color: var(--heading); overflow-wrap: anywhere; }
+.todo-row.done .todo-title { text-decoration: line-through; color: var(--muted); }
+.todo-meta { display: flex; flex-wrap: wrap; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.todo-meta > :not(:last-child)::after { content: '·'; margin: 0 5px; color: var(--muted); }
+.todo-resting { font-size: 12.5px; margin: 8px 4px; }
+.todo-card { padding: 8px 14px 14px; max-width: 900px; }
+.drag-ghost.todo-row { gap: 2px; padding: 0 4px; border: 1px solid var(--line); }
+.cal-tray .todo-row { background: transparent; }
+.cal-tray .todo-title { font-size: 14px; }
+.cal-tray .linkish { display: inline-flex; align-items: center; min-height: 44px; }
+.qa.small { margin-bottom: 10px; }
+.qa.small .qa-row { min-height: 44px; padding: 0 10px; border-radius: 8px; }
+.qa.small .qa-input { min-height: 42px; font-size: 14px; }
+@media (pointer: coarse) { .todo-row { min-height: 56px; } }
+.menu-choices { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; font-size: 14.5px; }
+.menu-choices > span { flex: 1; }
+.menu .menu-choices button { width: 44px; justify-content: center; padding: 0; gap: 0; color: var(--p); font-weight: 600; font-size: 13.5px; }
+.menu .menu-choices button[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--p); }
+.lists-split { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 20px; align-items: start; }
+.lists-index { padding: 10px; }
+.lists-index .eyebrow { padding: 12px 10px 6px; }
+.list-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 8px; cursor: pointer; }
+.list-row:hover { background: var(--surface-2); }
+.list-row[aria-current="page"] { background: var(--cherry-soft); }
+.list-row[aria-current="page"] .list-name { color: var(--cherry); font-weight: 600; }
+.list-name { flex: 1; min-width: 0; font-size: 14.5px; padding: 10px 0; }
+.list-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.list-head .grow { flex: 1; min-width: 0; }
+.list-head p { margin: 2px 0 0; font-size: 13.5px; }
+.idea-rows .todo-row:last-child { border-bottom: 0; }
+.btn.to-todo { flex: none; min-height: 44px; }
+.btn.to-todo.on { background: var(--good-soft); color: var(--good); border-color: transparent; }
+@media (max-width: 819px) { .list-row { min-height: 56px; } }

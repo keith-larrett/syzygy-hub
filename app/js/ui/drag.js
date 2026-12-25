@@ -53,7 +53,7 @@ export function draggable(el, { data, targets = '[data-drop]', onDrop, canDrop =
       const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest(targets);
       const target = hit && canDrop(hit, data, e) ? hit : null;
       if (target !== over) { over?.classList.remove('drop-over'); over = target; over?.classList.add('drop-over'); }
-      autoScroll(e.clientY);
+      autoScroll(e.clientX, e.clientY);
     };
     const up = () => {
       const target = over;
@@ -89,8 +89,16 @@ export function draggable(el, { data, targets = '[data-drop]', onDrop, canDrop =
   el.addEventListener('click', (e) => { if (el.dataset.justDragged) { e.stopPropagation(); e.preventDefault(); delete el.dataset.justDragged; } }, true);
 }
 
-function autoScroll(y) {
+function autoScroll(x, y) {
   const edge = 60;
+  // Over the list beside the calendar, that's what scrolls.
+  const tray = document.querySelector('.cal-tray');
+  const r = tray?.getBoundingClientRect();
+  if (r && x >= r.left && x <= r.right) {
+    if (y < Math.max(0, r.top) + edge) tray.scrollBy(0, -12);
+    else if (y > Math.min(window.innerHeight, r.bottom) - edge) tray.scrollBy(0, 12);
+    return;
+  }
   const sc = document.querySelector('.cal-scroll');
   const by = (d) => (sc ? sc.scrollBy(0, d) : window.scrollBy(0, d));
   if (y < edge + (sc ? sc.getBoundingClientRect().top : 0)) by(-12);
