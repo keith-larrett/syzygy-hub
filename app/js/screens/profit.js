@@ -49,7 +49,7 @@ export function renderProfit(root) {
     h('select.input', { 'aria-label': 'Sort', style: { width: 'auto' }, onchange: (e) => { view.sort = e.target.value; redraw(); } },
       [['risk', 'Sort: at risk first'], ['profit', 'Sort: running profit'], ['rate', view.tab === 'open' ? 'Sort: projected rate' : 'Sort: final rate'], ['recent', 'Sort: most recent'], ['name', 'Sort: name']]
         .map(([v, l]) => h('option', { value: v, selected: v === view.sort }, l))),
-    h('a.btn', { href: '#/reports' }, icon('reports', { size: 18 }), 'Shop rate')));
+    h('a.btn', { href: '#/reports/shop-rate' }, icon('reports', { size: 18 }), 'Shop rate')));
 
   const card = (label, value, note) => h('div.card.pad.stat', h('p.eyebrow', label), h('div.val', value), note ? h('div.note', note) : null);
   root.append(h('div.profit-stats',

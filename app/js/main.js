@@ -95,7 +95,9 @@ function defineRoutes() {
   route('/time', () => view('time', 'Time', renderTime));
   route('/profit', () => view('profit', 'Profit', renderProfit));
   route('/profit/:id', ({ id }) => view('profit', store.job(id)?.name || 'Profit', (r) => renderJobProfit(r, { id })));
-  route('/reports', () => view('reports', 'Shop rate', renderReports));
+  route('/reports', () => view('reports', 'Reports', (r) => renderReports(r, { tab: 'project' })));
+  route('/reports/work', () => view('reports', 'Reports', (r) => renderReports(r, { tab: 'work' })));
+  route('/reports/shop-rate', () => view('reports', 'Reports', (r) => renderReports(r, { tab: 'rate' })));
   route('/templates/:id', ({ id }) => view('settings', 'Job template', (r) => renderTemplateForm(r, { id }), { live: false }));
   route('/settings', () => view('settings', 'Settings', renderSettings));
   route('/calendar', () => view('calendar', 'Calendar', renderCalendar));

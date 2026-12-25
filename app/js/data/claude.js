@@ -276,7 +276,7 @@ const APPLY = {
   },
   shopRate(d, title) {
     store.saveSettings({ shopRateCents: d.shopRateCents }, label(title));
-    return '/reports';
+    return '/reports/shop-rate';
   },
 };
 

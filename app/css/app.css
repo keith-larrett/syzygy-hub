@@ -1049,6 +1049,47 @@ textarea.claude-input { flex: 1; resize: none; min-height: 44px; height: 44px; m
 .pie-row .num { text-align: right; }
 .pie-part { font-size: 13px; color: var(--muted); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 2px 48px 2px 22px; }
 
+/* ---------- Reports ---------- */
+.report-tabs { margin-top: 0; }
+.report-filters { display: grid; grid-template-columns: minmax(220px, 1.6fr) repeat(3, minmax(140px, 1fr)); gap: 12px 14px; align-items: end; margin-bottom: 20px; }
+.report-filters:not(:has(.wide)) { grid-template-columns: repeat(3, minmax(140px, 220px)); }
+.report-filters .err { grid-column: 1 / -1; margin: 0; color: var(--bad); font-size: 13.5px; }
+.report-filters .err:empty { display: none; }
+.report-filters .input { min-height: 44px; width: 100%; min-width: 0; }
+.report-total { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: center; margin-bottom: 20px; }
+.report-total .stat { min-width: 110px; }
+.report-total .grow { flex: 1 1 280px; min-width: 0; }
+.report-total .grow p { margin: 4px 0 0; }
+.report-do { display: flex; gap: 8px; flex-wrap: wrap; }
+.report-do .btn { min-height: 44px; }
+.report-span { margin: 0 0 12px; }
+.report-h { margin: 28px 0 12px; }
+.report-by .linkish { min-height: 44px; font-size: 14px; overflow-wrap: anywhere; }
+.report-by tbody td { padding-top: 4px; padding-bottom: 4px; }
+.sheets .s-date, .sheets .s-day, .sheets .s-in, .sheets .s-out { white-space: nowrap; }
+.sheets .s-note { white-space: pre-line; overflow-wrap: anywhere; min-width: 180px; }
+@media (max-width: 1100px) { .report-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); } .report-filters .wide { grid-column: 1 / -1; } }
+@media (max-width: 819px) {
+  .report-filters, .report-filters:not(:has(.wide)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .report-filters .field:nth-last-of-type(3) { grid-column: 1 / -1; }
+  .report-do, .report-do .btn { flex: 1 1 auto; }
+}
+/* Timesheets on a phone or upright tablet: each entry is two or three lines instead of nine columns. */
+@media screen and (max-width: 999px) {
+  .sheets, .sheets tbody, .sheets tfoot { display: block; }
+  .sheets thead { display: none; }
+  .sheets tbody tr { display: grid; grid-template-columns: auto auto auto minmax(0, 1fr) 44px; column-gap: 8px; align-items: center; padding: 8px 4px 10px 12px; border-bottom: 1px solid var(--line); }
+  .sheets tbody td { padding: 0; border: 0; }
+  .sheets .s-date { grid-area: 1 / 2; } .sheets .s-day { grid-area: 1 / 1; font-weight: 600; }
+  .sheets .s-hours { grid-area: 1 / 4; font-weight: 600; } .sheets .s-hours::after { content: ' h'; }
+  .sheets .s-act { grid-area: 1 / 5 / 3 / 6; }
+  .sheets .s-in { grid-area: 2 / 1; } .sheets .s-out { grid-area: 2 / 2; text-align: left; } .sheets .s-out::before { content: '– '; }
+  .sheets .s-run { grid-area: 2 / 3 / 3 / 5; color: var(--muted); font-size: 12.5px; } .sheets .s-run::before { content: 'Total so far '; font-family: var(--font-ui); }
+  .sheets .s-job, .sheets .s-note { grid-column: 1 / 5; margin-top: 4px; } .sheets .s-job { color: var(--secondary); font-size: 13px; } .sheets .s-job:empty, .sheets .s-note:empty { display: none; }
+  .sheets tfoot tr { display: flex; justify-content: space-between; padding: 0 44px 0 0; background: var(--surface-2); } .sheets tfoot th { border: 0; } .sheets tfoot th:nth-child(n+3) { display: none; }
+}
+@media print { .sheets tr, .report-by tr { break-inside: avoid; } .sheets th, .sheets td { padding: 6px 8px; font-size: 11.5px; } .sheets .s-note { min-width: 0; } }
+
 /* ---------- To-Do and idea lists ---------- */
 /* Todoist's priority colors. The group's name or "P1" always says it in words too. */
 .p1 { --p: #d1453b; --p-soft: #fbeae8; }
