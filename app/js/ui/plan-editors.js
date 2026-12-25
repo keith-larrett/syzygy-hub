@@ -19,7 +19,7 @@ import { openEntrySheet } from './time-sheets.js';
 import * as clock from '../data/clock.js';
 import { JOB_STATUSES, statusLabel } from '../lib/job-lists.js';
 import { offered, isTracked } from '../lib/activities.js';
-import { groupLists, onTodo, deadline, priorityOf } from '../lib/todo.js';
+import { onTodo, deadline, priorityOf } from '../lib/todo.js';
 import { REPEAT_KINDS, MAX_DAYS, repeatDates, repeatText, quarterEnd } from '../lib/repeat.js';
 
 export const isWide = () => window.matchMedia('(min-width: 1280px)').matches;
@@ -31,11 +31,10 @@ export function ownerSelect(x, { inbox = true, onchange } = {}) {
   const cur = x.jobId ? `job:${x.jobId}` : x.projectId ? `proj:${x.projectId}` : '';
   const jobs = planner.openJobs();
   if (x.jobId && !jobs.some((j) => j.id === x.jobId) && store.job(x.jobId)) jobs.unshift(store.job(x.jobId));
-  const lists = planner.lists();
   return h('select.input', { onchange },
     h('option', { value: '', selected: !cur }, inbox ? 'To-Do, no list' : 'Nothing linked'),
     h('optgroup', { label: 'Jobs' }, jobs.map((j) => h('option', { value: `job:${j.id}`, selected: cur === `job:${j.id}` }, planner.jobName(j.id)))),
-    groupLists(lists).map((g) => h('optgroup', { label: `Lists: ${g.name}` }, g.lists.map((p) => h('option', { value: `proj:${p.id}`, selected: cur === `proj:${p.id}` }, p.name)))));
+    planner.listGroups().map((g) => h('optgroup', { label: `Lists: ${g.name}` }, g.lists.map((p) => h('option', { value: `proj:${p.id}`, selected: cur === `proj:${p.id}` }, p.name)))));
 }
 export function readOwner(value) {
   if (value.startsWith('job:')) return { jobId: value.slice(4), projectId: null };

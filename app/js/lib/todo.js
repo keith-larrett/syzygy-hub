@@ -90,17 +90,28 @@ const STARTERS = {
 };
 /** The lists as saved, each with its group and activity. */
 export const listsOf = (projects = []) => projects.map((p) => ({ group: 'Personal', activityId: null, partId: null, ...STARTERS[p.id], ...p }));
-/** Lists by group, in order: [{ name, lists }]. Workshop, Personal and Business come first. */
-export function groupLists(lists) {
-  const names = [...new Set([...GROUPS, ...lists.map((l) => l.group)])];
-  return names.map((name) => ({ name, lists: lists.filter((l) => l.group === name) })).filter((g) => g.lists.length);
+/** The groups' names in order: the saved ones (settings.listGroups), then any other a list is in. */
+export const groupNames = (saved, lists) => [...new Set([...(saved || GROUPS), ...lists.map((l) => l.group)])];
+/** Lists by group, in order: [{ name, lists }]. Empty groups only when asked for. */
+export function groupLists(lists, names = groupNames(null, lists), { empty = false } = {}) {
+  return names.map((name) => ({ name, lists: lists.filter((l) => l.group === name) })).filter((g) => empty || g.lists.length);
 }
-/** Move a list next to another, into its group: after it when dragged down, before it when dragged up. */
-export function moveList(lists, id, toId) {
-  const order = groupLists(lists).flatMap((g) => g.lists);
-  const from = order.findIndex((l) => l.id === id); const to = order.findIndex((l) => l.id === toId);
-  if (from < 0 || to < 0 || from === to) return lists;
-  const [l] = order.splice(from, 1);
-  order.splice(to, 0, { ...l, group: lists.find((x) => x.id === toId).group });
-  return order;
+/** Put a list in a group, before the list `before`, or last when that's null. */
+export function placeList(lists, id, group, before = null) {
+  const l = lists.find((x) => x.id === id);
+  if (!l || before === id) return lists;
+  const rest = lists.filter((x) => x.id !== id);
+  const at = before ? rest.findIndex((x) => x.id === before) : -1;
+  rest.splice(at < 0 ? rest.length : at, 0, { ...l, group });
+  return rest;
+}
+/** One step up (-1) or down (1), into the next group from its end: [group, before], or null when there's nowhere to go. */
+export function stepList(groups, id, by) {
+  const gi = groups.findIndex((g) => g.lists.some((l) => l.id === id));
+  if (gi < 0) return null;
+  const { name, lists } = groups[gi];
+  const i = lists.findIndex((l) => l.id === id);
+  if (lists[i + by]) return [name, (by < 0 ? lists[i - 1] : lists[i + 2])?.id || null];
+  const next = groups[gi + by];
+  return next ? [next.name, by < 0 ? null : next.lists[0]?.id || null] : null;
 }

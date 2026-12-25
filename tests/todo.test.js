@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deadline, onTodo, settle, isResting, todoGroups, placeAt, byRank, listsOf, groupLists, moveList } from '../app/js/lib/todo.js';
+import { deadline, onTodo, settle, isResting, todoGroups, placeAt, byRank, listsOf, groupNames, groupLists, placeList, stepList } from '../app/js/lib/todo.js';
 import { parseQuickAdd } from '../app/js/lib/plan.js';
 
 const made = '2026-12-15T17:00:00.000Z';
@@ -75,9 +75,23 @@ test('lists: starters get a group and an activity, saved choices win, moving cha
   assert.equal(l[1].activityId, 'workshop-improvement');
   assert.equal(l[2].activityId, null);
   assert.deepEqual(groupLists(l).map((g) => [g.name, g.lists.map((x) => x.id)]), [['Workshop', ['workshop', 'prints']], ['Personal', ['personal']], ['Business', ['software']]]);
-  const m = moveList(l, 'prints', 'personal');
-  assert.equal(m.find((x) => x.id === 'prints').group, 'Personal');
-  assert.equal(m.length, 4);
+  const m = placeList(l, 'prints', 'Personal', 'personal');
+  assert.deepEqual(groupLists(m).map((g) => g.lists.map((x) => x.id)), [['workshop'], ['prints', 'personal'], ['software']]);
+  assert.deepEqual(groupLists(placeList(l, 'workshop', 'Workshop')).at(0).lists.map((x) => x.id), ['prints', 'workshop']);
+});
+
+test('lists: groups keep their saved order, an empty one stays, and steps cross into the next group', () => {
+  const l = [{ id: 'a', group: 'Home' }, { id: 'b', group: 'Shop' }, { id: 'c', group: 'Shop' }, { id: 'd', group: 'New' }];
+  const names = groupNames(['Shop', 'Empty', 'Home'], l);
+  assert.deepEqual(names, ['Shop', 'Empty', 'Home', 'New']);
+  assert.deepEqual(groupLists(l, names).map((g) => g.name), ['Shop', 'Home', 'New']);
+  const g = groupLists(l, names, { empty: true });
+  assert.deepEqual(stepList(g, 'b', -1), null);
+  assert.deepEqual(stepList(g, 'b', 1), ['Shop', null]);
+  assert.deepEqual(stepList(g, 'c', -1), ['Shop', 'b']);
+  assert.deepEqual(stepList(g, 'c', 1), ['Empty', null]);
+  assert.deepEqual(stepList(g, 'a', 1), ['New', 'd']);
+  assert.deepEqual(stepList(g, 'd', 1), null);
 });
 
 test('quick add: p1 is the priority without a job, the phase with one', () => {

@@ -1077,10 +1077,22 @@ textarea.claude-input { flex: 1; resize: none; min-height: 44px; height: 44px; m
 .menu-choices > span { flex: 1; }
 .menu .menu-choices button { width: 44px; justify-content: center; padding: 0; gap: 0; color: var(--p); font-weight: 600; font-size: 13.5px; }
 .menu .menu-choices button[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--p); }
-.lists-split { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 20px; align-items: start; }
+.lists-split { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
 .lists-index { padding: 10px; }
-.lists-index .eyebrow { padding: 12px 10px 6px; }
-.list-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 8px; cursor: pointer; }
+.list-group { padding-bottom: 6px; border-radius: 8px; }
+.list-group-head { display: flex; align-items: center; min-height: 44px; padding-left: 10px; border-radius: 8px; cursor: grab; }
+.list-group-head .eyebrow { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.list-group .icon-btn { flex: none; width: 44px; height: 44px; color: var(--muted); }
+.list-none { margin: 0; padding: 4px 10px 10px; font-size: 13.5px; }
+.lists-index > .linkish { min-height: 44px; padding: 0 10px; }
+/* Moving a list or a group: a line where it will land. */
+body:has(> .drag-ghost.list-row) .list-row.drop-over { outline: 0; box-shadow: inset 0 3px 0 var(--brass); }
+body:has(> .drag-ghost.list-row) .list-row.drop-over.drop-after { box-shadow: inset 0 -3px 0 var(--brass); }
+.drag-ghost.list-row, .drag-ghost.list-group-head { opacity: .7; }
+.drag-ghost.list-group-head { background: var(--surface); border: 1px solid var(--line); }
+body:has(> .drag-ghost.list-group-head) .list-group.drop-over { outline: 0; box-shadow: 0 -3px 0 var(--brass); }
+body:has(> .drag-ghost.list-group-head) .list-group.drop-over.drop-after { box-shadow: 0 3px 0 var(--brass); }
+.list-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 0 0 10px; border-radius: 8px; cursor: pointer; }
 .list-row:hover { background: var(--surface-2); }
 .list-row[aria-current="page"] { background: var(--cherry-soft); }
 .list-row[aria-current="page"] .list-name { color: var(--cherry); font-weight: 600; }
