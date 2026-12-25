@@ -1162,3 +1162,12 @@ body:has(> .drag-ghost.list-group-head) .list-group.drop-over.drop-after { box-s
 .btn.to-todo { flex: none; min-height: 44px; }
 .btn.to-todo.on { background: var(--good-soft); color: var(--good); border-color: transparent; }
 @media (max-width: 819px) { .list-row { min-height: 56px; } }
+
+/* Clear calendar entries */
+.clear-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.clear-head .linkish { min-height: 44px; }
+.clear-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.clear-row input { width: 20px; height: 20px; flex: none; accent-color: var(--cherry); }
+.clear-name { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.clear-name .muted { font-size: 13px; }
+.clear-sheet .sheet-foot { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); }
