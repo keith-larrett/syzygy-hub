@@ -5,6 +5,7 @@
 import * as store from './store.js';
 import { clientShort } from '../lib/format.js';
 import { localDate, entryMinutes, splitEntry, isRunning } from '../lib/time.js';
+import { activityLabel, defaultActivity } from '../lib/activities.js';
 
 const nowIso = () => new Date().toISOString();
 
@@ -16,16 +17,18 @@ export function targetLabel(t) {
     const who = clientShort(c);
     return [who, j?.name || 'Deleted job'].filter(Boolean).join(' · ');
   }
-  return overheadName(t.overhead);
+  return overheadName(t.overhead, t.partId);
 }
 export function phaseLabel(t) {
   if (t?.phase == null || !t.jobId) return '';
   const ph = store.job(t.jobId)?.phases?.find((p) => p.n === t.phase);
   return `Ph ${t.phase}${ph ? ` ${ph.name}` : ''}`;
 }
-export function overheadName(id) {
-  return store.settings().overheadCategories.find((c) => c.id === id)?.name || (id ? id.replace(/-/g, ' ') : 'Overhead');
+export function overheadName(id, partId = null) {
+  return activityLabel(store.activity(id), partId) || (id ? id.replace(/-/g, ' ') : 'Overhead');
 }
+/** The activity the clock and new entries start on. */
+export const usualActivity = () => defaultActivity(store.activities())?.id || 'shallow-work';
 
 /** Close a running entry: end now, minutes fixed. Returns the op (or a delete for a mis-tap under a minute). */
 function stopOp(t, at = nowIso()) {
@@ -34,17 +37,17 @@ function stopOp(t, at = nowIso()) {
   return { type: 'merge', coll: 'timeEntries', id: t.id, data: { end: at, minutes } };
 }
 
-/** Start the clock on a job (and phase, and task) or an overhead category. */
-export function start({ jobId = null, phase = null, taskId = null, overhead = null, note = '', aboutJobId = null }) {
+/** Start the clock on a job (and phase, and task) or an activity (and which app, say). */
+export function start({ jobId = null, phase = null, taskId = null, overhead = null, partId = null, note = '', aboutJobId = null }) {
   const at = nowIso();
   const ops = [];
   const r = store.running();
   if (r) ops.push(stopOp(r, at));
   ops.push({ type: 'create', coll: 'timeEntries', data: {
-    jobId, phase: jobId ? phase : null, taskId: jobId ? taskId : null, overhead: jobId ? null : (overhead || 'shallow-work'), aboutJobId: jobId ? null : aboutJobId,
+    jobId, phase: jobId ? phase : null, taskId: jobId ? taskId : null, overhead: jobId ? null : (overhead || usualActivity()), partId: jobId ? null : partId, aboutJobId: jobId ? null : aboutJobId,
     date: localDate(new Date(at)), start: at, end: null, minutes: null, note, approved: false, source: 'clock',
   } });
-  const label = targetLabel({ jobId, overhead });
+  const label = targetLabel({ jobId, overhead: overhead || usualActivity(), partId });
   store.batch(ops, r ? `Switched to ${label}` : `Clock started: ${label}`);
 }
 

@@ -25,6 +25,7 @@ export const SECTIONS = [
   { id: 'calendar', label: 'Calendar', icon: 'calendar' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'jobs', label: 'Jobs', icon: 'jobs' },
+  { id: 'activities', label: 'Activities', icon: 'activities' },
   { id: 'clients', label: 'Clients', icon: 'clients' },
   { id: 'inventory', label: 'Inventory', icon: 'inventory' },
   { id: 'schedule', label: 'Schedule', icon: 'schedule' },
@@ -134,7 +135,7 @@ function updateSync() {
 let clockKey = '';
 function updateClock() {
   const r = store.running();
-  const key = r ? `${r.id}|${r.jobId}|${r.phase}|${r.overhead}` : '';
+  const key = r ? `${r.id}|${r.jobId}|${r.phase}|${r.overhead}|${r.partId}` : '';
   if (key === clockKey && els.clock.childElementCount) { tick(); return; }
   clockKey = key;
   clear(els.clock); clear(els.clockPhone);

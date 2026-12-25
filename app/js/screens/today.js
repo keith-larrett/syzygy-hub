@@ -81,23 +81,24 @@ function currentCard(x, { now, isNow }) {
   const job = b.jobId && store.job(b.jobId);
   const client = job && store.client(job.clientId);
   const left = x.e - now;
-  const sub = [client?.name, b.phase != null && job ? `Phase ${b.phase} ${planner.phaseName(b.jobId, b.phase)}` : null, !job ? planner.categoryLabel(b.cat) : null].filter(Boolean).join(' · ');
-  const onThis = r && ((b.jobId && r.jobId === b.jobId) || (!b.jobId && !r.jobId));
+  const sub = [client?.name, b.phase != null && job ? `Phase ${b.phase} ${planner.phaseName(b.jobId, b.phase)}` : null, !job && b.title !== planner.blockKind(b) ? planner.blockKind(b) : null].filter(Boolean).join(' · ');
+  const onThis = planner.clockIsOn(b, r);
+  const canClock = !!planner.clockTargetFor(b);
   return h(`section.card.today-now.cat-${b.cat || 'job'}`, { oncontextmenu: (e) => { e.preventDefault(); blockMenu(b, { x: e.clientX, y: e.clientY }); } },
     h('div.today-now-top',
       h('span.now-tag', isNow ? 'Now' : 'Next'),
       h('span.num', `${clockLabel(x.a)}–${clockLabel(x.e)} · ${isNow ? `${span(left)} left` : `in ${span(x.a - now)}`}`),
       h('span.grow'),
-      h('span.cat-word', h('i.cat-dot'), planner.categoryLabel(b.cat))),
+      h('span.cat-word', h('i.cat-dot'), job ? planner.categoryLabel(b.cat) : planner.blockKind(b))),
     h('h2.today-now-title', b.title || planner.categoryLabel(b.cat)),
     sub || job ? h('p.today-now-sub', sub, job ? [' · ', h('a', { href: `#/jobs/${job.id}` }, 'Open job')] : null) : null,
     h('div.card.today-tasks',
-      tasks.map((t) => taskRow(t)),
+      tasks.map((t) => taskRow(t, { clock: !job })),
       h('button.add-row', { type: 'button', onclick: () => openTaskSheet({ draft: { jobId: b.jobId, phase: b.phase ?? null, projectId: b.projectId || null, due: b.date, blockId: b.id } }) }, icon('plus', { size: 18 }), 'Add a task to this block')),
     b.address ? h('a.today-addr', { href: mapsUrl(b.address), target: '_blank', rel: 'noopener' }, icon('pin', { size: 18 }), b.address.split('\n')[0]) : null,
     h('div.today-now-foot',
       r ? clockButtons(r, { onThis })
-        : h('button.btn.primary.lg.clock-go', { type: 'button', onclick: () => planner.startClockFor(b.id) }, icon('play', { size: 20 }), `Start clock${job ? ` on ${job.name}` : ''}`),
+        : !canClock ? null : h('button.btn.primary.lg.clock-go', { type: 'button', onclick: () => planner.startClockFor(b.id) }, icon('play', { size: 20 }), `Start clock${job ? ` on ${job.name}` : ''}`),
       h('button.btn.lg', { type: 'button', onclick: () => openBlockSheet(b) }, 'Edit block')));
 }
 
@@ -109,11 +110,13 @@ function clockButtons(r, { onThis = true } = {}) {
   ];
 }
 
-function taskRow(t) {
+/** `clock`: a Start button on the task itself, in blocks whose tasks are for different jobs. */
+function taskRow(t, { clock: withClock = false } = {}) {
   return h(`div.today-task${t.done ? '.done' : ''}`, { oncontextmenu: (e) => { e.preventDefault(); taskMenu(t, { x: e.clientX, y: e.clientY }); } },
     h('input', { type: 'checkbox', checked: !!t.done, 'aria-label': `${t.title} done`, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) }),
     h('button.today-task-text', { type: 'button', onclick: () => openTaskSheet({ id: t.id }) },
-      h('span', t.title), h('span.muted', [t.jobId ? planner.jobName(t.jobId, { short: true }) : planner.ownerLabel(t), t.phase != null ? `Ph ${t.phase}` : null, t.estMinutes ? span(t.estMinutes) : null].filter(Boolean).join(' · '))));
+      h('span', t.title), h('span.muted', [t.jobId ? planner.jobName(t.jobId, { short: true }) : planner.ownerLabel(t), t.phase != null ? `Ph ${t.phase}` : null, t.estMinutes ? span(t.estMinutes) : null].filter(Boolean).join(' · '))),
+    withClock && t.jobId && !t.done ? h('button.icon-btn', { type: 'button', title: 'Start the clock on this task', 'aria-label': `Start the clock on ${t.title}`, disabled: store.running()?.taskId === t.id, onclick: () => planner.startTaskClock(t) }, icon('play', { size: 18 })) : null);
 }
 
 // ---------- Rest of today ----------

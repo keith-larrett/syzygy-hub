@@ -7,6 +7,8 @@
 //   done, carriedTo ('YYYY-MM-DD' when copied to a later day), seriesId + seriesStep (finishing schedules),
 //   Google: gId (event id), gCal (calendar id), gEtag, gSyncedAt, gRecurring, readOnly, source ('hub' | 'google'),
 //   taskId (a block made for one task),
+//   activityId, partId (time that isn't a job's: lib/activities.js),
+//   repeatId, repeat (one day of a repeating block: lib/repeat.js),
 //   also [{ taskId, slot }] (tasks that sit here for another sitting; their first one is task.blockId),
 //   deleted (a synced block waiting for its Google event to be deleted).
 //
@@ -418,7 +420,7 @@ export function blockToEvent(b, { timeZone, tasks = [] } = {}) {
     reminders: { useDefault: false, overrides: [] },
     extendedProperties: { private: {
       hubId: b.id || '', cat: b.cat || '', jobId: b.jobId || '', phase: b.phase == null ? '' : String(b.phase),
-      projectId: b.projectId || '', fixed: b.fixed ? '1' : '', startClock: b.startClock ? '1' : '', done: b.done ? '1' : '',
+      projectId: b.projectId || '', activityId: b.activityId || '', partId: b.partId || '', fixed: b.fixed ? '1' : '', startClock: b.startClock ? '1' : '', done: b.done ? '1' : '',
     } },
   };
   if (b.allDay) {
@@ -475,6 +477,8 @@ export function eventToBlock(ev, { defaultCat = 'admin' } = {}) {
     jobId: p.jobId || null,
     phase: p.phase === '' || p.phase == null ? null : Number(p.phase),
     projectId: p.projectId || null,
+    activityId: p.activityId || null,
+    partId: p.partId || null,
     fixed: p.fixed === '1',
     startClock: p.startClock === '1',
     done: p.done === '1',
@@ -491,7 +495,7 @@ export function stripTasks(desc) {
 
 /** Do the fields Google holds differ between a block and what an event says? */
 export function differsFromEvent(b, fields) {
-  const keys = ['title', 'cat', 'date', 'allDay', 'start', 'end', 'address', 'notes', 'jobId', 'phase', 'projectId', 'fixed', 'startClock', 'done'];
+  const keys = ['title', 'cat', 'date', 'allDay', 'start', 'end', 'address', 'notes', 'jobId', 'phase', 'projectId', 'activityId', 'partId', 'fixed', 'startClock', 'done'];
   const norm = (v) => (v === undefined || v === '' || v === false ? null : v);
   return keys.some((k) => norm(b[k]) !== norm(fields[k]));
 }

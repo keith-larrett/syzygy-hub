@@ -27,7 +27,7 @@ export function catOf(t) {
   return store.settings().overheadCategories.find((c) => c.id === t.overhead)?.cat || 'admin';
 }
 function shortLabel(t) {
-  if (!t.jobId) return clock.overheadName(t.overhead);
+  if (!t.jobId) return clock.overheadName(t.overhead, t.partId);
   const j = store.job(t.jobId);
   return `${j?.name || 'Deleted job'}${t.phase != null ? ` · Ph ${t.phase}` : ''}`;
 }
@@ -86,7 +86,7 @@ export function renderTime(root) {
       h('button.linkish', { type: 'button', onclick: openRunningSheet }, `${clock.targetLabel(r)}${r.phase != null ? ` · Ph ${r.phase}` : ''}`))
       : h('div.card.pad.stat', h('p.eyebrow', 'Clock'),
         h('button.btn.primary.lg.clock-go', { type: 'button', style: { width: '100%' }, onclick: () => openClockSheet() }, icon('play', { size: 20 }), 'Start clock'),
-        h('div.note', 'Job and phase, or overhead')),
+        h('div.note', 'Job and phase, or an activity')),
     stat('Job hours', `${(sum.jobMinutes / 60).toFixed(2)} h`, sum.minutes ? `${Math.round((sum.jobMinutes / sum.minutes) * 100)}% of clocked` : 'Nothing yet'),
     stat('Overhead', `${(sum.overheadMinutes / 60).toFixed(2)} h`, ohShare == null ? `Target ${Math.round(lo * 100)}–${Math.round(hi * 100)}%`
       : `${Math.round(ohShare * 100)}% of shop hours · target ${Math.round(lo * 100)}–${Math.round(hi * 100)}%`),
@@ -209,7 +209,7 @@ export function renderTime(root) {
     },
       h('td.num', { style: { whiteSpace: 'nowrap' } }, t.start ? `${clockText(t.start)}–${running ? 'now' : t.end ? clockText(t.end) : ''}` : h('span.muted', 'No times')),
       h('td', h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px' } }, h(`span.cat-dot.cat-${catOf(t)}`),
-        h('span', t.jobId ? `${clock.targetLabel(t)}${t.phase != null ? ` · Ph ${t.phase}` : ''}` : clock.overheadName(t.overhead))),
+        h('span', t.jobId ? `${clock.targetLabel(t)}${t.phase != null ? ` · Ph ${t.phase}` : ''}` : clock.overheadName(t.overhead, t.partId))),
         t.phaseGuessed ? h('span.sub', 'Phase guessed from the note') : null,
         t.jobId && !store.billedTime(t) ? h('span.sub', 'Not billed, counts as overhead') : null,
         !t.jobId && t.aboutJobId ? h('span.sub', `Lead and design: ${store.job(t.aboutJobId)?.name || ''}`) : null),
@@ -225,7 +225,7 @@ export function renderTime(root) {
         h('span.muted', { style: { fontSize: '13.5px' } }, 'Drag an entry\'s edges in the week to change it. Right-click for split and duplicate.')),
       list.length
         ? h('div', { style: { overflowX: 'auto' } }, h('table.table',
-          h('thead', h('tr', h('th', 'Time'), h('th', 'Job, phase or overhead'), h('th', 'Note'), h('th.r', 'Hours'), h('th', h('span.sr-only', 'Actions')))),
+          h('thead', h('tr', h('th', 'Time'), h('th', 'Job, phase or activity'), h('th', 'Note'), h('th.r', 'Hours'), h('th', h('span.sr-only', 'Actions')))),
           h('tbody', rows),
           h('tfoot', h('tr', h('th', { colspan: 3 }, 'Day total'), h('th.r.num', hm(dayTotal)), h('th')))))
         : h('div.card.empty', h('p', 'Nothing clocked this day.'), h('button.btn', { type: 'button', onclick: () => openEntrySheet({ date: view.day }) }, icon('plus', { size: 18 }), 'Add time'))),

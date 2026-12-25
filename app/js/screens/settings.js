@@ -11,7 +11,6 @@ import { countText } from '../ui/template-sheets.js';
 import { APP_VERSION } from '../version.js';
 import { isHistory } from '../lib/history.js';
 import { openTsheetsImport } from './tsheets-import.js';
-import { slug } from '../lib/tsheets.js';
 import { calendarSection, googleSection, projectsSection, finishingSection } from './settings-plan.js';
 import { isTodoistFile, openTodoistImport } from './todoist-import.js';
 import { isGanttBackup, openGanttSheet } from './gantt-import.js';
@@ -124,36 +123,17 @@ export function renderSettings(root) {
             h('button.btn', { type: 'button', onclick: () => store.signOut() }, icon('signout', { size: 18 }), 'Sign out'))));
 }
 
-// Overhead categories (from TSheets jobcodes). "Not shop work" leaves a category out of the
-// overhead share and billed-hours figures (e.g. app development for other ventures).
-const CATS = ['admin', 'design', 'app', 'shop', 'turn', 'cnc', 'read', 'exer', 'pers'];
+// The categories themselves are the Activities screen (lib/activities.js).
 function overheadSection(section, s) {
-  const cats = structuredClone(s.overheadCategories);
-  const save = (label) => store.saveSettings({ overheadCategories: cats }, label);
   const [lo, hi] = s.overheadTarget || [0.3, 0.4];
   const loIn = h('input.input.num', { inputmode: 'numeric', value: String(Math.round(lo * 100)), style: { maxWidth: '90px' }, 'aria-label': 'Overhead target from (%)' });
   const hiIn = h('input.input.num', { inputmode: 'numeric', value: String(Math.round(hi * 100)), style: { maxWidth: '90px' }, 'aria-label': 'Overhead target to (%)' });
   const saveTarget = () => { const a = Number(loIn.value) / 100; const b = Number(hiIn.value) / 100; if (a >= 0 && b > a && b <= 1) store.saveSettings({ overheadTarget: [a, b] }, 'Overhead target changed'); };
   loIn.addEventListener('change', saveTarget); hiIn.addEventListener('change', saveTarget);
-  const nameIn = h('input.input', { placeholder: 'New category', style: { maxWidth: '260px' } });
-  return section('Overhead', 'Time that isn\'t billed to a job. It is built into the shop rate. These came from your TSheets jobcodes.',
-    h('div', cats.map((c, i) => h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--line)', flexWrap: 'wrap' } },
-      h(`span.cat-dot.cat-${c.cat || 'admin'}`),
-      h('input.input', { value: c.name, 'aria-label': 'Category name', style: { maxWidth: '240px' }, onchange: (e) => { if (e.target.value.trim()) { cats[i].name = e.target.value.trim(); save('Category renamed'); } } }),
-      h('select.input', { 'aria-label': 'Colour', style: { width: 'auto' }, onchange: (e) => { cats[i].cat = e.target.value; save('Category colour changed'); } },
-        CATS.map((k) => h('option', { value: k, selected: k === (c.cat || 'admin') }, k))),
-      h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', fontSize: '13px' } }, 'Shop work',
-        h('label.switch', h('input', { type: 'checkbox', checked: !c.notShop, 'aria-label': `${c.name} counts as shop work`, onchange: (e) => { cats[i].notShop = !e.target.checked; save(`${c.name}: ${e.target.checked ? 'shop work' : 'not shop work'}`); } }), h('span')))))),
-    h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', marginTop: '12px', flexWrap: 'wrap' } },
-      nameIn, h('button.btn', { type: 'button', onclick: () => {
-        const name = nameIn.value.trim();
-        if (!name || cats.some((c) => c.id === slug(name))) return;
-        cats.push({ id: slug(name), name, cat: 'admin' });
-        save(`Added ${name}`);
-      } }, icon('plus', { size: 18 }), 'Add category')),
-    h('div', { style: { display: 'flex', gap: '12px', alignItems: 'end', marginTop: '16px', flexWrap: 'wrap' } },
+  return section('Overhead', ['Time that isn\'t billed to a job. It is built into the shop rate. What it\'s spent on is listed under ', h('a', { href: '#/activities' }, 'Activities'), '.'],
+    h('div', { style: { display: 'flex', gap: '12px', alignItems: 'end', flexWrap: 'wrap' } },
       h('label.field', 'Overhead target from (%)', loIn), h('label.field', 'to (%)', hiIn),
-      h('p.muted', { style: { margin: '0 0 10px' } }, 'Shown on Time and the Shop rate report. Categories switched off as not shop work are left out.')));
+      h('p.muted', { style: { margin: '0 0 10px' } }, 'Shown on Time and the Shop rate report. Activities that aren\'t shop work are left out.')));
 }
 
 function importSection(section) {

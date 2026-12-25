@@ -6,6 +6,7 @@ import { jobActuals, jobProfit } from '../lib/profit.js';
 import { isRunning, isBilled } from '../lib/time.js';
 import { normaliseJob } from '../lib/job-lists.js';
 import { markUnbilled } from '../lib/phases.js';
+import { fromCategories } from '../lib/activities.js';
 
 const COLLECTIONS = ['clients', 'jobs', 'settings', 'items', 'stockMoves', 'purchaseOrders', 'jobCosts', 'timeEntries', 'tasks', 'blocks', 'equipment'];
 
@@ -23,6 +24,7 @@ const state = {
   blocks: new Map(),
   equipment: new Map(),
   settingsDoc: {},
+  activities: null,
   loaded: new Set(),
   pending: 0,
   online: navigator.onLine,
@@ -64,7 +66,11 @@ export function startSync(u) {
   state.user = u;
   unsubs.forEach((f) => f());
   unsubs = COLLECTIONS.map((coll) => state.backend.subscribe(coll, (docs, meta) => {
-    if (coll === 'settings') state.settingsDoc = withUnbilled(docs.find((d) => d.id === 'main') || {});
+    if (coll === 'settings') {
+      const doc = docs.find((d) => d.id === 'main') || {};
+      state.settingsDoc = withUnbilled(doc);
+      state.activities = doc.activitiesSet ? doc.overheadCategories : fromCategories(doc.overheadCategories);
+    }
     else if (coll === 'jobs') { rawJobs = new Map(docs.map((d) => [d.id, d])); state.jobs = new Map(docs.map((d) => [d.id, normaliseJob(d)])); }
     else state[coll] = new Map(docs.map((d) => [d.id, d]));
     if (coll === 'stockMoves' || coll === 'jobCosts' || coll === 'timeEntries') byJob.delete(coll);
@@ -91,7 +97,12 @@ window.addEventListener('online', () => { state.online = true; notify(); });
 window.addEventListener('offline', () => { state.online = false; notify(); });
 
 // ---------- Reads ----------
-export function settings() { return { ...DEFAULT_SETTINGS, ...state.settingsDoc }; }
+export function settings() {
+  return { ...DEFAULT_SETTINGS, ...state.settingsDoc, ...(state.activities ? { overheadCategories: state.activities, activitiesSet: true } : {}) };
+}
+/** Activities: the overhead categories, and personal time that's only scheduled (lib/activities.js). */
+export function activities() { return settings().overheadCategories; }
+export function activity(id) { return activities().find((a) => a.id === id) || null; }
 export function clients() { return [...state.clients.values()]; }
 export function client(id) { return state.clients.get(id) || null; }
 export function jobs() { return [...state.jobs.values()]; }
@@ -395,6 +406,9 @@ export function batch(ops, label) {
 export function saveSettings(patch, label = 'Settings changed') {
   apply([{ type: 'merge', coll: 'settings', id: 'main', data: stamp(patch, false) }], label);
 }
+
+/** Save the list of activities. */
+export function saveActivities(list, label) { saveSettings({ overheadCategories: list, activitiesSet: true }, label); }
 
 /** Bulk import (no undo entry; the import screen offers its own "remove imported" action). */
 export function importDocs(ops) {
