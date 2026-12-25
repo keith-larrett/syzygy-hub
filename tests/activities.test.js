@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fromCategories, offered, activityLabel, activityOfBlock, defaultActivity, workSplit } from '../app/js/lib/activities.js';
+import { fromCategories, offered, activityLabel, activityOfBlock, defaultActivity, workSplit, liveParts, placeBeside, addPart, dropPart } from '../app/js/lib/activities.js';
 import { eventToBlock, blockToEvent } from '../app/js/lib/plan.js';
 
 const list = fromCategories();
@@ -57,4 +57,24 @@ test('Deep Work and Shallow Work', () => {
   assert.deepEqual(w.types.map((t) => [t.id, t.minutes]), [['app-development', 100], ['career-capital', 90], ['job-unbilled', 30], ['shallow-jobs', 20], ['shallow-work', 15]]);
   assert.deepEqual(w.types[0].parts.map((p) => [p.name, p.minutes]), [['Syzygy Hub', 90], ['Not given', 10]]);
   assert.equal(w.types.reduce((n, t) => n + t.minutes, 0), w.shallow);
+});
+
+test('sub-categories keep their time when renamed, moved or deleted', () => {
+  const slug = (s) => s.toLowerCase().replace(/ /g, '-');
+  let a = addPart(addPart({ id: 'career-capital', name: 'Career Capital' }, 'Marquetry', slug), 'Carving', slug);
+  a = { ...a, parts: placeBeside(a.parts, 'carving', 'marquetry') };
+  assert.deepEqual(a.parts.map((p) => p.name), ['Carving', 'Marquetry']);
+  const gone = dropPart(a, 'carving', true);
+  assert.deepEqual(liveParts(gone).map((p) => p.id), ['marquetry']);
+  assert.deepEqual(liveParts(gone, 'carving').length, 2); // an entry that has it still shows it
+  const entry = [{ overhead: 'career-capital', partId: 'carving', minutes: 30, date: '2026-12-26' }];
+  assert.deepEqual(workSplit(entry, { list: [gone], jobOf: () => null }).types[0].parts, [{ id: 'carving', name: 'Carving', minutes: 30 }]);
+  assert.deepEqual(addPart(gone, 'carving', slug).parts[0], { id: 'carving', name: 'carving' }); // back, with its time
+  assert.deepEqual(dropPart(a, 'carving', false).parts.map((p) => p.id), ['marquetry']);
+});
+
+test('reordering: before or after a neighbor, and nothing lost when the target is gone', () => {
+  const l = ['a', 'b', 'c'].map((id) => ({ id }));
+  const ids = (x) => x.map((y) => y.id).join('');
+  assert.deepEqual([ids(placeBeside(l, 'a', 'c', true)), ids(placeBeside(l, 'c', 'a')), ids(placeBeside(l, 'a', 'b', true)), ids(placeBeside(l, 'a', 'x'))], ['bca', 'cab', 'bac', 'abc']);
 });

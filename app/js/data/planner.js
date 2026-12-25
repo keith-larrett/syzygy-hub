@@ -485,6 +485,17 @@ export function jobAddress(jobId) {
 }
 /** What a block for a job is called when it has no name of its own (the calendar shows its phase under it). */
 export const blockTitle = (jobId) => store.job(jobId)?.name || '';
+/** Save the list of activities. Blocks named after one that's renamed follow, unless they have their own name. */
+export function saveActivities(list, label) {
+  const renamed = store.blocks().filter((b) => b.activityId && !b.readOnly).flatMap((b) => {
+    const now = activityLabel(list.find((a) => a.id === b.activityId), b.partId);
+    return now && now !== b.title && b.title === activityTitle(b.activityId, b.partId) ? [{ type: 'merge', coll: 'blocks', id: b.id, data: { title: now } }] : [];
+  });
+  store.batch([{ type: 'merge', coll: 'settings', id: 'main', data: { overheadCategories: list, activitiesSet: true } }, ...renamed], label);
+}
+/** Is anything filed under this sub-category: time, a block or an idea list? */
+export const partInUse = (activityId, partId) => store.timeEntries().some((t) => t.overhead === activityId && t.partId === partId)
+  || store.blocks().some((b) => b.activityId === activityId && b.partId === partId) || lists().some((l) => l.activityId === activityId && l.partId === partId);
 export const activityTitle = (id, partId) => activityLabel(store.activity(id), partId);
 /**
  * Save the block form as one undo step: the block and the tasks picked for it.

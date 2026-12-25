@@ -168,7 +168,7 @@ test('shop rate report: pooled rate, by type, overrun, billed share and overhead
   assert.equal(r.missingQuote, 1);
   near(r.average, (800000 + 500000) / 170 * 1);
   assert.equal(r.status, 'good');
-  assert.deepEqual(r.byType.map((t) => [t.type, t.status]), [['$$', 'good'], ['★ Career Capital', 'warn']]);
+  assert.deepEqual(r.byType.map((t) => [t.type, t.status]), [['$$', 'good'], ['Career Capital', 'warn']]);
   assert.equal(r.overrun[0].name, 'Doors');
   near(r.overrun[0].ratio, (2220 - 960) / 960, 0.001);
   assert.equal(r.billed.share, 0.64);

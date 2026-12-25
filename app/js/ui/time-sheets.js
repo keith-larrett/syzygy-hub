@@ -9,7 +9,7 @@ import { hours, clientShort, parseHours, HOURS_LIKE } from '../lib/format.js';
 import { pickableJobs } from './stock-sheets.js';
 import { openSheet, confirmSheet } from './sheet.js';
 import { isDone } from '../lib/job-lists.js';
-import { offered } from '../lib/activities.js';
+import { offered, liveParts } from '../lib/activities.js';
 
 function jobLabel(j) {
   const c = store.client(j.clientId);
@@ -79,9 +79,9 @@ function targetPicker(s, { allJobs = false, onChange = () => {} } = {}) {
         return h('button.filter.job-chip', { type: 'button', role: 'radio', 'aria-checked': String(on), 'aria-pressed': String(on), onclick: () => { if (s.overhead !== c.id) s.partId = null; s.overhead = c.id; draw(); onChange(); } },
           h(`span.cat-dot.cat-${c.cat || 'admin'}`), c.name);
       })));
-      const parts = store.activity(s.overhead)?.parts || [];
+      const parts = liveParts(store.activity(s.overhead), s.partId);
       if (parts.length) {
-        box.append(h('label.field', 'Which one',
+        box.append(h('label.field', 'Sub-category',
           h('select.input', { onchange: (e) => { s.partId = e.target.value || null; onChange(); } },
             h('option', { value: '', selected: !s.partId }, 'Not given'),
             parts.map((x) => h('option', { value: x.id, selected: x.id === s.partId }, x.name)))));

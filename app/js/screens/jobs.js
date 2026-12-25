@@ -3,7 +3,7 @@ import { h, clear, append } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 import { money } from '../lib/format.js';
 import * as store from '../data/store.js';
-import { JOB_STATUSES, OPEN_STATUSES, JOB_SORTS, filterJobRows, sortJobRows, nextSort, workTypeLabel } from '../lib/job-lists.js';
+import { JOB_STATUSES, OPEN_STATUSES, JOB_SORTS, OLD_WORK_TYPES, filterJobRows, sortJobRows, nextSort, workTypeLabel } from '../lib/job-lists.js';
 import { rateChip, jobStatusChip, jobTypeText, profitText, hoursBar } from '../ui/bits.js';
 import { navigate } from '../lib/router.js';
 
@@ -21,7 +21,9 @@ export function renderJobs(root) {
   const all = store.jobs().map((job) => ({ job, client: store.client(job.clientId) }));
   const openCount = all.filter((r) => OPEN_STATUSES.has(r.job.status)).length;
   const workTypes = store.settings().workTypes;
-  for (const id of view.types) if (!workTypes.some((t) => t.id === id)) view.types.delete(id);
+  // The old types only have a tab while some job still has one.
+  const tabTypes = [...workTypes, ...OLD_WORK_TYPES.filter((t) => all.some((r) => r.job.jobType === t.id))];
+  for (const id of view.types) if (!tabTypes.some((t) => t.id === id)) view.types.delete(id);
 
   const { statuses, types, q } = view;
   const rows = sortJobRows(filterJobRows(all, view, workTypes), view.sort, view.desc, workTypes);
@@ -65,7 +67,7 @@ export function renderJobs(root) {
       h('div.chips.scroll-phone', { role: 'group', 'aria-label': 'Job status, pick one or more' },
         JOB_STATUSES.map((s) => tab(statuses, s.id, s.label, forStatus.filter((r) => r.job.status === s.id).length))),
       h('div.chips.scroll-phone', { role: 'group', 'aria-label': 'Job type, pick one or more' },
-        workTypes.map((t) => tab(types, t.id, workTypeLabel(t.id, workTypes), forType.filter((r) => r.job.jobType === t.id).length))),
+        tabTypes.map((t) => tab(types, t.id, workTypeLabel(t.id, workTypes), forType.filter((r) => r.job.jobType === t.id).length))),
       h('div.jobs-find',
         h('label.search', icon('search', { size: 18 }),
           h('input', { type: 'search', placeholder: 'Filter jobs', 'aria-label': 'Filter jobs', value: q,

@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS } from './template.js';
 import { newId } from '../lib/ids.js';
 import { jobActuals, jobProfit } from '../lib/profit.js';
 import { isRunning, isBilled } from '../lib/time.js';
-import { normaliseJob } from '../lib/job-lists.js';
+import { normaliseJob, currentWorkTypes } from '../lib/job-lists.js';
 import { markUnbilled } from '../lib/phases.js';
 import { fromCategories } from '../lib/activities.js';
 
@@ -98,7 +98,9 @@ window.addEventListener('offline', () => { state.online = false; notify(); });
 
 // ---------- Reads ----------
 export function settings() {
-  return { ...DEFAULT_SETTINGS, ...state.settingsDoc, ...(state.activities ? { overheadCategories: state.activities, activitiesSet: true } : {}) };
+  const s = { ...DEFAULT_SETTINGS, ...state.settingsDoc, ...(state.activities ? { overheadCategories: state.activities, activitiesSet: true } : {}) };
+  s.workTypes = currentWorkTypes(s.workTypes);
+  return s;
 }
 /** Activities: the overhead categories, and personal time that's only scheduled (lib/activities.js). */
 export function activities() { return settings().overheadCategories; }
@@ -406,9 +408,6 @@ export function batch(ops, label) {
 export function saveSettings(patch, label = 'Settings changed') {
   apply([{ type: 'merge', coll: 'settings', id: 'main', data: stamp(patch, false) }], label);
 }
-
-/** Save the list of activities. */
-export function saveActivities(list, label) { saveSettings({ overheadCategories: list, activitiesSet: true }, label); }
 
 /** Bulk import (no undo entry; the import screen offers its own "remove imported" action). */
 export function importDocs(ops) {
