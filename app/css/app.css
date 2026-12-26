@@ -621,7 +621,13 @@ div.group-row:first-child { border-top: 0; }
 .block-form .input:disabled, .block-form select:disabled { background: var(--surface-2); color: var(--secondary); }
 
 .cal-tray { position: sticky; top: 84px; max-height: calc(100dvh - 104px); overflow-y: auto; padding-right: 4px; }
-.tray-group { margin: 14px 0 6px; }
+.cal-tray .fold-all { flex-wrap: wrap; margin-bottom: 6px; }
+.tray-job { border-top: 1px solid var(--line); padding: 2px 0 4px; }
+.tray-group .fold-btn, .tray-phase .fold-btn { width: 100%; gap: 6px; padding: 0 4px; }
+.tray-group .fold-btn { font-family: var(--font-data); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tray-phase .fold-btn { font-size: 14px; padding-left: 10px; }
+.tray-group .fold-count { margin-left: auto; }
+.tray-job .tray-task { margin-left: 16px; }
 .tray-task { display: flex; gap: 10px; align-items: flex-start; padding: 8px 6px 8px 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); margin-bottom: 6px; cursor: grab; min-height: 44px; }
 .tray-task:hover { border-color: var(--border); }
 .tray-task input { width: 18px; height: 18px; accent-color: var(--brass); margin-top: 2px; flex: none; }

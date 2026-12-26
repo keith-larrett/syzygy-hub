@@ -28,3 +28,4 @@
 - A repeating time block is one ordinary block per day sharing a `repeatId` (`lib/repeat.js`), so a day can be moved or deleted alone. Changing the later days leaves alone any day changed by hand.
 - A task without a job is on To-Do or an idea in a list (`lib/todo.js`, read with `planner.todoList` / `planner.listTasks`). Its `due` is a real deadline only: scheduling, dropping or "Tomorrow" must never set it. Tasks from before v0.11.0 have no `todo` field; `onTodo` works it out, and nothing bulk-rewrites them.
 - Idea lists and their groups are Keith's to name and order: change them only through `planner.saveLists` and the group functions beside it. A Todoist import follows a list by where its tasks are now, never by name first, and never moves a task that has `todo` set.
+- Lists of jobs' tasks (Tasks > By job, the calendar sidebar) go by job, then named phase, in the job page's order (`tasksByPhase` in `lib/phases.js`), and fold with `jobFolds` (`ui/job-folds.js`).
