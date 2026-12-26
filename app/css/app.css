@@ -673,7 +673,14 @@ div.group-row.foldable { padding: 4px; }
 .fold-name { min-width: 0; overflow-wrap: anywhere; }
 .task-table tbody + tbody tr.group-row.foldable th { border-top: 1px solid var(--line); }
 .fold-count { margin-left: 6px; white-space: nowrap; text-transform: none; letter-spacing: 0; }
-div.group-row .fold-btn { width: 100%; min-height: 56px; }
+div.group-row .fold-btn, div.phase-row .fold-btn { width: 100%; min-height: 56px; }
+.fold-btn.phase { font: 600 15px var(--font-ui); color: var(--heading); }
+.fold-btn.phase .fold-count { font: 12.5px var(--font-ui); color: var(--muted); }
+.task-table tr.phase-row th { padding: 2px 12px 2px 28px; text-align: left; background: var(--surface); border-bottom: 1px solid var(--line); }
+.task-table tr.phase-row td { padding-top: 2px; padding-bottom: 2px; color: var(--secondary); }
+.task-table.by-job .task-row td:first-child { padding-left: 62px; }
+div.phase-row { padding: 0 4px 0 12px; border-top: 1px solid var(--line); }
+div.phase-row ~ .swipe .task-prow { padding-left: 24px; }
 div.group-row .fold-count { margin-left: auto; }
 .muted-row td, .muted-row { color: var(--muted); }
 .muted-row .title, .muted-row .tp-title { color: var(--muted); font-weight: 400; }

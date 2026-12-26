@@ -8,13 +8,16 @@ import * as store from '../data/store.js';
 import * as planner from '../data/planner.js';
 import { localDate, addDays } from '../lib/time.js';
 import { span, clockLabelAmPm } from '../lib/plan.js';
+import { tasksByPhase } from '../lib/phases.js';
+import { plural } from '../lib/format.js';
 import { taskForm, taskMenu, openTaskSheet } from '../ui/plan-editors.js';
 import { todoGroupsEl, todoRow, quickAdd, dueText } from '../ui/todo-list.js';
 
 const view = { mode: 'todo', selected: null, showDone: false, draft: {} };
-// Jobs folded shut on By job, kept on this device.
+// Jobs (by id) and phases (by phaseKey) folded shut on By job, kept on this device.
 const FOLD_KEY = 'hub-tasks-folded';
 const folded = new Set((() => { try { return JSON.parse(localStorage.getItem(FOLD_KEY)) || []; } catch { return []; } })());
+const phaseKey = (jobId, p) => `${jobId}/${p.n ?? 'loose'}`;
 const rememberFolds = () => localStorage.setItem(FOLD_KEY, JSON.stringify([...folded]));
 const wide = () => window.matchMedia('(min-width: 1100px)').matches;
 const phone = () => window.matchMedia('(max-width: 819px)').matches;
@@ -45,14 +48,13 @@ export function renderTasks(root) {
   // ---- Groups ----
   const shown = all.filter((t) => view.showDone || isOpen(t) || (t.carriedTo && t.due >= addDays(today, -1)));
   const groups = [];
-  const byPhase = (a, b) => (a.phase ?? 99) - (b.phase ?? 99) || (a.order ?? 0) - (b.order ?? 0);
   const byDue = (a, b) => (due(a) || '9999').localeCompare(due(b) || '9999') || (a.priority || 4) - (b.priority || 4);
   if (view.mode === 'job') {
     const jobIds = new Set(shown.filter((t) => t.jobId).map((t) => t.jobId));
     const order = [...planner.openJobs().map((j) => j.id), ...[...jobIds].filter((id) => !planner.openJobs().some((j) => j.id === id))];
     for (const id of order) {
-      const list = shown.filter((t) => t.jobId === id);
-      if (list.length) groups.push({ label: planner.jobName(id), jobId: id, list: list.sort(byPhase) });
+      const phases = tasksByPhase(store.job(id)?.phases, all.filter((t) => t.jobId === id), (t) => shown.includes(t));
+      if (phases.length) groups.push({ label: planner.jobName(id), jobId: id, phases, list: phases.flatMap((p) => p.list) });
     }
   } else if (view.mode === 'today') {
     const od = shown.filter((t) => due(t) && due(t) < today && !t.carriedTo);
@@ -84,17 +86,33 @@ export function renderTasks(root) {
   function isFolded(g) { return !!g.jobId && folded.has(g.jobId); }
   function refold(focus) { rememberFolds(); redraw(); root.querySelector(focus)?.focus({ preventScroll: true }); }
   function foldAllButtons() {
+    // Collapsing folds the phases too, so a job opened afterwards shows its phases first.
     const ids = groups.map((g) => g.jobId);
+    const keys = groups.flatMap((g) => [g.jobId, ...g.phases.map((p) => phaseKey(g.jobId, p))]);
     return h('div.fold-all',
-      h('button.btn.small#fold-expand', { type: 'button', disabled: !ids.some((id) => folded.has(id)), onclick: () => { ids.forEach((id) => folded.delete(id)); refold('#fold-collapse'); } }, icon('chevronDown', { size: 18 }), 'Expand all'),
-      h('button.btn.small#fold-collapse', { type: 'button', disabled: ids.every((id) => folded.has(id)), onclick: () => { ids.forEach((id) => folded.add(id)); refold('#fold-expand'); } }, icon('chevronRight', { size: 18 }), 'Collapse all'));
+      h('button.btn.small#fold-expand', { type: 'button', disabled: !keys.some((k) => folded.has(k)), onclick: () => { keys.forEach((k) => folded.delete(k)); refold('#fold-collapse'); } }, icon('chevronDown', { size: 18 }), 'Expand all'),
+      h('button.btn.small#fold-collapse', { type: 'button', disabled: ids.every((id) => folded.has(id)), onclick: () => { keys.forEach((k) => folded.add(k)); refold('#fold-expand'); } }, icon('chevronRight', { size: 18 }), 'Collapse all'));
+  }
+  function foldToggle(key, cls, ...content) {
+    const shut = folded.has(key);
+    return h(`button.fold-btn${cls}`, { type: 'button', 'data-fold': key, 'aria-expanded': String(!shut),
+      onclick: () => { if (shut) folded.delete(key); else folded.add(key); refold(`[data-fold="${CSS.escape(key)}"]`); } },
+      icon(shut ? 'chevronRight' : 'chevronDown', { size: 20 }), content);
   }
   function foldButton(g) {
-    const shut = isFolded(g);
     const n = g.list.filter(isOpen).length;
-    return h('button.fold-btn', { type: 'button', 'data-fold': g.jobId, 'aria-expanded': String(!shut),
-      onclick: () => { if (shut) folded.delete(g.jobId); else folded.add(g.jobId); refold(`[data-fold="${CSS.escape(g.jobId)}"]`); } },
-      icon(shut ? 'chevronRight' : 'chevronDown', { size: 20 }), h('span.fold-name', g.label), h('span.fold-count', n ? `${n} open` : 'All done'));
+    return foldToggle(g.jobId, '', h('span.fold-name', g.label), h('span.fold-count', n ? `${n} open` : 'All done'));
+  }
+  function phaseButton(g, p) {
+    return foldToggle(phaseKey(g.jobId, p), '.phase', h('span.fold-name', p.name || 'Phase'),
+      p.billable ? null : h('span.fold-count', 'not billed'),
+      folded.has(phaseKey(g.jobId, p)) ? h('span.fold-count', plural(p.list.length, 'task')) : null);
+  }
+  /** A group's rows. A job's go under its phases, as on the job page, unless it has none. */
+  function groupRows(g, phaseHead, taskRow) {
+    if (isFolded(g)) return null;
+    if (!g.phases || g.phases.every((p) => p.loose)) return g.list.map(taskRow);
+    return g.phases.map((p) => [phaseHead(g, p), folded.has(phaseKey(g.jobId, p)) ? null : p.list.map(taskRow)]);
   }
 
   // ---- To-Do ----
@@ -106,13 +124,16 @@ export function renderTasks(root) {
 
   // ---- Laptop and tablet: table ----
   function table(gs) {
-    return h('div', { style: { overflowX: 'auto' } }, h('table.table.task-table',
-      h('thead', h('tr', h('th', { style: { width: '44px' } }, h('span.sr-only', 'Done')), h('th', 'Task'), h('th', 'Phase'), h('th.r', 'Estimate'), h('th', 'Due'), h('th', 'Priority'), h('th', 'Scheduled'), h('th', h('span.sr-only', 'Actions')))),
+    const byJob = view.mode === 'job'; // phases are headings there, not a column
+    const phaseHead = (g, p) => h('tr.phase-row', h('th', { colspan: 2, scope: 'rowgroup' }, phaseButton(g, p)),
+      h('td.r.num', p.estMinutes ? h('span', { title: 'Estimate for the phase' }, span(p.estMinutes)) : ''), h('td', { colspan: 4 }));
+    return h('div', { style: { overflowX: 'auto' } }, h(`table.table.task-table${byJob ? '.by-job' : ''}`,
+      h('thead', h('tr', h('th', { style: { width: byJob ? '92px' : '44px' } }, h('span.sr-only', 'Done')), h('th', 'Task'), byJob ? null : h('th', 'Phase'), h('th.r', 'Estimate'), h('th', 'Due'), h('th', 'Priority'), h('th', 'Scheduled'), h('th', h('span.sr-only', 'Actions')))),
       gs.map((g) => h('tbody',
-        h(`tr.group-row${g.jobId ? '.foldable' : ''}`, h('th', { colspan: 8 }, g.jobId
+        h(`tr.group-row${g.jobId ? '.foldable' : ''}`, h('th', { colspan: byJob ? 7 : 8 }, g.jobId
           ? h('div.fold-head', foldButton(g), h('a', { href: `#/jobs/${g.jobId}` }, 'Open job'))
           : g.label)),
-        isFolded(g) ? null : g.list.map((t) => row(t))))));
+        groupRows(g, phaseHead, row)))));
   }
   function row(t) {
     const list = planner.sittings(t);
@@ -131,7 +152,7 @@ export function renderTasks(root) {
         t.repeat ? h('span.muted', { title: 'Repeats', style: { marginLeft: '6px' } }, '↻') : null,
         t.checklist?.length ? h('span.num.muted', { style: { marginLeft: '8px', fontSize: '12.5px' } }, `${t.checklist.filter((c) => c.done).length}/${t.checklist.length}`) : null,
         view.mode !== 'job' && (t.jobId || t.projectId) ? h('span.sub', planner.ownerLabel(t)) : null),
-      h('td.num', t.phase != null ? `Ph ${t.phase}` : h('span.muted', '—')),
+      view.mode === 'job' ? null : h('td.num', t.phase != null ? `Ph ${t.phase}` : h('span.muted', '—')),
       h('td.r.num', t.estMinutes ? span(t.estMinutes) : ''),
       h(`td.num${late ? '.neg' : ''}`, due(t) ? dueText(due(t)) : ''),
       h(`td.num${t.priority === 1 ? '.neg' : ''}`, t.priority && t.priority < 4 ? `P${t.priority}` : h('span.muted', 'P4')),
@@ -159,11 +180,11 @@ export function renderTasks(root) {
   function phoneList(gs) {
     return h('div', gs.map((g) => h('div.card', { style: { marginBottom: '14px', overflow: 'hidden' } },
       g.jobId ? h('div.group-row.foldable', foldButton(g)) : h('div.group-row', g.label),
-      isFolded(g) ? null : g.list.map((t) => phoneRow(t)))));
+      groupRows(g, (_, p) => h('div.phase-row', phaseButton(g, p)), phoneRow))));
   }
   function phoneRow(t) {
     const late = due(t) && due(t) < today && isOpen(t);
-    const meta = [t.phase != null ? `Ph ${t.phase}` : null, t.estMinutes ? span(t.estMinutes) : null, due(t) ? dueText(due(t)) : null, t.priority < 4 ? `P${t.priority}` : null].filter(Boolean).join(' · ');
+    const meta = [t.phase != null && view.mode !== 'job' ? `Ph ${t.phase}` : null, t.estMinutes ? span(t.estMinutes) : null, due(t) ? dueText(due(t)) : null, t.priority < 4 ? `P${t.priority}` : null].filter(Boolean).join(' · ');
     const inner = h(`div.task-prow${t.carriedTo || t.done ? '.muted-row' : ''}`,
       h('label.tick', h('input', { type: 'checkbox', checked: !!t.done, 'aria-label': `Done: ${t.title}`, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) })),
       h('button.tp-main', { type: 'button', onclick: () => openTaskSheet({ id: t.id }) },

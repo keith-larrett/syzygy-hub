@@ -59,6 +59,25 @@ export function toDraft(phases = [], tasks = []) {
   return draft;
 }
 
+/**
+ * A job's real tasks in the same phases and order as the job page, for lists elsewhere:
+ * [{ n, name, billable, estMinutes, loose, list: [task] }]. Phases with nothing to show are left out.
+ * `tasks` is all of the job's; `show` picks the ones wanted. A task carried over to another day isn't
+ * on the job page, so it goes last in its phase.
+ */
+export function tasksByPhase(phases = [], tasks = [], show = () => true) {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const out = toDraft(phases, tasks).filter((p) => p.on !== false)
+    .map((p) => ({ n: p.n, name: p.name, billable: p.billable !== false, estMinutes: p.estMinutes || 0, loose: !!p.loose, list: p.items.filter((i) => i.task).map((i) => byId.get(i.task.id)) }));
+  for (const t of tasks) {
+    if (isLive(t)) continue;
+    let p = out.find((x) => !x.loose && x.n === t.phase) || out.find((x) => x.loose);
+    if (!p) out.push(p = { n: null, name: 'No phase', billable: true, estMinutes: 0, loose: true, list: [] });
+    p.list.push(t);
+  }
+  return out.map((p) => ({ ...p, list: p.list.filter(show) })).filter((p) => p.list.length);
+}
+
 /** Back to the saved shape: blank tasks are dropped, titles trimmed. */
 export function fromDraft(draft) {
   return draft.filter((p) => !p.loose).map(({ items, hoursText, ...p }) => ({ ...p, name: p.name.trim(), steps: items.map((i) => i.title.trim()).filter(Boolean) }));

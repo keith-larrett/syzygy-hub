@@ -1,7 +1,7 @@
 // Editing phases and tasks on the job form: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toDraft, fromDraft, nextPhaseNumber, movePhase, moveItem, taskChanges, relistTask, phaseMinutes, templatePhases, putTemplate, applyTemplate } from '../app/js/lib/phases.js';
+import { toDraft, fromDraft, nextPhaseNumber, movePhase, moveItem, taskChanges, relistTask, phaseMinutes, templatePhases, putTemplate, applyTemplate, tasksByPhase } from '../app/js/lib/phases.js';
 
 const phases = () => [
   { n: 0, name: 'Lead and design', on: true, billable: false, estMinutes: 0, steps: ['Measure'] },
@@ -150,4 +150,19 @@ test('"not billed" travels with the template', () => {
   const job = toDraft([{ n: 1, name: 'Preliminaries', on: true, billable: true, steps: [] }]);
   assert.deepEqual(applyTemplate(job, t, { mode: 'replace' }).map((p) => [p.n, p.billable]), [[1, false], [2, true]]);
   assert.equal(applyTemplate(job, t, { mode: 'add' })[0].billable, true);
+});
+
+test('tasksByPhase: same phases and order as the job page, carried-over last, empty phases left out', () => {
+  const phases = [
+    { n: 4, name: 'Prelims', on: true, billable: false, steps: ['Order', 'Draw'] },
+    { n: 1, name: 'Build', on: true, estMinutes: 120, steps: ['Cut'] },
+    { n: 2, name: 'Finish', on: true, steps: ['Sand'] },
+  ];
+  const t = (id, title, phase, more = {}) => ({ id, title, phase, done: false, ...more });
+  const tasks = [t('a', 'Cut', 1), t('b', 'Draw', 4), t('c', 'Order', 4), t('d', 'Extra', 1), t('e', 'Sand', 2, { done: true }), t('f', 'Cut', 1, { carriedTo: '2026-12-27' }), t('g', 'Call', null)];
+  const got = tasksByPhase(phases, tasks, (x) => !x.done);
+  assert.deepEqual(got.map((p) => [p.name, p.list.map((x) => x.id)]), [['Prelims', ['c', 'b']], ['Build', ['a', 'd', 'f']], ['No phase', ['g']]]);
+  assert.equal(got[0].billable, false);
+  assert.equal(got[1].estMinutes, 120);
+  assert.deepEqual(tasksByPhase(undefined, [t('z', 'Only', 3, { carriedTo: '2026-12-27' })]).map((p) => p.name), ['No phase']);
 });
