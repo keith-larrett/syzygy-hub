@@ -8,6 +8,7 @@ import { rateChip, profitText } from '../ui/bits.js';
 import { navigate } from '../lib/router.js';
 import { confirmSheet } from '../ui/sheet.js';
 import { classify } from '../lib/profit.js';
+import { clientsMissingInfo } from './contacts-fill.js';
 
 const listState = { q: '', showAll: false };
 
@@ -36,6 +37,7 @@ export function renderClients(root, { id } = {}) {
   if (!id && !phone && list.length) { navigate(`/clients/${list[0].c.id}`, { replace: true }); return; }
   const selected = id ? all.find((s) => s.c.id === id) : null;
 
+  const gaps = clientsMissingInfo().length;
   const listPane = h('section', { style: { width: phone ? '100%' : 'clamp(280px, 28vw, 340px)', flex: 'none', borderRight: phone ? '0' : '1px solid var(--line)', padding: phone ? '0' : '24px 14px', overflowY: 'auto' }, 'aria-label': 'Client list' },
     h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', padding: '0 6px 14px' } },
       h('h1.disp', { style: { font: 'var(--type-display-l)', flex: 1 } }, 'Clients'),
@@ -43,6 +45,7 @@ export function renderClients(root, { id } = {}) {
     h('label.search', { style: { margin: '0 6px 12px' } }, icon('search', { size: 18 }),
       h('input', { type: 'search', placeholder: `Filter ${all.length} clients`, 'aria-label': 'Filter clients', value: listState.q,
         oninput: (e) => { listState.q = e.target.value; const pos = e.target.selectionStart; rerender(); const i = root.querySelector('input[aria-label="Filter clients"]'); i.focus(); i.setSelectionRange(pos, pos); } })),
+    gaps ? h('a.cf-link', { href: '#/clients/contact-info' }, icon('warn', { size: 18 }), h('span', `${gaps} missing contact info`), icon('chevronRight', { size: 18 })) : null,
     all.length === 0
       ? h('div.empty', h('h2', 'No clients yet'), h('p', 'Add one, or import your Airtable customers from Settings.'), h('a.btn.primary', { href: '#/settings' }, 'Go to import'))
       : h('div', list.map((s) => clientRow(s, s.c.id === id))),
