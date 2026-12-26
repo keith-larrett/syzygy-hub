@@ -12,6 +12,7 @@ import { renderJobDetail } from './screens/job-detail.js';
 import { renderJobForm } from './screens/job-form.js';
 import { renderTemplateForm } from './screens/template-form.js';
 import { renderClients, renderClientForm } from './screens/clients.js';
+import { renderContactsFill } from './screens/contacts-fill.js';
 import { renderSettings } from './screens/settings.js';
 import { renderInventory, renderItemForm } from './screens/inventory.js';
 import { renderPurchasing } from './screens/purchasing.js';
@@ -84,6 +85,7 @@ function defineRoutes() {
   route('/activities', () => view('activities', 'Activities', renderActivities));
   route('/clients', () => view('clients', 'Clients', (r) => renderClients(r, {})));
   route('/clients/new', (_, q) => view('clients', 'New client', (r) => renderClientForm(r, { returnTo: q.returnTo }), { live: false }));
+  route('/clients/contact-info', () => view('clients', 'Missing contact info', renderContactsFill));
   route('/clients/:id/edit', ({ id }) => view('clients', 'Edit client', (r) => renderClientForm(r, { id }), { live: false }));
   route('/clients/:id', ({ id }) => view('clients', store.client(id)?.name || 'Client', (r) => renderClients(r, { id })));
   route('/inventory', () => view('inventory', 'Inventory', (r) => renderInventory(r, {})));

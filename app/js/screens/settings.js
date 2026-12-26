@@ -11,6 +11,8 @@ import { countText } from '../ui/template-sheets.js';
 import { APP_VERSION } from '../version.js';
 import { isHistory } from '../lib/history.js';
 import { openTsheetsImport } from './tsheets-import.js';
+import { loadContacts } from './contacts-fill.js';
+import { navigate } from '../lib/router.js';
 import { calendarSection, googleSection, projectsSection, finishingSection } from './settings-plan.js';
 import { isTodoistFile, openTodoistImport } from './todoist-import.js';
 import { isGanttBackup, openGanttSheet } from './gantt-import.js';
@@ -157,7 +159,8 @@ function importSection(section) {
     const text = await f.text();
     if (!/^[[{]/.test(text.trimStart())) {
       file.value = '';
-      if (!openTsheetsImport(text)) clear(status).append(h('p.err', 'That CSV isn\'t a TSheets timesheet export. In TSheets, export Timesheet details as CSV.'));
+      if (loadContacts(f.name, text)) { navigate('/clients/contact-info'); return; }
+      if (!openTsheetsImport(text)) clear(status).append(h('p.err', 'That CSV isn\'t a TSheets timesheet export or a Google Contacts file. In TSheets, export Timesheet details as CSV. In Google Contacts, choose Google CSV.'));
       return;
     }
     try { data = JSON.parse(text); } catch { clear(status).append(h('p.err', 'That file is not valid JSON.')); return; }
