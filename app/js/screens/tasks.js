@@ -12,6 +12,10 @@ import { taskForm, taskMenu, openTaskSheet } from '../ui/plan-editors.js';
 import { todoGroupsEl, todoRow, quickAdd, dueText } from '../ui/todo-list.js';
 
 const view = { mode: 'todo', selected: null, showDone: false, draft: {} };
+// Jobs folded shut on By job, kept on this device.
+const FOLD_KEY = 'hub-tasks-folded';
+const folded = new Set((() => { try { return JSON.parse(localStorage.getItem(FOLD_KEY)) || []; } catch { return []; } })());
+const rememberFolds = () => localStorage.setItem(FOLD_KEY, JSON.stringify([...folded]));
 const wide = () => window.matchMedia('(min-width: 1100px)').matches;
 const phone = () => window.matchMedia('(max-width: 819px)').matches;
 
@@ -70,10 +74,28 @@ export function renderTasks(root) {
     ? (phone() ? phoneList(groups) : table(groups))
     : h('div.card.empty', h('h2', view.mode === 'today' ? 'Nothing due today' : 'No tasks here'),
       h('p', 'Add one above. Type # and a job or list name, 30m for an estimate and a day like tomorrow or fri. After a job, p3 is the phase; otherwise it\'s the priority.'));
+  if (view.mode === 'job' && groups.length) root.append(foldAllButtons());
   root.append(h(`div.tasks-split${sel && wide() ? '.with-panel' : ''}`, listEl,
     sel && wide() ? h('aside.card.pad.task-panel', taskForm(sel, { onClose: () => { view.selected = null; redraw(); } })) : null));
 
   function redraw() { clear(root); renderTasks(root); }
+
+  // ---- Folding jobs ----
+  function isFolded(g) { return !!g.jobId && folded.has(g.jobId); }
+  function refold(focus) { rememberFolds(); redraw(); root.querySelector(focus)?.focus({ preventScroll: true }); }
+  function foldAllButtons() {
+    const ids = groups.map((g) => g.jobId);
+    return h('div.fold-all',
+      h('button.btn.small#fold-expand', { type: 'button', disabled: !ids.some((id) => folded.has(id)), onclick: () => { ids.forEach((id) => folded.delete(id)); refold('#fold-collapse'); } }, icon('chevronDown', { size: 18 }), 'Expand all'),
+      h('button.btn.small#fold-collapse', { type: 'button', disabled: ids.every((id) => folded.has(id)), onclick: () => { ids.forEach((id) => folded.add(id)); refold('#fold-expand'); } }, icon('chevronRight', { size: 18 }), 'Collapse all'));
+  }
+  function foldButton(g) {
+    const shut = isFolded(g);
+    const n = g.list.filter(isOpen).length;
+    return h('button.fold-btn', { type: 'button', 'data-fold': g.jobId, 'aria-expanded': String(!shut),
+      onclick: () => { if (shut) folded.delete(g.jobId); else folded.add(g.jobId); refold(`[data-fold="${CSS.escape(g.jobId)}"]`); } },
+      icon(shut ? 'chevronRight' : 'chevronDown', { size: 20 }), h('span.fold-name', g.label), h('span.fold-count', n ? `${n} open` : 'All done'));
+  }
 
   // ---- To-Do ----
   function todoCard() {
@@ -87,8 +109,10 @@ export function renderTasks(root) {
     return h('div', { style: { overflowX: 'auto' } }, h('table.table.task-table',
       h('thead', h('tr', h('th', { style: { width: '44px' } }, h('span.sr-only', 'Done')), h('th', 'Task'), h('th', 'Phase'), h('th.r', 'Estimate'), h('th', 'Due'), h('th', 'Priority'), h('th', 'Scheduled'), h('th', h('span.sr-only', 'Actions')))),
       gs.map((g) => h('tbody',
-        h('tr.group-row', h('th', { colspan: 8 }, g.label, g.jobId ? h('a', { href: `#/jobs/${g.jobId}`, style: { marginLeft: '10px', textTransform: 'none', letterSpacing: 0 } }, 'Open job') : null)),
-        g.list.map((t) => row(t))))));
+        h(`tr.group-row${g.jobId ? '.foldable' : ''}`, h('th', { colspan: 8 }, g.jobId
+          ? h('div.fold-head', foldButton(g), h('a', { href: `#/jobs/${g.jobId}` }, 'Open job'))
+          : g.label)),
+        isFolded(g) ? null : g.list.map((t) => row(t))))));
   }
   function row(t) {
     const list = planner.sittings(t);
@@ -134,8 +158,8 @@ export function renderTasks(root) {
   // ---- Phone: 56 px rows, swipe left to copy to tomorrow ----
   function phoneList(gs) {
     return h('div', gs.map((g) => h('div.card', { style: { marginBottom: '14px', overflow: 'hidden' } },
-      h('div.group-row', g.label),
-      g.list.map((t) => phoneRow(t)))));
+      g.jobId ? h('div.group-row.foldable', foldButton(g)) : h('div.group-row', g.label),
+      isFolded(g) ? null : g.list.map((t) => phoneRow(t)))));
   }
   function phoneRow(t) {
     const late = due(t) && due(t) < today && isOpen(t);
