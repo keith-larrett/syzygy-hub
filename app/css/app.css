@@ -661,6 +661,27 @@ div.group-row:first-child { border-top: 0; }
 .task-table td { padding: 8px 12px; }
 .task-table .tick { margin: -10px -4px; }
 .task-table tr.group-row th { padding-top: 18px; }
+.task-table tr.group-row.foldable th { padding: 4px 12px 4px 4px; }
+div.group-row.foldable { padding: 4px; }
+.fold-all { display: flex; gap: 8px; margin: 0 0 12px; }
+@media (pointer: coarse) { .fold-all .btn.small { min-height: 44px; } }
+.fold-head { display: flex; align-items: center; gap: 6px; }
+.fold-head a { display: inline-flex; align-items: center; min-height: 44px; white-space: nowrap; text-transform: none; letter-spacing: 0; }
+.fold-btn { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 0 8px; border: 0; border-radius: var(--radius-control); background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer; }
+.fold-btn:hover { color: var(--heading); }
+.fold-btn svg { flex: none; }
+.fold-name { min-width: 0; overflow-wrap: anywhere; }
+.task-table tbody + tbody tr.group-row.foldable th { border-top: 1px solid var(--line); }
+.fold-count { margin-left: 6px; white-space: nowrap; text-transform: none; letter-spacing: 0; }
+div.group-row .fold-btn, div.phase-row .fold-btn { width: 100%; min-height: 56px; }
+.fold-btn.phase { font: 600 15px var(--font-ui); color: var(--heading); }
+.fold-btn.phase .fold-count { font: 12.5px var(--font-ui); color: var(--muted); }
+.task-table tr.phase-row th { padding: 2px 12px 2px 28px; text-align: left; background: var(--surface); border-bottom: 1px solid var(--line); }
+.task-table tr.phase-row td { padding-top: 2px; padding-bottom: 2px; color: var(--secondary); }
+.task-table.by-job .task-row td:first-child { padding-left: 62px; }
+div.phase-row { padding: 0 4px 0 12px; border-top: 1px solid var(--line); }
+div.phase-row ~ .swipe .task-prow { padding-left: 24px; }
+div.group-row .fold-count { margin-left: auto; }
 .muted-row td, .muted-row { color: var(--muted); }
 .muted-row .title, .muted-row .tp-title { color: var(--muted); font-weight: 400; }
 .sched-chip { background: var(--brass-soft); color: #6B5010; text-decoration: none; }
