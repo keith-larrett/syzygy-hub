@@ -23,7 +23,17 @@ export function loadContacts(name, text) {
   file = { name, contacts }; drafts = new Map(); found = new Map();
   return true;
 }
-export function clientsMissingInfo() { return store.clients().filter((c) => missing(c).length); }
+const withGaps = () => store.clients().filter((c) => missing(c).length);
+/** Clients to ask about: something is missing, and Keith hasn't left them out (client.contactInfoSkip). */
+export function clientsMissingInfo() { return withGaps().filter((c) => !c.contactInfoSkip); }
+export function clientsLeftOut() { return withGaps().filter((c) => c.contactInfoSkip); }
+/** Stop asking about these clients, or start again. Nothing else about them changes. */
+export function leaveOut(clients, skip = true) {
+  if (!clients.length) return;
+  const who = clients.length === 1 ? nameOf(clients[0]) : plural(clients.length, 'client');
+  store.batch(clients.map((c) => ({ type: 'merge', coll: 'clients', id: c.id, data: { contactInfoSkip: skip } })),
+    skip ? `Stopped asking for contact info: ${who}` : `Back on the missing contact info list: ${who}`);
+}
 
 const nameOf = (c) => (c.name || '').trim() || 'Unnamed client';
 const contactName = (c) => (c.name || c.orgs[0] || 'No name') + (c.orgs[0] && c.orgs[0] !== c.name ? ` · ${c.orgs[0]}` : '');
@@ -130,7 +140,8 @@ export function renderContactsFill(root) {
       h('div.cf-head', h('label.tick', tick),
         h('div.cf-who', h('a.cf-name', { href: `#/clients/${c.id}` }, nameOf(c)),
           h('span.muted', [c.contactName && c.contactName !== c.name ? c.contactName : null, jobs ? plural(jobs, 'job') : 'No jobs', ...has.map((f) => oneLine(f.current))].filter(Boolean).join(' · '))),
-        h('span.chip.st-warn', icon('warn'), `No ${missing(c).join(', ').replace(/, (\w+)$/, ' or $1')}`)),
+        h('span.chip.st-warn', icon('warn'), `No ${missing(c).join(', ').replace(/, (\w+)$/, ' or $1')}`),
+        h('button.linkish.cf-skip', { type: 'button', 'aria-label': `Don't ask about ${nameOf(c)}`, onclick: () => { d.on = false; leaveOut([c]); } }, 'Don\'t ask')),
       file ? matchLine(c, d, m, contact) : null,
       h('div.cf-fields', fields.map((f) => (f.state === 'differs' ? differs(c, d, f) : f.state === 'ok' ? null : fill(c, d, f)))));
     return el;
@@ -211,7 +222,17 @@ export function renderContactsFill(root) {
   root.append(
     h('nav.crumbs', h('a', { href: '#/clients' }, 'Clients'), icon('chevronRight'), h('span', 'Fill in missing contact info')),
     h('div.page-head', h('div.grow', h('h1', 'Fill in missing contact info'))), input);
-  if (!list.length) { root.append(h('div.card.empty', h('h2', 'Nothing missing'), h('p', 'Every client has a phone, an email and an address.'), h('a.btn.primary', { href: '#/clients' }, 'Back to clients'))); return; }
+  const left = clientsLeftOut().sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  const leftOut = left.length ? h('section.cf-group', h('div.cf-group-head', h('h2.section-title', `Not asking about (${left.length})`),
+    h('button.btn', { type: 'button', onclick: () => leaveOut(left, false) }, 'Put them all back')),
+  h('p.muted', 'These still have something missing, but the hub has stopped asking.'),
+  h('div.card.cf-left', left.map((c) => h('div.cf-left-row', h('a.cf-name', { href: `#/clients/${c.id}` }, nameOf(c)), h('span.muted', `No ${missing(c).join(', ').replace(/, (\w+)$/, ' or $1')}`),
+    h('button.linkish', { type: 'button', 'aria-label': `Put back ${nameOf(c)}`, onclick: () => leaveOut([c], false) }, 'Put back'))))) : null;
+  if (!list.length) {
+    root.append(h('div.card.empty', h('h2', left.length ? 'Nothing left to fill in' : 'Nothing missing'), h('p', left.length ? 'To fill in one of the clients below, put it back on the list first.' : 'Every client has a phone, an email and an address.'), h('a.btn.primary', { href: '#/clients' }, 'Back to clients')));
+    if (leftOut) root.append(leftOut);
+    return;
+  }
 
   const box = file
     ? h('div.card.pad.cf-file', h('div', h('strong', file.name), h('p.muted', `${plural(file.contacts.length, 'contact')} with details. They stay on this screen and are gone when you close or reload the hub.`)), chooseBtn('Use another file'))
@@ -233,6 +254,7 @@ export function renderContactsFill(root) {
       same.length > 1 ? h('button.btn', { type: 'button', onclick: () => { same.forEach((c) => { const d = draftFor(c); if (d.contactId === matchesFor(c).pick) d.on = true; redrawCard(c); }); } }, icon('check', { size: 18 }), `Tick the ${same.length} surest matches`) : null),
     group('More than one could be right', 'Pick the right person, or search for someone else.', groups.choose),
     group(file ? 'Nothing found in Google' : 'Or type them in', file ? 'Search your contacts under another name, or type the details in.' : null, groups.none),
+    leftOut,
     h('div.cf-bar', tally, go),
   ].filter(Boolean));
   count();
