@@ -15,6 +15,9 @@ import { draggable } from '../ui/drag.js';
 import { localDate, addDays, weekStart } from '../lib/time.js';
 import { currentQuery } from '../lib/router.js';
 import { blockSpan, layoutColumns, clockLabel, span, isWorkDay, DAY, taskSlot } from '../lib/plan.js';
+import { tasksByPhase } from '../lib/phases.js';
+import { plural } from '../lib/format.js';
+import { jobFolds } from '../ui/job-folds.js';
 import { todoGroupsEl, quickAdd, dueText } from '../ui/todo-list.js';
 import { snap as snapTo } from '../lib/time.js';
 import {
@@ -23,6 +26,7 @@ import {
 
 const PX = 1; // pixels per minute (60 px an hour)
 const view = { mode: null, date: null, selected: null, tray: 'todo', draft: {}, draftPanel: null, weekends: localStorage.getItem('hub-cal-weekends') === '1', scrolled: false };
+const foldsFor = jobFolds('hub-cal-folded'); // jobs and phases in the sidebar
 const phone = () => window.matchMedia('(max-width: 819px)').matches;
 const dayWord = (d, style = 'short') => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: style });
 const dayNum = (d) => Number(d.slice(8));
@@ -493,22 +497,25 @@ export function renderCalendar(root) {
     const all = store.tasks().filter((t) => t.jobId && !t.done && !t.carriedTo && !t.blockId);
     const groups = [];
     const overdue = all.filter((t) => t.due && t.due < today);
-    if (overdue.length) groups.push(['From earlier days', overdue]);
+    if (overdue.length) groups.push({ label: 'From earlier days', key: 'earlier', list: overdue });
     for (const j of planner.openJobs()) {
-      const list = all.filter((t) => t.jobId === j.id && !(t.due && t.due < today));
-      if (list.length) groups.push([planner.jobName(j.id), list.sort((a, b) => (a.phase ?? 99) - (b.phase ?? 99) || (a.order ?? 0) - (b.order ?? 0))]);
+      const phases = tasksByPhase(j.phases, store.tasksForJob(j.id), (t) => all.includes(t) && !overdue.includes(t));
+      if (phases.length) groups.push({ label: planner.jobName(j.id), key: j.id, phases, list: phases.flatMap((p) => p.list) });
     }
+    const folds = foldsFor({ root, redraw });
     return h('aside.cal-tray', tabs,
       h('p.muted', { style: { fontSize: '12.5px', margin: '0 0 8px' } }, 'Drag a task onto empty time to make a block, or onto a block to give it a time inside that block.'),
-      groups.length ? groups.map(([label, list]) => [h('p.eyebrow.tray-group', label), list.map((t) => trayTask(t))]) : h('p.muted', 'Nothing unscheduled here.'));
+      groups.length ? [folds.allButtons(groups), groups.map((g) => h('section.tray-job', h('div.tray-group', folds.groupButton(g, plural(g.list.length, 'task'))),
+        folds.rows(g, (button) => h('div.tray-phase', button), (t) => trayTask(t, !g.phases))))] : h('p.muted', 'Nothing unscheduled here.'));
   }
-  function trayTask(t) {
+  /** `alone`: not under its job and phase, so the card says which they are. */
+  function trayTask(t, alone) {
     const el = h('div.tray-task', { tabindex: '0', role: 'button', 'aria-label': `${t.title}. Enter to schedule.`, ondblclick: () => openTaskSheet({ id: t.id }),
       oncontextmenu: (e) => { e.preventDefault(); taskMenu(t, { x: e.clientX, y: e.clientY }); },
       onkeydown: (e) => { if (e.key === 'Enter') openTaskSheet({ id: t.id }); else if (e.key.toLowerCase() === 't') planner.copyTaskToTomorrow(t.id); } },
       h('input', { type: 'checkbox', 'aria-label': `Done: ${t.title}`, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) }),
       h('div', { style: { minWidth: 0, flex: 1 } }, h('div.tt-title', t.title),
-        h('div.tt-meta.num', [t.phase != null ? `Ph ${t.phase}` : null, t.estMinutes ? span(t.estMinutes) : null, t.due ? dueText(t.due) : null].filter(Boolean).join(' · '))),
+        h('div.tt-meta.num', [...(alone ? [planner.ownerLabel(t), planner.phaseName(t.jobId, t.phase)] : []), t.estMinutes ? span(t.estMinutes) : null, t.due ? dueText(t.due) : null].filter(Boolean).join(' · '))),
       h('span.tt-grip', { 'aria-hidden': 'true' }, icon('grip', { size: 18 })));
     draggable(el, { data: t.id, ...calDrop() });
     return el;
