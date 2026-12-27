@@ -3,8 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   landLines, invoiceTotals, averageAfterReceipt, applyMove, pullQty, pullCostCents, isLow, isStale,
-  suggestedOrderQty, jobStockSummary, nextPoNumber, stockValueCents, unitRound, isFullyReturned,
-} from '../app/js/lib/inventory.js';
+  suggestedOrderQty, jobStockSummary, nextPoNumber, stockValueCents, unitRound, isFullyReturned, compareItems } from '../app/js/lib/inventory.js';
 import { jobActuals, jobProfit } from '../app/js/lib/profit.js';
 
 // PO-0047 from the design: Certainly Wood invoice #88213, tax $77.43.
@@ -147,4 +146,21 @@ test('a pull can be removed only once all of it has gone back', () => {
   assert.equal(isFullyReturned(pull, [back(1)]), false);
   assert.equal(isFullyReturned(pull, [back(2, 'other')]), false);
   assert.equal(isFullyReturned(pull, []), false);
+});
+
+test('sorting by a heading', () => {
+  const it = (name, extra = {}) => ({ name, onHand: 0, lowAt: null, avgCostCents: null, lastPriceCents: null, ...extra });
+  const names = (list, ...args) => [...list].sort(compareItems(...args)).map((i) => i.name);
+  const sheets = ['1/2 x 4 x 8 MDF', '1/4 x 4 x 8 MDF', '1x4x8 MDF', '3/4 x 4 x 8 Birch', '3/4 x 4 x 8 Ash', 'Maple 8/4', 'Maple 4/4', '1 1/2" slab'].map((n) => it(n));
+  const thin = ['1/4 x 4 x 8 MDF', '1/2 x 4 x 8 MDF', '3/4 x 4 x 8 Ash', '3/4 x 4 x 8 Birch', '1x4x8 MDF', '1 1/2" slab', 'Maple 4/4', 'Maple 8/4'];
+  assert.deepEqual(names(sheets, 'name'), thin);
+  assert.deepEqual(names(sheets, 'name', true), [...thin].reverse());
+  const stock = [it('a', { onHand: 5, avgCostCents: 300, lowAt: 0 }), it('b', { onHand: -1 }), it('c', { onHand: 24.5, avgCostCents: 100, lowAt: 4 }), it('d', { onHand: 5, lowAt: '' })];
+  assert.deepEqual(names(stock, 'onHand'), ['b', 'a', 'd', 'c']);
+  assert.deepEqual(names(stock, 'onHand', true), ['c', 'a', 'd', 'b']);
+  // Blanks stay last both ways; a level of 0 isn't blank.
+  assert.deepEqual(names(stock, 'avg'), ['c', 'a', 'b', 'd']);
+  assert.deepEqual(names(stock, 'avg', true), ['a', 'c', 'b', 'd']);
+  assert.deepEqual(names(stock, 'lowAt'), ['a', 'c', 'b', 'd']);
+  assert.deepEqual(names(stock, 'flags', false, (i) => ({ d: 0, c: 1 })[i.name] ?? null), ['d', 'c', 'a', 'b']);
 });
