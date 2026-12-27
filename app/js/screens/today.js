@@ -131,7 +131,8 @@ function restOfToday(timed, allDay, { now, current }) {
         h('i.cat-dot', { 'aria-hidden': 'true' }),
         h('span.grow', b.title || planner.categoryLabel(b.cat)),
         h('span.num.muted', `${clockLabel(x.a)}–${clockLabel(x.e)}`),
-        b.done || past ? h('span', { title: b.done ? 'Done' : 'Past' }, icon('check', { size: 16, label: b.done ? 'Done' : 'Past' })) : null));
+        // Only what was marked done gets a check: a time that has passed says nothing about the work.
+        planner.blockDone(b) ? h('span', { title: 'Done' }, icon('check', { size: 16, label: 'Done' })) : null));
   });
   return h('section.card.pad.today-rest',
     h('div.card-head', h('h2.disp', 'Rest of today'), h('a.linkish', { href: '#/calendar' }, 'Open calendar')),

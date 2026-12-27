@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fromCategories, offered, activityLabel, activityOfBlock, defaultActivity, workSplit, liveParts, placeBeside, addPart, dropPart } from '../app/js/lib/activities.js';
+import { fromCategories, offered, activityLabel, activityOfBlock, defaultActivity, workSplit, liveParts, placeBeside, addPart, dropPart, withoutActivity, isFiledUnder, moveTargets } from '../app/js/lib/activities.js';
 import { eventToBlock, blockToEvent } from '../app/js/lib/plan.js';
 
 const list = fromCategories();
@@ -77,4 +77,18 @@ test('reordering: before or after a neighbor, and nothing lost when the target i
   const l = ['a', 'b', 'c'].map((id) => ({ id }));
   const ids = (x) => x.map((y) => y.id).join('');
   assert.deepEqual([ids(placeBeside(l, 'a', 'c', true)), ids(placeBeside(l, 'c', 'a')), ids(placeBeside(l, 'a', 'b', true)), ids(placeBeside(l, 'a', 'x'))], ['bca', 'cab', 'bac', 'abc']);
+});
+
+test('deleting: what counts as filed under it, and where its time can go', () => {
+  assert.ok(isFiledUnder('app', 'hub', 'app') && isFiledUnder('app', 'hub', 'app', 'hub'));
+  assert.ok(!isFiledUnder('app', null, 'app', 'hub') && !isFiledUnder('email', null, 'app'));
+  const l = [
+    { id: 'app', name: 'Apps', parts: [{ id: 'hub', name: 'Hub' }, { id: 'old', name: 'Old', retired: true }] },
+    { id: 'email', name: 'Email' }, { id: 'lunch', name: 'Lunch', tracked: false }, { id: 'general', name: 'General', retired: true },
+  ];
+  assert.deepEqual(moveTargets(l, 'general').map((t) => t.label), ['Apps', 'Apps · Hub', 'Email']); // never personal or no longer used
+  assert.deepEqual(moveTargets(l, 'app').map((t) => t.label), ['Email']);
+  assert.deepEqual(moveTargets(l, 'app', 'hub').map((t) => t.label), ['Apps', 'Email']); // a sub-category's can stay with its activity
+  assert.deepEqual(withoutActivity(l, 'app').map((a) => a.id), ['email', 'lunch', 'general']);
+  assert.deepEqual(withoutActivity(l, 'app', 'old')[0].parts.map((p) => p.id), ['hub']);
 });

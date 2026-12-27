@@ -69,11 +69,21 @@ function mountApp(demo) {
   content = mountShell(appRoot);
   setDemoBanner(demo, () => { store.resetDemo(); toast('Sample data reset'); });
   defineRoutes();
+  openOnToday();
   store.onChange(onDataChange);
   startRouter();
   gcal.startAutoSync();
   gcal.onStatus(() => { if (['calendar', 'settings', 'today'].includes(currentView?.section)) onDataChange(); });
   startBlockWatch();
+}
+
+/**
+ * The installed app always opens on Today. Copies installed before start_url was Today still open on
+ * Jobs, so that address counts as a plain start too. A reload stays where it was.
+ */
+function openOnToday() {
+  const reloaded = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+  if (!reloaded && matchMedia('(display-mode: standalone)').matches && location.hash === '#/jobs') history.replaceState(null, '', '#/today');
 }
 
 function defineRoutes() {

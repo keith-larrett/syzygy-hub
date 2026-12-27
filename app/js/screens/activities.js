@@ -8,10 +8,10 @@ import * as store from '../data/store.js';
 import * as planner from '../data/planner.js';
 import * as clock from '../data/clock.js';
 import { localDate } from '../lib/time.js';
-import { isTracked, activityOfBlock, activityLabel, liveParts, placeBeside, addPart, dropPart } from '../lib/activities.js';
+import { isTracked, activityOfBlock, activityLabel, liveParts, placeBeside, addPart, dropPart, moveTargets } from '../lib/activities.js';
 import { repeatText } from '../lib/repeat.js';
 import { blockSpan, clockLabelAmPm, span } from '../lib/plan.js';
-import { parseHours, HOURS_LIKE } from '../lib/format.js';
+import { parseHours, HOURS_LIKE, hours, plural } from '../lib/format.js';
 import { slug } from '../lib/tsheets.js';
 import { openSheet } from '../ui/sheet.js';
 import { openMenu, menuFrom } from '../ui/menu.js';
@@ -56,8 +56,8 @@ export function renderActivities(root) {
         { label: 'New time block', icon: 'calendar', onClick: () => plan(a, p) },
         i > 0 ? { label: 'Move up', icon: 'up', onClick: () => move(siblings[i - 1].id, false) } : null,
         i < siblings.length - 1 ? { label: 'Move down', icon: 'down', onClick: () => move(siblings[i + 1].id, true) } : null,
-        p ? { label: 'Delete', icon: 'trash', danger: true, onClick: () => replace(dropPart(a, p.id, planner.partInUse(a.id, p.id)), `Deleted ${p.name}`) }
-          : { label: 'Stop using', icon: 'close', onClick: () => save(list.map((x) => (x.id === a.id ? { ...x, retired: true } : x)), `${a.name} is no longer used`) },
+        { label: 'Stop using', icon: 'close', onClick: () => replace(p ? dropPart(a, p.id, true) : { ...a, retired: true }, `${what} is no longer used`) },
+        { label: 'Delete', icon: 'trash', danger: true, onClick: () => askDelete(a, p) },
       ];
       return at.from ? menuFrom(at.from, items) : openMenu(at.x, at.y, items);
     };
@@ -97,19 +97,59 @@ export function renderActivities(root) {
     group('Business', ['All Shallow Work. Time on these is tracked. ', h('a', { href: '#/reports/work' }, 'See the charts in Reports')], live.filter(isTracked)),
     group('Personal', 'On the calendar so your day has room for them. Never tracked.', live.filter((a) => !isTracked(a))));
 
-  const old = [...list.filter((a) => a.retired).map((a) => ({ a, name: a.name, back: { ...a, retired: false } })),
-    ...list.filter((a) => !a.retired).flatMap((a) => (a.parts || []).filter((p) => p.retired).map((p) => ({ a, name: activityLabel(a, p.id), back: addPart(a, p.name, slug) })))];
+  const old = [...list.filter((a) => a.retired).map((a) => ({ a, p: null, name: a.name, back: { ...a, retired: false } })),
+    ...list.filter((a) => !a.retired).flatMap((a) => (a.parts || []).filter((p) => p.retired).map((p) => ({ a, p, name: activityLabel(a, p.id), back: addPart(a, p.name, slug) })))];
   if (old.length) {
     root.append(h('details.card.pad', { style: { marginBottom: '20px' } }, h('summary', h('strong', `No longer used · ${old.length}`)),
       h('p.muted', 'Time already filed under these still counts in the charts and reports. New time can\'t go to them.'),
-      old.map(({ a, name, back }) => h('div.act-old', h(`span.cat-dot.cat-${a.cat || 'admin'}`), h('span', name),
-        h('button.btn', { type: 'button', onclick: () => replace(back, `${name} is back in use`) }, 'Use again')))));
+      old.map(({ a, p, name, back }) => h('div.act-old', h(`span.cat-dot.cat-${a.cat || 'admin'}`), h('span', name),
+        h('button.btn', { type: 'button', onclick: () => replace(back, `${name} is back in use`) }, 'Use again'),
+        h('button.btn', { type: 'button', 'aria-label': `Delete ${name}`, onclick: () => askDelete(a, p) }, icon('trash', { size: 18 }), 'Delete')))));
   }
 }
 
 const save = (list, label) => planner.saveActivities(list, label);
 /** Is the pointer over the lower half? Then what's dragged goes after. */
 const isLower = (el, e) => { const r = el.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
+
+/** Delete an activity, or its sub-category `p`, for good. Says what goes with it, and asks where its time moves to. */
+function askDelete(a, p = null) {
+  const list = store.activities();
+  const what = activityLabel(a, p?.id);
+  if (!p && isTracked(a) && !a.retired && !list.some((x) => x.id !== a.id && isTracked(x) && !x.retired)) {
+    const { close } = openSheet({ title: `Can't delete ${what}`, body: h('p', { style: { margin: 0 } }, 'It\'s the only activity left that tracks time. Add another one first.'), actions: [h('button.btn.primary', { type: 'button', onclick: () => close() }, 'OK')] });
+    return;
+  }
+  const { entries, minutes, blocks, lists } = planner.filedUnder(a.id, p?.id);
+  const targets = moveTargets(list, a.id, p?.id);
+  const parts = p ? 0 : (a.parts || []).length;
+  // A sub-category's time stays with its activity unless he picks somewhere else.
+  const home = p ? targets.findIndex((t) => t.activityId === a.id && !t.partId) : -1;
+  const pick = h('select.input', { onchange: () => { err.textContent = ''; } },
+    home < 0 ? h('option', { value: '' }, 'Choose…') : null,
+    targets.map((t, i) => h('option', { value: String(i), selected: i === home }, t.label)));
+  const err = h('p.err', { role: 'alert', style: { margin: 0, color: 'var(--bad)' } });
+  const notes = [
+    parts ? `Its ${plural(parts, 'sub-category', 'sub-categories')} will be deleted too.` : null,
+    blocks.length ? `${plural(blocks.length, 'calendar block')} for it will be removed, past ones included. Unfinished tasks in them are kept.` : null,
+    lists.length ? `${plural(lists.length, 'idea list')} that ${lists.length === 1 ? 'counts' : 'count'} toward it will ${entries.length ? 'follow its time' : 'be kept, without an activity'}.` : null,
+  ].filter(Boolean);
+  const { close } = openSheet({
+    title: `Delete ${what}?`,
+    body: h('div', { style: { display: 'grid', gap: '16px' } },
+      entries.length ? h('label.field', `Move its ${hours(minutes)} h of tracked time to`, pick) : null,
+      notes.map((n) => h('p', { style: { margin: 0 } }, n)),
+      !entries.length && !notes.length ? h('p', { style: { margin: 0 } }, 'Nothing is filed under it.') : null,
+      entries.length ? h('p.muted', { style: { margin: 0, fontSize: '13px' } }, `Past reports will show that time under the one you choose. ${(p || a).retired ? 'To keep it as it is, leave this under "No longer used".' : 'To keep it as it is, choose Stop using instead.'}`) : null, err),
+    actions: [h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'),
+      h('button.btn.primary', { type: 'button', onclick: () => {
+        const to = pick.value === '' ? null : targets[Number(pick.value)];
+        if (entries.length && !to) { err.textContent = 'Choose where its time goes'; pick.focus(); return; }
+        close();
+        planner.deleteActivity(a.id, p?.id || null, entries.length ? to : null);
+      } }, icon('trash', { size: 18 }), 'Delete')],
+  });
+}
 
 /** Add a sub-category to an activity, or rename one. */
 function editPart(a, p) {
@@ -129,7 +169,9 @@ function editPart(a, p) {
   const { close } = openSheet({
     title: p ? 'Rename sub-category' : `New sub-category of ${a.name}`,
     body: h('div', { style: { display: 'grid', gap: '16px' } }, h('label.field', 'Name', name), err),
-    actions: [h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', { type: 'button', onclick: submit }, p ? 'Save' : 'Add')],
+    actions: [
+      p ? h('button.btn.ghost', { type: 'button', style: { marginRight: 'auto' }, onclick: () => { close(); askDelete(a, p); } }, icon('trash', { size: 18 }), 'Delete') : null,
+      h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'), h('button.btn.primary', { type: 'button', onclick: submit }, p ? 'Save' : 'Add')].filter(Boolean),
   });
   name.focus();
 }
@@ -173,6 +215,7 @@ function editActivity(id) {
     title: a ? 'Edit activity' : 'New activity',
     body: h('div', { style: { display: 'grid', gap: '16px' } }, h('label.field', 'Name', name), h('label.field', 'Usual length of a block', len), h('div', h('div', { style: { fontSize: '13px', fontWeight: 500, marginBottom: '6px' } }, 'Color'), swatches), h('div', tracked.el, shop.el), a ? h('p.muted', { style: { margin: 0, fontSize: '13px' } }, 'To add or change sub-categories, use the “…” beside the activity.') : null, err),
     actions: [
+      a ? h('button.btn.ghost', { type: 'button', onclick: () => { close(); askDelete(a); } }, icon('trash', { size: 18 }), 'Delete') : null,
       a ? h('button.btn.ghost', { type: 'button', style: { marginRight: 'auto' }, title: 'Past time stays. You can use it again later.', onclick: () => { save(list.map((x) => (x.id === id ? { ...x, retired: true } : x)), `${a.name} is no longer used`); close(); } }, 'Stop using') : null,
       h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'),
       h('button.btn.primary', { type: 'button', onclick: submit }, a ? 'Save' : 'Add activity')].filter(Boolean),

@@ -21,8 +21,9 @@
 - Short client names come from `clientShort` in `lib/format.js`, never the last word of the name ("Adona Corporation" is "Adona").
 - A typed length of time is always read with `parseHours` (`lib/format.js`): 1h45m, 3h, 30m or decimal hours. A plain number is hours, and anything else is an error, never a guess. No `inputmode: 'decimal'` on those fields: phones would hide the letters.
 - Google Calendar answers 403 both for "not yours to change" and "too many requests" (`isRateLimit` in `lib/plan.js`). Only events not made by the hub (`isHubEvent`) may ever be marked `readOnly`.
+- A check on a time block means done (`planner.blockDone`), never that its time has passed.
 - Everything that isn't a job is an activity. There is one list, `settings.overheadCategories`, read with `store.activities()` (`lib/activities.js`): time entries point at it with `overhead` + `partId`, blocks with `activityId` + `partId`. Activities with `tracked: false` (Lunch, Reading, Exercise) go on the calendar and never on the clock.
-- Any activity can have sub-categories (`parts`). Their ids never change, and one with time, blocks or a list is retired, not removed (`dropPart`), so its time keeps its name. Save activities with `planner.saveActivities`: it renames their blocks too.
+- Any activity can have sub-categories (`parts`). Their ids never change, and "Stop using" only retires one, so its time keeps its name. Deleting goes through `planner.deleteActivity`, which moves its time to another activity first; never leave time pointing at an id that's gone. Save activities with `planner.saveActivities`: it renames their blocks too.
 - Job types are only $, $$ and $$$. Career Capital and Shallow Work are activities; a job that still has one of those old types keeps it until it's changed by hand (`OLD_WORK_TYPES`).
 - An activity block holds any number of tasks from any jobs. Time clocked on one of those tasks goes to its own job and phase.
 - A repeating time block is one ordinary block per day sharing a `repeatId` (`lib/repeat.js`), so a day can be moved or deleted alone. Changing the later days leaves alone any day changed by hand.

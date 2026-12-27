@@ -6,7 +6,7 @@ import * as clock from './clock.js';
 import { newId } from '../lib/ids.js';
 import { localDate, addDays, entryMinutes } from '../lib/time.js';
 import { relistTask, toDraft, isUnbilledPhase } from '../lib/phases.js';
-import { activityLabel, activityOfBlock, isTracked } from '../lib/activities.js';
+import { activityLabel, activityOfBlock, isTracked, isFiledUnder, withoutActivity } from '../lib/activities.js';
 import { repeatDates } from '../lib/repeat.js';
 import { settle, onTodo, deadline, todoGroups, isResting, placeAt, byRank, priorityOf, listsOf, groupNames, groupLists, placeList } from '../lib/todo.js';
 import { clientShort } from '../lib/format.js';
@@ -147,6 +147,8 @@ function doneOps(t, done) {
     ops.push({ type: 'create', coll: 'tasks', id: nextId, data: next });
     ops[0].data.nextId = nextId;
   }
+  // Not done after all: the time blocks made for this task aren't either.
+  if (!done) for (const b of store.blocksForTask(id)) if (b.done) ops.push({ type: 'merge', coll: 'blocks', id: b.id, data: { done: false } });
   return [...ops, ...touch(t.blockId), ...store.blocksAlso(id).filter((b) => b.id !== t.blockId).flatMap((b) => touch(b.id))];
 }
 export function setTaskDone(id, done = true) {
@@ -493,9 +495,44 @@ export function saveActivities(list, label) {
   });
   store.batch([{ type: 'merge', coll: 'settings', id: 'main', data: { overheadCategories: list, activitiesSet: true } }, ...renamed], label);
 }
-/** Is anything filed under this sub-category: time, a block or an idea list? */
-export const partInUse = (activityId, partId) => store.timeEntries().some((t) => t.overhead === activityId && t.partId === partId)
-  || store.blocks().some((b) => b.activityId === activityId && b.partId === partId) || lists().some((l) => l.activityId === activityId && l.partId === partId);
+/** What goes or moves when an activity, or one sub-category of it, is deleted: { entries, minutes, blocks, taskBlocks, lists }. */
+export function filedUnder(activityId, partId = null) {
+  const name = store.activity(activityId)?.name.trim().toLowerCase();
+  const entries = store.timeEntries().filter((t) => !t.jobId && isFiledUnder(t.overhead, t.partId, activityId, partId));
+  const blocks = store.blocks().filter((b) => !b.readOnly && (b.activityId ? isFiledUnder(b.activityId, b.partId, activityId, partId)
+    // Blocks from before there were activities have only the name.
+    : !partId && !b.jobId && (b.title || '').trim().toLowerCase() === name));
+  return {
+    entries,
+    minutes: entries.reduce((n, t) => n + entryMinutes(t), 0),
+    blocks: blocks.filter((b) => !b.taskId),
+    taskBlocks: blocks.filter((b) => b.taskId && b.activityId), // a task's own time: it only counts toward the activity
+    lists: lists().filter((l) => isFiledUnder(l.activityId, l.partId, activityId, partId)),
+  };
+}
+/**
+ * Delete an activity, or one sub-category of it, for good, as one undo step. Its time moves to `to`
+ * ({ activityId, partId }), which is required if it has any; idea lists that counted there follow.
+ * Its blocks come off the calendar, and unfinished tasks in them
+ * are back to being planned. A block made for one task stays, and counts where the time went.
+ */
+export function deleteActivity(activityId, partId, to = null) {
+  const a = store.activity(activityId);
+  const { entries, blocks, taskBlocks, lists: linked } = filedUnder(activityId, partId);
+  if (!a || (entries.length && !to)) return false;
+  const data = { overheadCategories: withoutActivity(store.activities(), activityId, partId), activitiesSet: true };
+  if (linked.length) {
+    const ids = new Set(linked.map((l) => l.id));
+    Object.assign(data, listsData(lists().map((l) => (ids.has(l.id) ? { ...l, activityId: to?.activityId || null, partId: to?.partId || null } : l))));
+  }
+  store.batch([
+    { type: 'merge', coll: 'settings', id: 'main', data },
+    ...entries.map((t) => ({ type: 'merge', coll: 'timeEntries', id: t.id, data: { overhead: to.activityId, partId: to.partId || null } })),
+    ...taskBlocks.map((b) => ({ type: 'merge', coll: 'blocks', id: b.id, data: { activityId: to?.activityId || null, partId: to?.partId || null } })),
+    ...deleteOps(blocks),
+  ], `Deleted ${activityLabel(a, partId)}`);
+  return true;
+}
 export const activityTitle = (id, partId) => activityLabel(store.activity(id), partId);
 /**
  * Save the block form as one undo step: the block and the tasks picked for it.
@@ -695,6 +732,17 @@ export function copyBlockToTomorrow(id) {
   }
   store.batch(ops, `Copied ${blk.title || 'block'} to ${dayWord(date)} ${clockLabelAmPm(a)}`);
   return newBlock;
+}
+/**
+ * Is a block finished? Marked done itself, or what it's for is ticked: its own task, or every task
+ * picked for a job's block. Never because its time has passed. An activity's block can be for more
+ * than the tasks in it, so only its own mark counts.
+ */
+export function blockDone(b) {
+  if (b.done) return true;
+  const own = b.taskId && store.task(b.taskId);
+  const tasks = own ? [own] : b.activityId ? [] : store.tasksInBlock(b.id);
+  return tasks.length > 0 && tasks.every((t) => t.done);
 }
 export function setBlockDone(id, done = true) {
   const blk = store.block(id);

@@ -3,7 +3,7 @@
   "short_name": "Syzygy Hub",
   "description": "Jobs, clients, time and materials for Syzygy Woodworks.",
   "id": "/apps/hub/",
-  "start_url": "/apps/hub/#/jobs",
+  "start_url": "/apps/hub/#/today",
   "scope": "/apps/hub/",
   "display": "standalone",
   "orientation": "any",
@@ -15,7 +15,7 @@
     { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Jobs", "url": "/apps/hub/#/jobs" },
+    { "name": "Jobs", "url": "/apps/hub/#/jobs?from=shortcut" },
     { "name": "New job", "url": "/apps/hub/#/jobs/new" },
     { "name": "Clients", "url": "/apps/hub/#/clients" }
   ]
