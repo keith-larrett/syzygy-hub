@@ -6,7 +6,7 @@
 //     tracked (false: personal, only ever scheduled), notShop (tracked, but left out of the overhead
 //     share), retired (no longer offered; its past time still counts), parts: [{ id, name, retired }] }
 // `parts` are its sub-categories, e.g. App Development by app. Ids never change, so renaming or moving
-// one leaves its time where it is; deleting one that has time only retires it. Blocks hold activityId and partId;
+// one leaves its time where it is; one that has time can be retired, or deleted once its time is moved. Blocks hold activityId and partId;
 // time entries hold overhead and partId.
 import { entryMinutes, isBilled, DEFAULT_OVERHEAD } from './time.js';
 
@@ -24,7 +24,7 @@ const PERSONAL = [
 ];
 const APPS = [{ id: 'syzygy-hub', name: 'Syzygy Hub' }, { id: 'daily-rituals', name: 'Daily Rituals' }, { id: 'marquetry-genie', name: 'Marquetry Genie' }];
 /** Categories from TSheets that hold past time only. */
-const PAST = new Set(['shallow-work', 'general']);
+export const PAST = new Set(['shallow-work', 'general']);
 
 /**
  * The overhead categories from before there were activities, as activities. Everything already there
@@ -75,6 +75,17 @@ export function addPart(a, name, idFor) {
 }
 /** An activity without a sub-category. If anything is filed under it (`used`) it's kept, but not offered. */
 export const dropPart = (a, partId, used) => ({ ...a, parts: used ? a.parts.map((p) => (p.id === partId ? { ...p, retired: true } : p)) : a.parts.filter((p) => p.id !== partId) });
+
+/** Is something filed under (id, part) part of this activity, or of just its sub-category `partId`? */
+export const isFiledUnder = (id, part, activityId, partId = null) => id === activityId && (!partId || part === partId);
+/** The list without an activity, or without one sub-category of it. */
+export const withoutActivity = (list, id, partId = null) => (partId ? list.map((a) => (a.id === id ? dropPart(a, partId, false) : a)) : list.filter((a) => a.id !== id));
+/** Where time can move when an activity (or its sub-category `partId`) is deleted: [{ activityId, partId, label }]. */
+export function moveTargets(list, id, partId = null) {
+  return offered(list, { tracked: true, keep: partId ? id : null }).filter((a) => partId || a.id !== id)
+    .flatMap((a) => [{ activityId: a.id, partId: null, label: a.name },
+      ...liveParts(a).filter((p) => a.id !== id || p.id !== partId).map((p) => ({ activityId: a.id, partId: p.id, label: activityLabel(a, p.id) }))]);
+}
 
 /** The activity time goes to when nothing says otherwise. */
 export const defaultActivity = (list) => list.find((a) => a.id === EMAIL && !a.retired) || list.find((a) => isTracked(a) && !a.retired) || list.find(isTracked) || null;

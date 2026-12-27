@@ -10,6 +10,7 @@ import { phasesFromTemplate } from '../data/template.js';
 import { tsheetsRows, convert, slug } from '../lib/tsheets.js';
 import { jobMatcher, words } from '../lib/history.js';
 import { addDays } from '../lib/time.js';
+import { PAST } from '../lib/activities.js';
 import { openSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
 
@@ -118,7 +119,7 @@ export function openTsheetsImport(text) {
       ops.push({ coll: 'timeEntries', id, data: { ...data, createdAt: now, updatedAt: now } });
     }
     const cats = [...s.overheadCategories];
-    for (const o of conv.overhead) if (!cats.some((c) => c.id === o.id)) cats.push({ id: o.id, name: o.name, cat: 'admin' });
+    for (const o of conv.overhead) if (!cats.some((c) => c.id === o.id)) cats.push({ id: o.id, name: o.name, cat: 'admin', ...(PAST.has(o.id) ? { retired: true } : {}) });
     const map = { ...saved };
     for (const [k, v] of jobFor) map[k] = v;
     ops.push({ coll: 'settings', id: 'main', data: { ...store.settings(), overheadCategories: cats, tsheetsJobMap: map, updatedAt: now } });

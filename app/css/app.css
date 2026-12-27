@@ -1046,7 +1046,7 @@ textarea.claude-input { flex: 1; resize: none; min-height: 44px; height: 44px; m
 .drag-ghost.act-row { background: var(--surface); border: 1px solid var(--line); opacity: .85; }
 .act-item.drop-over, .act-sub.drop-over { outline: 0; box-shadow: 0 -3px 0 var(--brass); }
 .act-item.drop-over.drop-after, .act-sub.drop-over.drop-after { box-shadow: 0 3px 0 var(--brass); }
-.act-old { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 56px; border-top: 1px solid var(--line); }
+.act-old { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; gap: 14px; align-items: center; min-height: 56px; border-top: 1px solid var(--line); }
 @media (max-width: 819px) {
   .act-row { grid-template-columns: 12px minmax(0, 1fr) auto; }
   .act-row .act-len { display: none; }
