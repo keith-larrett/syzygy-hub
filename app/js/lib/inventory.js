@@ -163,3 +163,49 @@ export function qtyText(q) {
   if (q == null || !Number.isFinite(q)) return '—';
   return String(qtyRound(q));
 }
+
+// ---------- Sorting the Inventory list by its headings ----------
+export const ITEM_SORTS = [
+  { id: 'name', label: 'Item' },
+  { id: 'onHand', label: 'On hand' },
+  { id: 'lowAt', label: 'Low at' },
+  { id: 'avg', label: 'Avg cost' },
+  { id: 'last', label: 'Last price' },
+  { id: 'flags', label: 'Flags' },
+];
+
+/** The size a name starts with, as a number: "3/4 x 4 x 8 MDF" is 0.75, "1 1/2 ..." is 1.5. Null without one. */
+export function leadingSize(name) {
+  const m = /^\s*(?:(\d+)[\s-]+)?(\d+)\/(\d+)(?!\d)/.exec(name || '');
+  if (m && Number(m[3])) return Number(m[1] || 0) + Number(m[2]) / Number(m[3]);
+  const n = /^\s*(\d+(?:\.\d+)?)/.exec(name || '');
+  return n ? Number(n[1]) : null;
+}
+
+const byText = (a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' });
+/** By thickness, then the rest of the name. Names that don't start with a size follow, A to Z. */
+function byName(a, b) {
+  const x = leadingSize(a.name), y = leadingSize(b.name);
+  if ((x === null) !== (y === null)) return x === null ? 1 : -1;
+  return (x === null ? 0 : x - y) || byText(a, b);
+}
+
+/**
+ * Compare two items for a picked heading. Blank levels and prices go last in both directions.
+ * `rank(item)` orders Flags: lower comes first, null for no flag. Ties go by name.
+ */
+export function compareItems(sort, desc = false, rank = () => null) {
+  if (sort === 'name') return (a, b) => (desc ? byName(b, a) : byName(a, b));
+  const value = {
+    onHand: (i) => i.onHand || 0,
+    lowAt: (i) => (i.lowAt == null || i.lowAt === '' ? null : Number(i.lowAt)),
+    avg: (i) => i.avgCostCents ?? null,
+    last: (i) => i.lastPriceCents ?? null,
+    flags: rank,
+  }[sort];
+  return (a, b) => {
+    const x = value(a), y = value(b);
+    if ((x === null) !== (y === null)) return x === null ? 1 : -1;
+    return (x === null ? 0 : desc ? y - x : x - y) || byName(a, b);
+  };
+}

@@ -5,16 +5,21 @@ import { icon } from '../lib/icons.js';
 import { money, moneyInput, parseMoney, shortDate, plural } from '../lib/format.js';
 import * as store from '../data/store.js';
 import * as stock from '../data/stock.js';
-import { CATEGORIES, UNITS, isLow, isStale, stockValueCents, suggestedOrderQty, qtyText, unitInfo } from '../lib/inventory.js';
+import { CATEGORIES, ITEM_SORTS, compareItems, UNITS, isLow, isStale, stockValueCents, suggestedOrderQty, qtyText, unitInfo } from '../lib/inventory.js';
 import { stockUsage, unusedItems, onOrderIds, usedSince, favoritesFirst, UNUSED_YEARS } from '../lib/stock-usage.js';
 import { openPullSheet, openCountSheet, openSuggestFavorites, favMark } from '../ui/stock-sheets.js';
 import { navigate } from '../lib/router.js';
 import { purchaseRows, useRows, jobCount, jobMatcher } from '../lib/history.js';
+import { nextSort } from '../lib/job-lists.js';
 import { confirmSheet } from '../ui/sheet.js';
 import { draggable } from '../ui/drag.js';
 import { toast } from '../ui/toast.js';
 
-const view = { cat: 'wood', q: '', favorites: false, unused: false, flagged: false, archived: false, select: false, type: {} };
+const view = { cat: 'wood', q: '', favorites: false, unused: false, flagged: false, archived: false, select: false, type: {}, sort: null, desc: false };
+try { // The sort is remembered on this device.
+  const saved = JSON.parse(localStorage.getItem('hub-inventory')) || {};
+  if (ITEM_SORTS.some((o) => o.id === saved.sort)) { view.sort = saved.sort; view.desc = !!saved.desc; }
+} catch { /* nothing saved */ }
 const typeOf = (i) => i.kind || 'Other';
 /** Items ticked in Select mode, kept across re-renders. */
 const picked = new Set();
@@ -64,13 +69,28 @@ export function renderInventory(root, { id } = {}) {
   let curType = view.type[view.cat] || '';
   if (curType && !typeCounts.has(curType)) curType = '';
   if (!q && curType) rows = rows.filter((i) => typeOf(i) === curType);
-  rows.sort((a, b) => typeOf(a).localeCompare(typeOf(b)) || favoritesFirst(a, b) || (isLow(b) - isLow(a)) || ((b.onHand > 0) - (a.onHand > 0)) || a.name.localeCompare(b.name));
+  // A picked heading sorts within each type. Without one: favorites, then low, then in stock.
+  const flagRank = (i) => { const f = flagsFor(i, s); return f.low ? 0 : f.stale && (i.onHand || 0) > 0 ? 1 : null; };
+  const order = view.sort ? compareItems(view.sort, view.desc, flagRank)
+    : (a, b) => favoritesFirst(a, b) || (isLow(b) - isLow(a)) || ((b.onHand > 0) - (a.onHand > 0)) || a.name.localeCompare(b.name);
+  rows.sort((a, b) => typeOf(a).localeCompare(typeOf(b)) || order(a, b));
   const grouped = !curType;
 
   function rerender(focusSearch) {
+    // Keeps keyboard focus on a heading, and how far each row of buttons is scrolled on the phone.
+    const key = root.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    const scrolled = [...root.querySelectorAll('[data-scroll]')].map((el) => [el.dataset.scroll, el.scrollLeft]);
     clear(root); root.className = 'content'; renderInventory(root, { id });
+    for (const [name, left] of scrolled) { const el = root.querySelector(`[data-scroll="${name}"]`); if (el) el.scrollLeft = left; }
+    if (key) root.querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
     if (focusSearch) { const i = root.querySelector('input[aria-label="Search stock"]'); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); }
   }
+
+  const sortBy = (sid) => () => {
+    Object.assign(view, nextSort(view, sid));
+    localStorage.setItem('hub-inventory', JSON.stringify({ sort: view.sort, desc: view.desc }));
+    rerender();
+  };
 
   const listBtn = h('a.btn.primary', { href: '#/purchasing', 'data-drop': 'list', title: 'Drag an item here to add it to its supplier\'s shopping list' },
     icon('box', { size: 18 }), `Shopping list${listCount ? ` · ${listCount}` : ''}`);
@@ -89,21 +109,21 @@ export function renderInventory(root, { id } = {}) {
     tabs,
     h('label.search', { style: { flex: '1 1 220px', maxWidth: '360px' } }, icon('search', { size: 18 }),
       h('input', { type: 'search', placeholder: 'Search stock or supplier code', 'aria-label': 'Search stock', value: view.q, oninput: (e) => { view.q = e.target.value; rerender(true); } })),
-    h('div.chips.scroll-phone', { role: 'group', 'aria-label': 'Filters' },
+    h('div.chips.scroll-phone', { role: 'group', 'aria-label': 'Filters', 'data-scroll': 'filters' },
       h('button.filter', { type: 'button', 'aria-pressed': String(view.favorites), onclick: () => { view.favorites = !view.favorites; view.unused = false; rerender(); } }, icon('star', { size: 16 }), 'Favorites'),
       h('button.filter', { type: 'button', 'aria-pressed': String(view.unused), title: `No purchase or job use in ${UNUSED_YEARS} years`, onclick: () => { view.unused = !view.unused; view.favorites = false; view.archived = false; view.select = false; picked.clear(); rerender(); } }, icon('time', { size: 16 }), 'Not used lately'),
       h('button.filter', { type: 'button', 'aria-pressed': String(view.flagged), onclick: () => { view.flagged = !view.flagged; rerender(); } }, icon('warn', { size: 16 }), 'Low or stale only'),
       h('button.filter', { type: 'button', 'aria-pressed': String(view.archived), onclick: () => { view.archived = !view.archived; view.unused = false; rerender(); } }, 'Show archived'),
       h('button.filter', { type: 'button', 'aria-pressed': String(view.select), onclick: () => { view.select = !view.select; picked.clear(); rerender(); } }, icon('check', { size: 16 }), view.select ? 'Done selecting' : 'Select')));
 
-  const typeChips = !q && types.length > 1 ? h('div.chips.scroll-phone', { role: 'group', 'aria-label': 'Type', style: { marginBottom: '14px' } },
+  const typeChips = !q && types.length > 1 ? h('div.chips.scroll-phone', { role: 'group', 'aria-label': 'Type', 'data-scroll': 'types', style: { marginBottom: '14px' } },
     [['', 'All types', rows.length], ...types.map((t) => [t, t, typeCounts.get(t)])].map(([t, label, n]) =>
       h('button.filter', { type: 'button', 'aria-pressed': String(curType === t), onclick: () => { view.type[view.cat] = t; rerender(); } }, label, h('span.num', { style: { opacity: 0.7 } }, ` ${n}`)))) : null;
   // Drop ticks for items that no longer exist.
   for (const pid of [...picked]) if (!store.item(pid)) picked.delete(pid);
   const sel = view.select ? { rows, toggle: (iid) => { picked.has(iid) ? picked.delete(iid) : picked.add(iid); rerender(); }, all: (on) => { for (const r of rows) on ? picked.add(r.id) : picked.delete(r.id); rerender(); } } : null;
   const noFavorites = view.favorites && !q && !live.some((i) => i.favorite);
-  let list = rows.length ? (phone ? phoneList(rows, s, sel, grouped, usage) : itemTable(rows, s, id, sel, grouped, usage)) : noFavorites ? favoritesIntro() : emptyState(all.length === 0, q);
+  let list = rows.length ? (phone ? phoneList(rows, s, sel, grouped, usage, sortBy) : itemTable(rows, s, id, sel, grouped, usage, sortBy)) : noFavorites ? favoritesIntro() : emptyState(all.length === 0, q);
   if (view.select) list = h('div', bulkBar(rerender), list);
   if (view.unused && rows.length) list = h('div', unusedBar(rows, since, rerender), list);
   if (view.favorites && !noFavorites) list = h('div', h('div', { style: { marginBottom: '12px' } }, h('button.btn', { type: 'button', onclick: openSuggestFavorites }, icon('spark', { size: 18 }), 'Suggest favorites')), list);
@@ -182,7 +202,16 @@ function tick(item, sel) {
     h('input', { type: 'checkbox', checked: picked.has(item.id), 'aria-label': `Select ${item.name}`, onchange: () => sel.toggle(item.id) }));
 }
 
-function itemTable(rows, s, selectedId, sel, grouped, usage) {
+/** A heading that sorts: up, then down, then back to the usual order. */
+function sortButton({ id, label }, sortBy, text = label) {
+  const on = view.sort === id;
+  return h(`button.sort${on ? '.on' : ''}`, { type: 'button', 'data-key': `sort-${id}`, onclick: sortBy(id), title: `Sort by ${label.toLowerCase()}` },
+    text, icon(!on ? 'sort' : view.desc ? 'down' : 'up', { size: 14 }));
+}
+
+function itemTable(rows, s, selectedId, sel, grouped, usage, sortBy) {
+  const sortHead = (o) => h(`th.sorts${['onHand', 'lowAt', 'avg'].includes(o.id) ? '.r' : ''}`, { scope: 'col', 'aria-sort': view.sort === o.id ? (view.desc ? 'descending' : 'ascending') : 'none' },
+    sortButton(o, sortBy, o.id === 'name' ? 'Item and supplier code' : o.label));
   const body = h('tbody');
   const cols = (sel ? 8 : 7) + (selectedId ? 0 : 1);
   let lastType = null;
@@ -212,20 +241,25 @@ function itemTable(rows, s, selectedId, sel, grouped, usage) {
     h('thead', h('tr',
       sel ? h('th.tick-cell', { scope: 'col' }, h('label.tick', h('input', { type: 'checkbox', 'aria-label': 'Select all shown', checked: rows.every((r) => picked.has(r.id)), onchange: (e) => sel.all(e.target.checked) }))) : null,
       selectedId ? null : h('th.star-cell', { scope: 'col' }, h('span.sr-only', 'Favorite')),
-      h('th', { scope: 'col' }, 'Item and supplier code'), h('th.r', { scope: 'col' }, 'On hand'), h('th.r', { scope: 'col' }, 'Low at'),
-      h('th.r', { scope: 'col' }, 'Avg cost'), h('th', { scope: 'col' }, 'Last price'), h('th', { scope: 'col' }, 'Flags'), h('th', { scope: 'col' }, h('span.sr-only', 'Actions')))),
+      ITEM_SORTS.map(sortHead), h('th', { scope: 'col' }, h('span.sr-only', 'Actions')))),
     body));
 }
 
-function phoneList(rows, s, sel, grouped, usage) {
+function phoneList(rows, s, sel, grouped, usage, sortBy) {
   let lastType = null;
-  return h('div.card', rows.flatMap((i, n) => [grouped && typeOf(i) !== lastType ? h('div.group-row', { role: 'heading', 'aria-level': '3' }, (lastType = typeOf(i))) : null, h(`div${sel && picked.has(i.id) ? '.picked' : ''}`, { style: { display: 'flex', gap: '12px', alignItems: 'center', padding: '10px 14px', minHeight: '64px', borderTop: n ? '1px solid var(--line)' : '0' } },
+  const now = ITEM_SORTS.find((o) => o.id === view.sort);
+  // The row has no room for every column, so it shows the one you sorted by.
+  const sorted = (i) => (view.sort === 'lowAt' && i.lowAt != null && i.lowAt !== '' ? `Low at ${qtyText(Number(i.lowAt))}`
+    : view.sort === 'avg' && i.avgCostCents != null ? `Avg ${cents(i.avgCostCents)}` : view.sort === 'last' && i.lastPriceCents != null ? `Last ${cents(i.lastPriceCents)}` : null);
+  const sorts = h('div.jobs-sort.inv-sort', { role: 'group', 'aria-label': 'Sort stock', 'data-scroll': 'sort' }, h('span.muted', 'Sort'), ITEM_SORTS.map((o) => sortButton(o, sortBy)),
+    h('span.sr-only', { role: 'status' }, now ? `Sorted by ${now.label}, ${view.desc ? 'descending' : 'ascending'}` : 'Favorites first'));
+  return h('div', sorts, h('div.card', rows.flatMap((i, n) => [grouped && typeOf(i) !== lastType ? h('div.group-row', { role: 'heading', 'aria-level': '3' }, (lastType = typeOf(i))) : null, h(`div${sel && picked.has(i.id) ? '.picked' : ''}`, { style: { display: 'flex', gap: '12px', alignItems: 'center', padding: '10px 14px', minHeight: '64px', borderTop: n ? '1px solid var(--line)' : '0' } },
     sel ? tick(i, sel) : starBtn(i),
     h('a', { href: `#/inventory/${i.id}`, onclick: sel ? (e) => { e.preventDefault(); sel.toggle(i.id); } : null, style: { flex: 1, minWidth: 0, textDecoration: 'none', color: 'inherit' } },
       h('div', { style: { fontWeight: 600, color: 'var(--heading)' } }, i.name),
-      h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', marginTop: '2px' } }, h('span.num.muted', { style: { fontSize: '13px' } }, i.code || i.supplierCode || ''), usage ? h('span.muted', { style: { fontSize: '13px' } }, lastUsedText(i, usage)) : null, sel && i.favorite ? h('span.chip.status-chip', icon('star'), 'Favorite') : null, flagChips(i, s))),
+      h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', marginTop: '2px' } }, h('span.num.muted', { style: { fontSize: '13px' } }, i.code || i.supplierCode || ''), sorted(i) ? h('span.num', { style: { fontSize: '13px' } }, sorted(i)) : null, usage ? h('span.muted', { style: { fontSize: '13px' } }, lastUsedText(i, usage)) : null, sel && i.favorite ? h('span.chip.status-chip', icon('star'), 'Favorite') : null, flagChips(i, s))),
     h(`span.num${isLow(i) ? '.warn-text' : ''}`, { style: { fontWeight: isLow(i) ? 600 : 400, whiteSpace: 'nowrap' } }, `${qtyText(i.onHand || 0)} ${i.unit || ''}`),
-    sel ? null : pullBtn(i))]));
+    sel ? null : pullBtn(i))])));
 }
 
 function emptyState(none, q) {
