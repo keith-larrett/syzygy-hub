@@ -294,7 +294,7 @@ const READERS = {
     return { total, items: list.slice(0, clamp(q.limit, 1, 80, 30)).map((i) => ({
       id: i.id, name: i.name, code: i.code || undefined, supplierCode: i.supplierCode || undefined, supplier: i.supplier || undefined,
       category: i.category, kind: i.kind || undefined, unit: i.unit, onHand: i.onHand ?? 0, lowAt: i.lowAt ?? undefined,
-      averageCost: usd(i.avgCostCents), lastPrice: usd(i.lastPriceCents), lastBought: i.lastPurchaseAt || null, archived: i.archived || undefined,
+      averageCost: usd(i.avgCostCents), lastPrice: usd(i.lastPriceCents), lastBought: i.lastPurchaseAt || null, favorite: i.favorite || undefined, archived: i.archived || undefined,
     })) };
   },
 

@@ -6,6 +6,8 @@ import { money, moneyInput, parseMoney, shortDate, todayIso, plural } from '../l
 import * as store from '../data/store.js';
 import * as stock from '../data/stock.js';
 import { landLines, invoiceTotals, qtyText, qtyRound, unitInfo } from '../lib/inventory.js';
+import { favoritesFirst } from '../lib/stock-usage.js';
+import { favMark } from '../ui/stock-sheets.js';
 import { navigate } from '../lib/router.js';
 import { openSheet, confirmSheet } from '../ui/sheet.js';
 import { draggable } from '../ui/drag.js';
@@ -102,17 +104,22 @@ function poPanel(p) {
 function itemPicker(onPick) {
   const input = h('input', { type: 'search', placeholder: 'Add an item: search name or code', 'aria-label': 'Add an item', autocomplete: 'off' });
   const res = h('div.pick-list', { hidden: true });
-  input.addEventListener('input', () => {
+  // Favorites as soon as you're in the box; matches, favorites first, once you type.
+  const draw = () => {
     const q = input.value.trim().toLowerCase();
     clear(res);
-    res.hidden = !q;
-    if (!q) return;
-    const hits = store.items().filter((i) => !i.archived && [i.name, i.code, i.supplierCode].some((v) => String(v || '').toLowerCase().includes(q))).slice(0, 8);
+    const live = store.items().filter((i) => !i.archived);
+    const hits = q
+      ? live.filter((i) => [i.name, i.code, i.supplierCode].some((v) => String(v || '').toLowerCase().includes(q))).sort(favoritesFirst).slice(0, 8)
+      : live.filter((i) => i.favorite).sort((a, b) => a.name.localeCompare(b.name));
+    res.hidden = !q && !hits.length;
     if (!hits.length) res.append(h('p.muted', { style: { margin: '6px' } }, 'No match. Add it in Inventory first.'));
     for (const i of hits) res.append(h('button.pick', { type: 'button', onclick: () => { onPick(i); input.value = ''; res.hidden = true; } },
-      h('span', { style: { flex: 1 } }, h('span.pick-title', i.name), h('span.pick-sub', [i.supplier, i.code, cents(i.lastPriceCents ?? i.avgCostCents)].filter(Boolean).join(' · '))),
+      h('span', { style: { flex: 1 } }, h('span.pick-title', i.name, favMark(i)), h('span.pick-sub', [i.supplier, i.code, cents(i.lastPriceCents ?? i.avgCostCents)].filter(Boolean).join(' · '))),
       h('span.num', `${qtyText(i.onHand || 0)} ${i.unit}`)));
-  });
+  };
+  input.addEventListener('input', draw);
+  input.addEventListener('focus', draw);
   return h('div', { style: { display: 'grid', gap: '6px' } }, h('label.search', icon('search', { size: 18 }), input), res);
 }
 

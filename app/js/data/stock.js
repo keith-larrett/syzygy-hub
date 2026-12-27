@@ -78,6 +78,13 @@ export function count(itemId, newOnHand, note = '') {
   ], `${item.name} counted: ${qtyRound(newOnHand)} on hand`);
 }
 
+/** Star or unstar items. Favorites sort first in Inventory and in the stock pickers. */
+export function setFavorite(items, favorite) {
+  if (!items.length) return;
+  store.batch(items.map((i) => ({ type: 'merge', coll: 'items', id: i.id, data: { favorite } })),
+    `${items.length === 1 ? items[0].name : `${items.length} items`} ${favorite ? 'added to' : 'removed from'} favorites`);
+}
+
 // ---------- Shopping list and purchase orders ----------
 // A shopping list is a purchaseOrders doc with status 'list', one per supplier.
 // "Make PO" turns it into an order (status 'ordered'); receiving makes it 'part' or 'received'.
