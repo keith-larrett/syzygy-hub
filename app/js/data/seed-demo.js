@@ -54,13 +54,16 @@ export function demoSeed() {
     createdAt: now, updatedAt: now, ...extra,
   });
   const items = {
-    mpl34: item('wood', 'Plywood', '3/4" maple plywood, A1', 'Certainly Wood', 'MPL-34-A1', 'sh', 3, 6, 68.40, 69.10, 12),
+    mpl34: item('wood', 'Plywood', '3/4" maple plywood, A1', 'Certainly Wood', 'MPL-34-A1', 'sh', 3, 6, 68.40, 69.10, 12, { favorite: true }),
     mpl12: item('wood', 'Plywood', '1/2" maple plywood, B2', 'Certainly Wood', 'MPL-12-B2', 'sh', 7, 4, 54.20, 54.80, 12),
     bb12: item('wood', 'Plywood', '1/2" Baltic birch', 'Certainly Wood', 'BB-12', 'sh', 9, 4, 61.75, 62.00, 12),
     rwo: item('wood', 'Veneer', 'Rustic white oak veneer, 4×8', 'Certainly Wood', 'RWO-VNR-48', 'sh', 5, 2, 96.00, 92.50, 116),
     wo44: item('wood', 'Hardwood', 'White oak 4/4, FAS', 'Certainly Wood', 'WO-44-FAS', 'bf', 142, 60, 9.85, 9.85, 40),
     pop44: item('wood', 'Hardwood', 'Poplar 4/4', 'Certainly Wood', 'POP-44', 'bf', 88, 40, 4.10, 4.10, 40),
     hm84: item('wood', 'Hardwood', 'Hard maple 8/4', 'Certainly Wood', 'HM-84', 'bf', 36, 30, 8.90, 8.75, 91),
+    lauan: item('wood', 'Plywood', '1/4" lauan', 'Hood Distribution', 'LAU-14', 'sh', 0, null, 18.50, 18.50, 1480, { source: 'airtable' }),
+    cher12: item('wood', 'Plywood', '1/2" cherry plywood', 'Hood Distribution', 'CHR-12', 'sh', 2, null, 92.00, 92.00, 1210, { source: 'airtable' }),
+    ash44: item('wood', 'Hardwood', 'Ash 4/4', 'Certainly Wood', 'ASH-44', 'bf', 14, null, 5.60, 5.60, 990, { source: 'airtable' }),
     pwl: item('finishes', 'Pigmented lacquer', 'Pure White pigmented lacquer, satin', 'Sherwin-Williams', 'EM6500', 'gal', 1.5, 2, 52.27, 52.27, 30),
     cvs: item('finishes', 'Sealer', 'CV catalyzed sealer', 'Sherwin-Williams', 'EM1000', 'gal', 0.75, 1, 57.40, 57.40, 60),
     clr: item('finishes', 'Polyurethane', 'Clear WB polycarbonate urethane, satin', 'Target Coatings', 'EM9300', 'gal', 4.25, 2, 80.56, 80.56, 200),
@@ -75,6 +78,7 @@ export function demoSeed() {
     m3: move('pull', 'mpl34', 'job101', -6, 'sh', 68.20, 18),
     m4: move('count', 'mpl34', null, -1, 'sh', 68.20, 30, { note: 'Damaged sheet' }),
     m5: move('pull', 'pwl', 'bedroom', -0.5, 'gal', 52.27, 5),
+    ...Object.fromEntries(Array.from({ length: 6 }, (_, k) => [`h${k}`, move('history-use', 'mpl12', null, -2, 'sh', 0, 60 + k * 40, { jobLabel: 'Workshop', source: 'airtable' })])),
     m6: move('pull', 'hinge', 'mudroom', -12, 'ea', 2.60, 3),
   };
   const purchaseOrders = {

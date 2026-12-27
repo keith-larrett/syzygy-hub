@@ -397,6 +397,20 @@ body.dragging { cursor: grabbing; user-select: none; }
 th.tick-cell, td.tick-cell { width: 44px; padding-right: 0; }
 tr.picked td, div.picked { background: var(--brass-soft); }
 
+/* Favorites and "Not used lately" on Inventory */
+.star { color: var(--muted); }
+.star.on { color: var(--heading); }
+.star.on svg, .fav-mark svg { fill: var(--brass); }
+.icon-btn.star { flex: none; margin: -8px 0; }
+@media (max-width: 819px) { .icon-btn.star { margin: -8px -4px -8px -10px; } }
+th.star-cell, .inv-table td.star-cell { width: 44px; padding: 0 0 0 4px; }
+.fav-mark { margin-left: 6px; vertical-align: -1px; }
+.unused-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding: 12px 14px; margin-bottom: 12px; }
+.unused-bar p { margin: 0; flex: 1 1 320px; }
+.suggest-row { display: flex; gap: 12px; align-items: center; min-height: 52px; padding: 4px; cursor: pointer; border-top: 1px solid var(--line); }
+.sheet-body { grid-template-columns: minmax(0, 1fr); }
+.suggest-row input { width: 20px; height: 20px; accent-color: var(--brass); flex: none; }
+
 /* Type groups on Inventory */
 tr.group-row th { text-align: left; font-family: var(--font-data); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); background: var(--paper); padding: 14px 12px 6px; font-weight: 500; }
 div.group-row { font-family: var(--font-data); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); background: var(--paper); padding: 12px 14px 6px; border-top: 1px solid var(--line); }
@@ -1197,7 +1211,7 @@ body:has(> .drag-ghost.list-group-head) .list-group.drop-over.drop-after { box-s
 .clear-row input { width: 20px; height: 20px; flex: none; accent-color: var(--cherry); }
 .clear-name { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
 .clear-name .muted { font-size: 13px; }
-.clear-sheet .sheet-foot { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); }
+.clear-sheet .sheet-foot, .suggest-sheet .sheet-foot { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); }
 
 /* Fill in missing contact info */
 .cf-link { display: flex; align-items: center; margin: 0 6px 10px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); }

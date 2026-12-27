@@ -5,7 +5,8 @@ import { money, moneyInput, parseMoney, todayIso, clientShort } from '../lib/for
 import * as store from '../data/store.js';
 import * as stock from '../data/stock.js';
 import { ACTIVE_STATUSES, OPEN_STATUSES } from '../data/template.js';
-import { unitInfo, pullQty, pullCostCents, isLow, qtyRound, qtyText } from '../lib/inventory.js';
+import { CATEGORIES, unitInfo, pullQty, pullCostCents, isLow, qtyRound, qtyText } from '../lib/inventory.js';
+import { stockUsage, suggestFavorites, favoritesFirst, UNUSED_YEARS } from '../lib/stock-usage.js';
 import { jobActuals, jobProfit } from '../lib/profit.js';
 import { openSheet, confirmSheet } from './sheet.js';
 import { toast } from './toast.js';
@@ -36,6 +37,9 @@ function jobLabel(j) {
   const c = store.client(j.clientId);
   return c ? `${clientShort(c)} · ${j.name}` : j.name;
 }
+
+/** Small star after a favorite's name in a stock picker. */
+export const favMark = (item) => (item.favorite ? h('span.fav-mark', icon('star', { size: 14, label: 'Favorite' })) : null);
 
 /** Jobs to offer first: active work, then other open jobs, most recent first. */
 export function pickableJobs() {
@@ -83,16 +87,17 @@ export function openPullSheet({ itemId = null, jobId = null } = {}) {
     clear(results);
     const q = s.q.trim().toLowerCase();
     let list = store.items().filter((i) => !i.archived);
-    if (q) list = list.filter((i) => [i.name, i.code, i.supplierCode, i.supplier, i.kind].some((v) => String(v || '').toLowerCase().includes(q)));
+    if (q) list = list.filter((i) => [i.name, i.code, i.supplierCode, i.supplier, i.kind].some((v) => String(v || '').toLowerCase().includes(q))).sort(favoritesFirst);
     else if (s.itemId) list = list.filter((i) => i.id === s.itemId);
-    else list = list.filter((i) => (i.onHand || 0) > 0).sort((a, b) => (b.lastPulledAt || '').localeCompare(a.lastPulledAt || ''));
-    list = list.slice(0, 8);
+    else list = list.filter((i) => (i.onHand || 0) > 0).sort((a, b) => favoritesFirst(a, b) || (b.lastPulledAt || '').localeCompare(a.lastPulledAt || ''));
+    // Every favorite in stock, then the eight other items pulled most recently.
+    list = list.slice(0, q ? 8 : 8 + list.filter((i) => i.favorite).length);
     if (!list.length) results.append(h('p.muted', { style: { margin: '8px 4px' } }, q ? 'Nothing matches.' : 'Search for the stock you used.'));
     for (const i of list) {
       const on = i.id === s.itemId;
       results.append(h('button.pick', { type: 'button', role: 'option', 'aria-selected': String(on), onclick: () => { s.itemId = i.id; s.qty = 1; drawResults(); drawQty(); drawSummary(); } },
         h('span', { style: { flex: 1, minWidth: 0 } },
-          h('span.pick-title', i.name),
+          h('span.pick-title', i.name, favMark(i)),
           h('span.pick-sub', [i.supplier, i.code, i.avgCostCents != null ? money(Math.round(i.avgCostCents)) : null].filter(Boolean).join(' · '))),
         h('span.num', `${qtyText(i.onHand || 0)} ${i.unit || ''}`)));
     }
@@ -143,7 +148,7 @@ export function openPullSheet({ itemId = null, jobId = null } = {}) {
   drawJobs(); drawResults(); drawQty(); drawSummary();
   const { close } = openSheet({
     title: 'Pull to job',
-    body: h('div', { style: { display: 'grid', gap: '14px' } },
+    body: h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '14px' } },
       offline,
       h('div', h('p.eyebrow', { style: { marginBottom: '8px' } }, 'Job'), jobsRow),
       h('label.search.lg', icon('search', { size: 20 }), search),
@@ -152,6 +157,32 @@ export function openPullSheet({ itemId = null, jobId = null } = {}) {
     onClose: () => { window.removeEventListener('online', onNet); window.removeEventListener('offline', onNet); },
   });
   if (!s.itemId) setTimeout(() => search.focus(), 50);
+}
+
+/** Suggested favorites from what's been bought and used most. Nothing is starred until Keith presses Add. */
+export function openSuggestFavorites() {
+  const items = store.items();
+  const found = suggestFavorites(items, stockUsage(items, store.stockMoves()), CATEGORIES);
+  const on = new Set(found.map((r) => r.item.id));
+  const go = h('button.btn.primary', { type: 'button', onclick: () => { stock.setFavorite(found.map((r) => r.item).filter((i) => on.has(i.id)), true); close(); } });
+  const draw = () => { go.disabled = !on.size; go.textContent = on.size ? `Add ${on.size} to favorites` : 'Add to favorites'; };
+  const times = (n, word) => (n ? `${word} ${n === 1 ? 'once' : `${n} times`}` : null);
+  const row = (r) => h('label.suggest-row',
+    h('input', { type: 'checkbox', checked: true, onchange: (e) => { e.target.checked ? on.add(r.item.id) : on.delete(r.item.id); draw(); } }),
+    h('span', h('span.pick-title', r.item.name), h('span.pick-sub', [times(r.uses, 'used'), times(r.buys, 'bought')].filter(Boolean).join(' · '))));
+  draw();
+  const { close, el } = openSheet({
+    title: 'Suggested favorites',
+    body: found.length ? h('div', { style: { display: 'grid', gap: '10px' } },
+      h('p', { style: { margin: 0 } }, `What you've used and bought most in the last ${UNUSED_YEARS} years. Untick anything you don't want.`),
+      CATEGORIES.map((c) => {
+        const list = found.filter((r) => r.item.category === c.id);
+        return list.length ? h('section', h('h3.eyebrow', { style: { margin: '6px 0 2px' } }, c.label), list.map(row)) : null;
+      }))
+      : h('p', { style: { margin: 0 } }, 'Nothing more to suggest. The items you use most are already favorites, or there isn\'t enough purchase and job history yet.'),
+    actions: found.length ? [h('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'), go] : [h('button.btn', { type: 'button', onclick: () => close() }, 'Close')],
+  });
+  el.classList.add('suggest-sheet');
 }
 
 /** Stock count: set what's really on the shelf. */
