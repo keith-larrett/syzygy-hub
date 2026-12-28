@@ -13,6 +13,7 @@ import { openSheet, confirmSheet } from '../ui/sheet.js';
 import { draggable } from '../ui/drag.js';
 import { toast } from '../ui/toast.js';
 import { fileUrl } from '../data/files.js';
+import { deliveryRow, openDeliverySheet } from '../ui/deliveries.js';
 import { snapReceipt } from '../ui/claude-panel.js';
 
 const STATUS = { list: 'Shopping list', ordered: 'Ordered', part: 'Part received', received: 'Received' };
@@ -244,9 +245,11 @@ function receivePanel(p) {
       h('h2.section-title', `Receive ${p.number || ''}`), sup,
       p.orderedAt ? h('span.muted.num', { style: { fontSize: '13px' } }, `ordered ${shortDate(p.orderedAt)}`) : null),
     h('datalist', { id: 'po-suppliers' }, suppliers.map((s) => h('option', { value: s }))),
+    h('div', store.deliveries().filter((d) => d.poId === p.id && !d.done).map((d) => deliveryRow(d)),
+      h('button.btn', { type: 'button', onclick: () => openDeliverySheet({ draft: { poId: p.id } }) }, icon('truck', { size: 18 }), 'Track a delivery')),
     p.status === 'part' ? h('div.notice', icon('warn', { size: 18 }), 'Part received. Enter what came in this time; tax and freight here are for this delivery only.') : null,
     draft ? h('div.notice.claude-filled', icon('spark', { size: 18 }), h('span', { style: { flex: 1 } }, 'Lines filled by Claude from the receipt. Check the quantities and unit prices, then press Mark received.'), attachmentLinks(p)) : (p.attachments?.length ? h('div', attachmentLinks(p)) : null),
-    lines.length ? h('div', { style: { overflowX: 'auto' } }, h('table.table.recv-table',
+    lines.length ? h('div', { style: { overflowX: 'auto', position: 'relative' } }, h('table.table.recv-table',
       h('thead', h('tr', h('th', 'Item'), h('th.r', 'Due'), h('th.r', 'Arrived'), h('th.r', 'PO price'), h('th.r', 'Invoice price'), h('th.r', 'Line'), h('th.r', 'Landed'), h('th', 'Check'), h('th', h('span.sr-only', 'Remove')))),
       body, foot)) : h('p.muted', { style: { margin: 0 } }, 'Add what you bought below.'),
     lines.length ? h('p.muted', { style: { margin: '-6px 0 0', fontSize: '13px' } }, 'Landed = invoice price plus the line\'s share of tax and freight, by value. That is the cost that goes into the average.') : null,

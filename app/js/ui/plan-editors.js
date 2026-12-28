@@ -16,6 +16,7 @@ import { openMenu, menuFrom } from './menu.js';
 import { toast } from './toast.js';
 import { openPullSheet } from './stock-sheets.js';
 import { openEntrySheet } from './time-sheets.js';
+import { openDeliverySheet } from './deliveries.js';
 import * as clock from '../data/clock.js';
 import { JOB_STATUSES, statusLabel } from '../lib/job-lists.js';
 import { offered, isTracked, liveParts } from '../lib/activities.js';
@@ -47,8 +48,8 @@ function phaseSelect(jobId, phase) {
     h('option', { value: '', selected: phase == null }, jobId ? 'No phase' : '—'),
     phases.map((p) => h('option', { value: p.n, selected: p.n === phase }, `${p.n} · ${p.name}`)));
 }
-const timeInput = (min) => h('input.input.num', { type: 'time', step: 900, value: min == null ? '' : toHHMM(min), style: { textAlign: 'left' } });
-const toggleRow = (label, checked, hint) => {
+export const timeInput = (min) => h('input.input.num', { type: 'time', step: 900, value: min == null ? '' : toHHMM(min), style: { textAlign: 'left' } });
+export const toggleRow = (label, checked, hint) => {
   const input = h('input', { type: 'checkbox', checked });
   return { input, el: h('label', { style: { display: 'flex', alignItems: 'center', gap: '12px', minHeight: '44px', justifyContent: 'space-between', borderTop: '1px solid var(--line)' } },
     h('span', label, hint ? h('span.muted', { style: { display: 'block', fontSize: '12.5px' } }, hint) : null), h('span.switch', input, h('span'))) };
@@ -58,6 +59,9 @@ const gStatusChip = (b) => {
   const pending = !b.gSyncedAt || (b.updatedAt || '') > b.gSyncedAt;
   return pending ? h('span.chip.status-chip', { title: 'Waiting to reach Google Calendar' }, icon('sync'), 'Saving') : h('span.chip.status-chip', { title: 'In Google Calendar' }, icon('cloudOk'), 'In Google');
 };
+
+/** The delivery a block is set aside to unload, if any. */
+const deliveryOf = (b) => (b.id && b.deliveryId && store.delivery(b.deliveryId)) || null;
 
 // ---------- Block editor ----------
 /** Projects a time block can be for, grouped by status. One the block already has is always listed. */
@@ -463,6 +467,7 @@ export function blockForm(b, { onDone = () => {}, onClose } = {}) {
     ttl,
     !ro && canClock ? h('button.btn.primary.lg.clock-go', { type: 'button', disabled: clockOn, onclick: () => { planner.startClockFor(b.id); onDone(); } }, icon('play', { size: 20 }), clockOn ? 'Clock is running on this' : 'Start clock') : null,
     kinds,
+    deliveryOf(b) ? h('button.linkish.has-icon', { type: 'button', onclick: () => { onDone(); openDeliverySheet({ id: b.deliveryId }); } }, icon('truck', { size: 18 }), 'Open the delivery') : null,
     kind !== 'other' ? [ownerWrap, activityWrap, partWrap] : null,
     h('label.field', 'Day', date),
     b.allDay ? null : h('div.grid.cols-2', { style: { gap: '12px' } }, h('label.field', 'Start', start), h('label.field', 'End', end)),
@@ -504,6 +509,7 @@ export function blockMenu(b, at) {
     planner.clockTargetFor(b) ? { label: 'Start clock', icon: 'play', onClick: () => planner.startClockFor(b.id) } : null,
     { label: b.done ? 'Mark not done' : 'Mark done', icon: 'check', onClick: () => planner.setBlockDone(b.id, !b.done) },
     b.jobId ? { label: 'Open job', icon: 'jobs', onClick: () => { location.hash = `#/jobs/${b.jobId}`; } } : null,
+    deliveryOf(b) ? { label: 'Open the delivery', icon: 'truck', onClick: () => openDeliverySheet({ id: b.deliveryId }) } : null,
     b.address ? { label: 'Directions', icon: 'pin', onClick: () => window.open(mapsUrl(b.address), '_blank', 'noopener') } : null,
     b.seriesId && planner.seriesFinishes(b.seriesId).length ? { label: 'Pull the finishes to the job', icon: 'box', onClick: () => pullSeriesFinishes(b) } : null,
     { label: 'Delete', icon: 'trash', danger: true, onClick: () => askDeleteBlock(b) },

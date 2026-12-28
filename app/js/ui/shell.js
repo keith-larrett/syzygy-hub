@@ -1,9 +1,11 @@
 // App frame: sidebar (laptop), icon rail (tablet), bottom tabs (phone), top bar, sync line.
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
+import { openDeliverySheet } from './deliveries.js';
+import { matches, carrierText } from '../lib/deliveries.js';
 import * as store from '../data/store.js';
 import { navigate } from '../lib/router.js';
-import { initials } from '../lib/format.js';
+import { initials, shortDate } from '../lib/format.js';
 import { statusLabel } from '../data/template.js';
 import { openPullSheet, openJobCostSheet } from './stock-sheets.js';
 import { openClockSheet, openRunningSheet, openEntrySheet } from './time-sheets.js';
@@ -181,7 +183,9 @@ function searchBox() {
       .map((j) => ({ href: `#/jobs/${j.id}`, title: j.name, sub: `${store.client(j.clientId)?.name || ''} · ${statusLabel(j.status)}`, kind: 'Job' }));
     const st = store.items().filter((i) => !i.archived && [i.name, i.code, i.supplierCode, i.supplier].some((v) => String(v || '').toLowerCase().includes(q)))
       .slice(0, 6).map((i) => ({ href: `#/inventory/${i.id}`, title: i.name, sub: `${i.onHand ?? 0} ${i.unit || ''} · ${[i.supplier, i.code].filter(Boolean).join(' · ')}`, kind: 'Stock' }));
-    items = [...cl, ...jb, ...st];
+    const dl = store.deliveries().filter((d) => matches(d, q)).sort((a, b) => !!a.done - !!b.done || store.deliveryDay(b).localeCompare(store.deliveryDay(a)))
+      .slice(0, 5).map((d) => ({ href: `#/deliveries?q=${encodeURIComponent(d.what)}`, title: d.what, sub: `${carrierText(d) || 'No carrier'} · ${d.done ? 'delivered' : 'expected'} ${shortDate(store.deliveryDay(d))}`, kind: 'Delivery' }));
+    items = [...cl, ...jb, ...st, ...dl];
     active = items.length ? 0 : -1;
     if (!items.length) results.append(h('div', { style: { padding: '12px', color: 'var(--muted)' } }, 'Nothing found'));
     items.forEach((it, i) => results.append(h(`a${i === 0 ? '.active' : ''}`, { href: it.href, role: 'option', onclick: () => close() },
@@ -218,6 +222,7 @@ function addButton() {
     h('button', { type: 'button', onclick: () => { menu.hidden = true; if (store.running()) openRunningSheet(); else openClockSheet({ jobId: currentJobId() }); } }, icon('play', { size: 20 }), 'Clock in or switch'),
     h('button', { type: 'button', onclick: () => { menu.hidden = true; openEntrySheet({ jobId: currentJobId() }); } }, icon('time', { size: 20 }), 'Time entry'),
     h('button', { type: 'button', onclick: () => { menu.hidden = true; openPullSheet({ jobId: currentJobId() }); } }, icon('box', { size: 20 }), 'Stock pull'),
+    h('button', { type: 'button', onclick: () => { menu.hidden = true; openDeliverySheet({ draft: { jobId: currentJobId() } }); } }, icon('truck', { size: 20 }), 'Delivery'),
     h('button', { type: 'button', onclick: () => { menu.hidden = true; const j = currentJobId(); if (j) openJobCostSheet({ jobId: j }); else navigate('/jobs'); } }, icon('plus', { size: 20 }), 'Job cost', h('span.note', 'on a job')),
     h('button', { type: 'button', onclick: () => go('/purchasing') }, icon('download', { size: 20 }), 'Purchase'));
   function go(path) { menu.hidden = true; navigate(path); }

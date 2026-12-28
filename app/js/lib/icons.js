@@ -25,6 +25,7 @@ const P = {
   cloudOk: '<path d="M7.5 18a4 4 0 0 1-.6-8A5.5 5.5 0 0 1 17.5 9a3.5 3.5 0 0 1 .3 7 2 2 0 0 1-.3 0z"/><path d="M9.5 13.5l2 2 3.5-3.5"/>',
   cloudOff: '<path d="M4 4l16 16"/><path d="M8.5 7.6A5.5 5.5 0 0 1 17 11a3.5 3.5 0 0 1 2.7 5.1M15.5 18H7.5a4 4 0 0 1-1.9-7.5"/>',
   box: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>',
+  truck: '<path d="M2.5 6.5h11.5v10H2.5z"/><path d="M14 10h4l3.5 3.5v3H14"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>',
   camera: '<rect x="3.5" y="7" width="17" height="12.5" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M9 7l1.5-2.5h3L15 7"/>',
   duplicate: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>',
   undo: '<path d="M9 14L4.5 9.5 9 5"/><path d="M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3"/>',
