@@ -17,7 +17,7 @@ import { STATUS_WORD } from '../lib/profit.js';
 import { ACTIVE_STATUSES } from '../data/template.js';
 import { openBlockSheet, openTaskSheet, blockMenu, taskMenu } from '../ui/plan-editors.js';
 import { todoRow } from '../ui/todo-list.js';
-import { openClockSheet } from '../ui/time-sheets.js';
+import { openClockSheet, openRunningSheet } from '../ui/time-sheets.js';
 import { dueChip } from './equipment.js';
 import { deliveriesCard } from '../ui/deliveries.js';
 import { navigate, currentPath } from '../lib/router.js';
@@ -109,6 +109,7 @@ function clockButtons(r, { onThis = true } = {}) {
     h('button.btn.lg.stop-clock', { type: 'button', onclick: () => clock.stop(), title: `Stop: ${clock.targetLabel(r)}` },
       icon('stop', { size: 18 }), onThis ? 'Stop clock ' : `Stop ${clock.targetLabel(r)} `, h('span.num', { 'data-start': r.start }, stopwatch(Date.now() - Date.parse(r.start)))),
     h('button.btn.lg', { type: 'button', onclick: () => openClockSheet() }, icon('switch', { size: 18 }), 'Switch'),
+    h('button.btn.lg', { type: 'button', title: 'Change the start time or the job', onclick: openRunningSheet }, icon('edit', { size: 18 }), 'Edit clock'),
   ];
 }
 

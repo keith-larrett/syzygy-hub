@@ -452,6 +452,11 @@ div.group-row:first-child { border-top: 0; }
 @media (max-width: 1100px) and (min-width: 820px) { .clock-phase { display: none; } .clock-what { max-width: 160px; } }
 @keyframes pulse { 50% { opacity: .45; } }
 .btn.clock-go { min-height: 56px; }
+.running-card .linkish { display: block; min-height: 44px; }
+.time-since { display: flex; align-items: center; gap: 12px; }
+.time-since .input { width: 150px; }
+.time-warn { margin: 0; color: var(--warn); font-size: 13.5px; }
+.time-warn:empty, .sheet-body .err:empty { display: none; }
 .btn.clock-stop { background: var(--cherry); border-color: var(--cherry); color: #fff; }
 .btn.small { min-height: 32px; padding: 0 10px; font-size: 13px; }
 .linkish { background: none; border: 0; padding: 4px 0; color: var(--cherry); font: 500 13.5px var(--font-ui); cursor: pointer; text-align: left; }

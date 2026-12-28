@@ -36,7 +36,7 @@ export function entryMenu(t, { x, y, from } = {}) {
   const running = isRunning(t);
   const mid = t.start && t.end ? snap((minuteOfDay(t.start) + minuteOfDay(t.end)) / 2) : null;
   const items = [
-    { label: running ? 'Open running clock' : 'Edit', icon: 'edit', onClick: () => (running ? openRunningSheet() : openEntrySheet({ id: t.id })) },
+    { label: running ? 'Change start time or job' : 'Edit', icon: 'edit', onClick: () => (running ? openRunningSheet() : openEntrySheet({ id: t.id })) },
     !running && mid != null ? { label: `Split at ${hm(mid)}`, icon: 'switch', onClick: () => clock.split(t.id, atMinute(t.date, mid)) } : null,
     !running ? { label: 'Duplicate', icon: 'duplicate', onClick: () => clock.duplicateEntry(t.id) } : null,
     t.jobId ? { label: 'Open job', icon: 'jobs', onClick: () => { location.hash = `#/jobs/${t.jobId}`; } } : null,
@@ -83,7 +83,8 @@ export function renderTime(root) {
       h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' } },
         h('div.val.big.num', { 'data-start': r.start, style: { color: 'var(--cherry)' } }, stopwatch(Date.now() - Date.parse(r.start))),
         h('button.btn.primary.clock-stop', { type: 'button', onclick: () => clock.stop() }, icon('stop', { size: 16 }), 'Stop')),
-      h('button.linkish', { type: 'button', onclick: openRunningSheet }, `${clock.targetLabel(r)}${r.phase != null ? ` · Ph ${r.phase}` : ''}`))
+      h('button.linkish', { type: 'button', onclick: openRunningSheet }, `${clock.targetLabel(r)}${r.phase != null ? ` · Ph ${r.phase}` : ''}`),
+      h('button.linkish', { type: 'button', onclick: openRunningSheet }, `Started ${clockText(r.start)} · change`))
       : h('div.card.pad.stat', h('p.eyebrow', 'Clock'),
         h('button.btn.primary.lg.clock-go', { type: 'button', style: { width: '100%' }, onclick: () => openClockSheet() }, icon('play', { size: 20 }), 'Start clock'),
         h('div.note', 'Job and phase, or an activity')),
@@ -239,7 +240,7 @@ export function renderTime(root) {
       h('div', { style: { fontWeight: 600, color: 'var(--heading)', fontSize: '16px', margin: '6px 0' } }, `${clock.targetLabel(t)}${t.phase != null ? ` · Ph ${t.phase}` : ''}`),
       h('div.num.muted', { style: { marginBottom: '14px' } }, `${t.start ? `${clockText(t.start)}–${running ? 'now' : clockText(t.end)} · ` : ''}${hm(entryMinutes(t))}`),
       h('div', { style: { display: 'grid', gap: '8px' } },
-        running ? h('button.btn', { type: 'button', onclick: openRunningSheet }, icon('time', { size: 18 }), 'Open running clock') : null,
+        running ? h('button.btn', { type: 'button', onclick: openRunningSheet }, icon('edit', { size: 18 }), 'Change start time or job') : null,
         !running && mid != null ? h('button.btn', { type: 'button', onclick: () => clock.split(t.id, atMinute(t.date, mid)) }, icon('switch', { size: 18 }), `Split at ${hm(mid)}`) : null,
         !running ? h('button.btn', { type: 'button', onclick: () => clock.duplicateEntry(t.id) }, icon('duplicate', { size: 18 }), 'Duplicate') : null,
         !running ? h('button.btn', { type: 'button', onclick: () => openEntrySheet({ id: t.id }) }, icon('edit', { size: 18 }), 'Change job, phase or times') : null,

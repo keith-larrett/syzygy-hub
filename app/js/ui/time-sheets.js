@@ -4,7 +4,7 @@ import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 import * as store from '../data/store.js';
 import * as clock from '../data/clock.js';
-import { localDate, minuteOfDay, atMinute, isRunning, entryMinutes, duration } from '../lib/time.js';
+import { localDate, minuteOfDay, atMinute, isRunning, entryMinutes, duration, overlapping, clockStartProblem } from '../lib/time.js';
 import { hours, clientShort, parseHours, HOURS_LIKE } from '../lib/format.js';
 import { pickableJobs } from './stock-sheets.js';
 import { openSheet, confirmSheet } from './sheet.js';
@@ -98,6 +98,19 @@ function targetPicker(s, { allJobs = false, onChange = () => {} } = {}) {
   return box;
 }
 
+const timeInput = (min) => h('input.input.num', { type: 'time', step: 300, value: min == null ? '' : `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`, style: { textAlign: 'left' } });
+const readTime = (el) => { const m = el.value.match(/^(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+const atText = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+/** Says which other time an entry would share, since those minutes count twice. It never stops a save. */
+function overlapText(start, end, exceptIds = []) {
+  const near = [localDate(new Date(start)), localDate(new Date(end))];
+  const list = overlapping([...new Set(near)].flatMap((d) => store.entriesOn(d)).filter((t) => !exceptIds.includes(t.id)), start, end);
+  if (!list.length) return '';
+  const t = list[0];
+  return `Overlaps ${clock.targetLabel(t)}, ${atText(t.start)} to ${t.end ? atText(t.end) : 'now'}${list.length > 1 ? `, and ${list.length - 1} more` : ''}. Those minutes count twice unless you change one.`;
+}
+
 /** Start the clock, or switch it to something else. */
 export function openClockSheet({ jobId = null, phase = null, taskId = null, overhead = null, partId = null } = {}) {
   const r = store.running();
@@ -105,9 +118,24 @@ export function openClockSheet({ jobId = null, phase = null, taskId = null, over
   const s = { jobId: overhead ? null : (jobId || lastJob || pickableJobs()[0]?.id || null), phase, taskId, overhead: overhead || clock.usualActivity(), partId, aboutJobId: null };
   if (s.jobId && s.phase == null) s.phase = lastPhase(s.jobId);
   const note = h('input.input', { placeholder: 'What are you doing? (optional)', 'aria-label': 'Note' });
+  // Blank starts now. An earlier time is for work that began before the clock did.
+  const since = timeInput(null);
+  const warn = h('p.time-warn', { role: 'status' });
+  const err = h('p.err', { role: 'alert', style: { margin: 0, color: 'var(--bad)' } });
+  const startIso = () => { const m = readTime(since); return m == null ? null : atMinute(localDate(), m); };
+  const check = () => {
+    const at = startIso();
+    const bad = at && clockStartProblem(at, { after: r?.start });
+    err.textContent = bad === 'future' ? 'That time is later than now' : bad === 'before' ? `The clock running now started at ${atText(r.start)}. Give a later time.` : '';
+    warn.textContent = at && !bad ? overlapText(at, new Date().toISOString(), r ? [r.id] : []) : '';
+    return !bad;
+  };
+  since.addEventListener('input', check);
   const offline = h('span.chip.st-warn', { hidden: navigator.onLine }, icon('cloudOff'), 'Offline · saves here');
   const go = h('button.btn.primary.lg.clock-go', { type: 'button', style: { width: '100%' }, onclick: () => {
-    clock.start({ ...s, note: note.value.trim() });
+    if (!check()) { since.focus(); return; }
+    const at = startIso();
+    clock.start({ ...s, note: note.value.trim(), ...(at ? { at } : {}) });
     close();
   } }, icon('play', { size: 20 }), r ? 'Switch and keep timing' : 'Start clock');
   const { close } = openSheet({
@@ -115,35 +143,60 @@ export function openClockSheet({ jobId = null, phase = null, taskId = null, over
     body: h('div', { style: { display: 'grid', gap: '16px' } },
       r ? h('p.muted', { style: { margin: 0 } }, `Running now: ${clock.targetLabel(r)}${r.phase != null ? ` · ${clock.phaseLabel(r)}` : ''}, ${duration(entryMinutes(r))}. Switching stops it and starts the new one.`) : null,
       targetPicker(s),
-      note, offline),
+      h('label.field', 'Started at (optional)', h('div.time-since', since),
+        h('span.hint', r ? 'Leave blank for now. An earlier time also stops the clock running now at that time.' : 'Leave blank for now, or give an earlier time if you forgot the clock.')),
+      warn, note, offline, err),
     actions: [go],
   });
 }
 
-/** What the running clock is doing: elapsed, switch, change (keep start), stop. */
+/** What the running clock is doing: change its start time, job or note, switch, stop. */
 export function openRunningSheet() {
   const r = store.running();
   if (!r) { openClockSheet(); return; }
   const s = { jobId: r.jobId, phase: r.phase, taskId: r.taskId || null, overhead: r.overhead || clock.usualActivity(), partId: r.partId || null, aboutJobId: r.aboutJobId || null };
   const note = h('input.input', { value: r.note || '', placeholder: 'Note', 'aria-label': 'Note' });
+  const was = minuteOfDay(r.start);
+  const startEl = timeInput(was);
+  const total = h('span.num.muted');
+  const warn = h('p.time-warn', { role: 'status' });
+  const err = h('p.err', { role: 'alert', style: { margin: 0, color: 'var(--bad)' } });
+  // The clock keeps its exact start, seconds and all, unless the time shown is changed.
+  const startIso = () => { const m = readTime(startEl); return m == null ? null : m === was ? r.start : atMinute(r.date, m); };
+  const check = () => {
+    const at = startIso();
+    err.textContent = !at ? 'Give the time it started' : clockStartProblem(at) ? 'That time is later than now' : '';
+    const ok = !err.textContent;
+    total.textContent = ok ? `${duration(entryMinutes({ ...r, start: at }))} so far` : '';
+    warn.textContent = ok ? overlapText(at, new Date().toISOString(), [r.id]) : '';
+    return ok;
+  };
+  startEl.addEventListener('input', check);
+  check();
+  const startPatch = () => { const at = startIso(); return at === r.start ? {} : { start: at }; };
+  const patch = () => ({ ...startPatch(), jobId: s.jobId, phase: s.jobId ? s.phase : null, taskId: s.taskId || null, overhead: s.jobId ? null : s.overhead, partId: s.jobId ? null : s.partId, aboutJobId: s.jobId ? null : s.aboutJobId, note: note.value.trim() });
+  /** Run `fn` if the start time is good and this clock is still the one running (another device may have stopped it). */
+  const act = (fn) => () => {
+    if (!check()) { startEl.focus(); return; }
+    if (store.running()?.id !== r.id) { err.textContent = 'This clock was stopped somewhere else. Change its times on the Time screen.'; return; }
+    fn();
+  };
   const { close } = openSheet({
     title: 'Clock running',
     body: h('div', { style: { display: 'grid', gap: '16px' } },
-      h('p', { style: { margin: 0 } }, `Started ${new Date(r.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}. Change below if you forgot to switch; it keeps the start time.`),
+      h('label.field', r.date === localDate() ? 'Started at' : `Started at, on ${new Date(`${r.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}`,
+        h('div.time-since', startEl, total),
+        h('span.hint', 'Forgot to start the clock? Change the time here.')),
+      err, warn,
       targetPicker(s), note),
     actions: [
-      h('button.btn', { type: 'button', onclick: () => { close(); openClockSheet(); } }, icon('switch', { size: 18 }), 'Switch'),
-      h('button.btn', { type: 'button', onclick: () => {
-        clock.retarget(r.id, { jobId: s.jobId, phase: s.jobId ? s.phase : null, taskId: s.taskId || null, overhead: s.jobId ? null : s.overhead, partId: s.jobId ? null : s.partId, aboutJobId: s.jobId ? null : s.aboutJobId, note: note.value.trim() });
-        close();
-      } }, 'Save changes'),
-      h('button.btn.primary.clock-stop', { type: 'button', onclick: () => { clock.stop(); close(); } }, icon('stop', { size: 18 }), 'Stop'),
+      // Switch is about what comes next, so of the changes here it only keeps the start time.
+      h('button.btn', { type: 'button', onclick: act(() => { const p = startPatch(); if (p.start) clock.retarget(r.id, p); close(); openClockSheet(); }) }, icon('switch', { size: 18 }), 'Switch'),
+      h('button.btn', { type: 'button', onclick: act(() => { clock.retarget(r.id, patch()); close(); }) }, 'Save changes'),
+      h('button.btn.primary.clock-stop', { type: 'button', onclick: act(() => { clock.stop(patch()); close(); }) }, icon('stop', { size: 18 }), 'Stop'),
     ],
   });
 }
-
-const timeInput = (min) => h('input.input.num', { type: 'time', step: 300, value: min == null ? '' : `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`, style: { textAlign: 'left' } });
-const readTime = (el) => { const m = el.value.match(/^(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 
 /** Add or edit a time entry. */
 export function openEntrySheet({ id = null, date = null, jobId = null, phase = null, taskId = null, overhead = null, partId = null, startMin = null, endMin = null } = {}) {
@@ -168,6 +221,13 @@ export function openEntrySheet({ id = null, date = null, jobId = null, phase = n
   });
   const sync = () => { typed = false; const a = readTime(startEl); const b = readTime(endEl); if (a != null && b != null && b > a) hrs.value = hours(b - a); };
   startEl.addEventListener('change', sync); endEl.addEventListener('change', sync);
+  const warn = h('p.time-warn', { role: 'status' });
+  const checkOverlap = () => {
+    const a = readTime(startEl); const b = readTime(endEl);
+    warn.textContent = a != null && b != null && b > a && /^\d{4}-\d{2}-\d{2}$/.test(day.value) ? overlapText(atMinute(day.value, a), atMinute(day.value, b), id ? [id] : []) : '';
+  };
+  for (const el of [day, startEl, endEl, hrs]) { el.addEventListener('input', checkOverlap); el.addEventListener('change', checkOverlap); }
+  checkOverlap();
 
   const save = () => {
     const a = readTime(startEl); const b = readTime(endEl);
@@ -199,6 +259,7 @@ export function openEntrySheet({ id = null, date = null, jobId = null, phase = n
       targetPicker(s, { allJobs: true }),
       h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'end' } },
         h('label.field', 'Day', day), h('label.field', 'Start', startEl), h('label.field', 'End', endEl), h('label.field', 'Hours', hrs)),
+      warn,
       t?.phaseGuessed ? h('p.muted', { style: { margin: 0, fontSize: '13px' } }, 'The phase was guessed from the TSheets note. Saving confirms it.') : null,
       h('label.field', 'Note', note), err),
     actions: [
