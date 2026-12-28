@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   entryMinutes, isRunning, weekStart, addDays, summarise, splitEntry, retime, duration, stopwatch,
-  guessPhase, aboutLabel, snap, minuteOfDay, atMinute, editEntry } from '../app/js/lib/time.js';
+  guessPhase, aboutLabel, snap, minuteOfDay, atMinute, editEntry, overlapping, clockStartProblem } from '../app/js/lib/time.js';
 
 test('entry minutes: stored, from times, running, manual', () => {
   assert.equal(entryMinutes({ minutes: 75 }), 75);
@@ -93,4 +93,25 @@ test('changing an entry\'s day or hours keeps its start time and moves the end',
   assert.deepEqual(editEntry(t, { minutes: 150 }), { minutes: 150, start: t.start, end: atMinute('2026-12-14', 630) });
   assert.deepEqual(editEntry(t, { date: '2026-12-15' }), { date: '2026-12-15', minutes: 120, start: atMinute('2026-12-15', 480), end: atMinute('2026-12-15', 600) });
   assert.deepEqual(editEntry({ date: '2026-12-14', minutes: 60 }, { minutes: 90 }), { minutes: 90 }); // TSheets rows with no times
+});
+
+test('a clock can start earlier than now, but not later or before the one it takes over from', () => {
+  const now = Date.parse('2026-12-28T16:44:20Z');
+  assert.equal(clockStartProblem('2026-12-28T16:00:00Z', { now }), null);
+  assert.equal(clockStartProblem('2026-12-28T16:45:00Z', { now }), 'future');
+  assert.equal(clockStartProblem('2026-12-28T16:00:00Z', { now, after: '2026-12-28T15:00:00Z' }), null);
+  assert.equal(clockStartProblem('2026-12-28T16:00:00Z', { now, after: '2026-12-28T16:00:30Z' }), 'before');
+});
+
+test('overlapping entries, not ones that only touch', () => {
+  const now = Date.parse('2026-12-28T16:44:20Z');
+  const list = [
+    { id: 'a', start: '2026-12-28T14:00:00Z', end: '2026-12-28T15:35:00Z' },
+    { id: 'b', start: '2026-12-28T15:35:00Z', end: null },
+    { id: 'c', minutes: 60 },
+  ];
+  const ids = (...x) => overlapping(list, ...x).map((t) => t.id);
+  assert.deepEqual(ids('2026-12-28T15:30:00Z', '2026-12-28T16:44:20Z', 'b', now), ['a']);
+  assert.deepEqual(ids('2026-12-28T15:35:00Z', '2026-12-28T16:44:20Z', 'b', now), []);
+  assert.deepEqual(ids('2026-12-28T16:00:00Z', '2026-12-28T16:30:00Z', null, now), ['b']);
 });

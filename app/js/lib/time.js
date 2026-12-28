@@ -129,6 +129,24 @@ export function retime(t, startMin, endMin) {
   return { start: atMinute(t.date, s), end: atMinute(t.date, e), minutes: e - s };
 }
 
+/** Entries that share at least a minute with start..end (ISO times), leaving out `exceptId`. A running one counts up to `now`. */
+export function overlapping(entries, start, end, exceptId = null, now = Date.now()) {
+  const a = Date.parse(start); const b = Date.parse(end);
+  return entries.filter((t) => t.id !== exceptId && t.start
+    && Math.min(b, t.end ? Date.parse(t.end) : now) - Math.max(a, Date.parse(t.start)) >= 60000);
+}
+
+/**
+ * Check a start time typed for a clock that runs until now. `after` is the start of the clock it takes
+ * over from, if any. Returns 'future', 'before' or null when it's fine.
+ */
+export function clockStartProblem(start, { now = Date.now(), after = null } = {}) {
+  const a = Date.parse(start);
+  if (a > now) return 'future';
+  if (after && a <= Date.parse(after)) return 'before';
+  return null;
+}
+
 /**
  * Change a stopped entry's day or length. Its start time of day stays; a new length moves the end.
  * Returns only the fields that change.

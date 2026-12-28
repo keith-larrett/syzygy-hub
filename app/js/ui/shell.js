@@ -138,7 +138,7 @@ function updateSync() {
 let clockKey = '';
 function updateClock() {
   const r = store.running();
-  const key = r ? `${r.id}|${r.jobId}|${r.phase}|${r.overhead}|${r.partId}` : '';
+  const key = r ? `${r.id}|${r.start}|${r.jobId}|${r.phase}|${r.overhead}|${r.partId}` : '';
   if (key === clockKey && els.clock.childElementCount) { tick(); return; }
   clockKey = key;
   clear(els.clock); clear(els.clockPhone);

@@ -31,15 +31,17 @@ export function overheadName(id, partId = null) {
 export const usualActivity = () => defaultActivity(store.activities())?.id || 'shallow-work';
 
 /** Close a running entry: end now, minutes fixed. Returns the op (or a delete for a mis-tap under a minute). */
-function stopOp(t, at = nowIso()) {
-  const minutes = Math.max(0, Math.round((Date.parse(at) - Date.parse(t.start)) / 60000));
+function stopOp(t, at = nowIso(), patch = {}) {
+  const minutes = Math.max(0, Math.round((Date.parse(at) - Date.parse(patch.start || t.start)) / 60000));
   if (minutes < 1) return { type: 'delete', coll: 'timeEntries', id: t.id };
-  return { type: 'merge', coll: 'timeEntries', id: t.id, data: { end: at, minutes } };
+  return { type: 'merge', coll: 'timeEntries', id: t.id, data: { ...patch, end: at, minutes } };
 }
 
-/** Start the clock on a job (and phase, and task) or an activity (and which app, say). */
-export function start({ jobId = null, phase = null, taskId = null, overhead = null, partId = null, note = '', aboutJobId = null, deliveryId = null }) {
-  const at = nowIso();
+/**
+ * Start the clock on a job (and phase, and task) or an activity (and which app, say). `at` is an earlier
+ * ISO time when the work began before the clock did; a clock already running then stops at that time.
+ */
+export function start({ jobId = null, phase = null, taskId = null, overhead = null, partId = null, note = '', aboutJobId = null, deliveryId = null, at = nowIso() }) {
   const ops = [];
   const r = store.running();
   if (r) ops.push(stopOp(r, at));
@@ -51,15 +53,17 @@ export function start({ jobId = null, phase = null, taskId = null, overhead = nu
   store.batch(ops, r ? `Switched to ${label}` : `Clock started: ${label}`);
 }
 
-export function stop() {
+/** Stop the clock. `patch` is changes made to it in the same step, such as an earlier start. */
+export function stop(patch = {}) {
   const r = store.running();
   if (!r) return;
-  store.batch([stopOp(r)], `Clock stopped: ${targetLabel(r)}, ${Math.round(entryMinutes(r))} min`);
+  const t = { ...r, ...patch };
+  store.batch([stopOp(r, nowIso(), patch)], `Clock stopped: ${targetLabel(t)}, ${Math.round(entryMinutes(t))} min`);
 }
 
-/** Change what the running clock is on, keeping its start time (when you forgot to switch). */
+/** Change what the running clock is on (when you forgot to switch) or when it started (when you forgot to start it). */
 export function retarget(id, patch) {
-  store.update('timeEntries', id, patch, 'Clock changed');
+  store.update('timeEntries', id, patch, patch.start ? `Clock now started at ${new Date(patch.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'Clock changed');
 }
 
 /** Add an entry by hand. */
