@@ -27,6 +27,7 @@ import { entryMinutes, isRunning, isBilled, editEntry, localDate, minuteOfDay, a
 import { openClockSheet, openEntrySheet, taskChoices } from '../ui/time-sheets.js';
 import { entryMenu, catOf } from './time.js';
 import * as planner from '../data/planner.js';
+import { deliveryRow } from '../ui/deliveries.js';
 import { openScheduleSheet } from '../ui/plan-editors.js';
 
 // ---------- The edit session ----------
@@ -275,6 +276,8 @@ function overviewTab(host, { job, client, changed }) {
         field('gate', 'Gate code'), field('parking', 'Parking')),
       field('notes', 'Site notes', { placeholder: 'Pets, access, power' })));
   }
+  const coming = store.deliveries().filter((d) => d.jobId === job.id && !d.done).sort((a, b) => store.deliveryDay(a).localeCompare(store.deliveryDay(b)));
+  if (coming.length) side.append(h('div.card.pad.today-look', h('div.card-head', h('h2.section-title', 'Waiting on'), h('a.linkish', { href: '#/deliveries' }, 'All deliveries')), coming.map((d) => deliveryRow(d, { job: false }))));
   if (job.legacy?.source === 'airtable') side.append(legacyCard(job));
 
   host.append(h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: '20px' }, class: 'detail-grid' }, phaseList, side));

@@ -19,6 +19,7 @@ import { openBlockSheet, openTaskSheet, blockMenu, taskMenu } from '../ui/plan-e
 import { todoRow } from '../ui/todo-list.js';
 import { openClockSheet } from '../ui/time-sheets.js';
 import { dueChip } from './equipment.js';
+import { deliveriesCard } from '../ui/deliveries.js';
 import { navigate, currentPath } from '../lib/router.js';
 
 let timer = null;
@@ -202,7 +203,7 @@ function needsALook(today) {
         listed.has(i.id) ? h('span.chip', icon('check'), 'On list') : h('button.btn.small', { type: 'button', onclick: () => stock.addToList(i.id, suggestedOrderQty(i)) }, 'Add to list')))));
   }
   if (!cards.length) cards.push(h('section.card.pad.today-look', h('h2.disp', 'All clear'), h('p.muted', { style: { margin: 0 } }, 'Nothing unfinished, no jobs at risk, nothing low and no maintenance due.')));
-  return h('div.today-side', cards);
+  return h('div.today-side', deliveriesCard(today), cards);
 }
 
 export { navigate, phone };

@@ -1260,3 +1260,11 @@ body:has(> .drag-ghost.list-group-head) .list-group.drop-over.drop-after { box-s
 .cf-search { height: 48px; }
 .cf-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 16px; margin-top: 20px; padding: 12px 0; background: var(--paper); border-top: 1px solid var(--line); }
 @media (max-width: 819px) { .cf-bar { bottom: calc(68px + env(safe-area-inset-bottom)); justify-content: space-between; } .cf-bar .btn { min-height: 48px; } }
+
+/* ---------- Deliveries ---------- */
+.delivery-tick { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 -8px 0 -10px; flex: none; cursor: pointer; }
+.delivery-row .look-text { overflow-wrap: anywhere; min-height: 44px; align-content: center; }
+.delivery-row .look-btns { align-items: center; }
+.delivery-row .look-btns .btn { min-height: 44px; }
+.linkish.has-icon { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+@media (max-width: 819px) { .grid.cols-2.keep { grid-template-columns: repeat(2, minmax(0, 1fr)); } .delivery-row { min-height: 56px; } }

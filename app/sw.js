@@ -1,6 +1,6 @@
 // Service worker: the hub opens and works with no signal.
 // `npm run release` rewrites VERSION and PRECACHE. A new VERSION makes a new cache and deletes old ones.
-const VERSION = '0.17.1';
+const VERSION = '0.18.0';
 const CACHE = `syzygy-hub-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -25,6 +25,7 @@ const PRECACHE = [
   "./js/data/backend-firestore.js",
   "./js/data/claude.js",
   "./js/data/clock.js",
+  "./js/data/deliveries.js",
   "./js/data/equip.js",
   "./js/data/files.js",
   "./js/data/gcal.js",
@@ -38,6 +39,7 @@ const PRECACHE = [
   "./js/lib/claude-tools.js",
   "./js/lib/clear-calendar.js",
   "./js/lib/contacts.js",
+  "./js/lib/deliveries.js",
   "./js/lib/equipment.js",
   "./js/lib/format.js",
   "./js/lib/h.js",
@@ -64,6 +66,7 @@ const PRECACHE = [
   "./js/screens/clear-calendar.js",
   "./js/screens/clients.js",
   "./js/screens/contacts-fill.js",
+  "./js/screens/deliveries.js",
   "./js/screens/equipment-import.js",
   "./js/screens/equipment.js",
   "./js/screens/gantt-import.js",
@@ -90,6 +93,7 @@ const PRECACHE = [
   "./js/ui/bits.js",
   "./js/ui/block-watch.js",
   "./js/ui/claude-panel.js",
+  "./js/ui/deliveries.js",
   "./js/ui/drag.js",
   "./js/ui/job-fields.js",
   "./js/ui/job-folds.js",

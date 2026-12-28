@@ -24,6 +24,7 @@ import { renderCalendar } from './screens/calendar.js';
 import { renderLists } from './screens/lists.js';
 import { renderTasks } from './screens/tasks.js';
 import { renderToday } from './screens/today.js';
+import { renderDeliveries } from './screens/deliveries.js';
 import { renderSchedule } from './screens/schedule.js';
 import { renderEquipment } from './screens/equipment.js';
 import { renderInsurance } from './screens/insurance.js';
@@ -117,6 +118,7 @@ function defineRoutes() {
   route('/lists', () => view('lists', 'Idea lists', (r) => renderLists(r, {})));
   route('/lists/:id', ({ id }) => view('lists', 'Idea lists', (r) => renderLists(r, { id })));
   route('/today', () => view('today', 'Today', renderToday));
+  route('/deliveries', (_, q) => view('today', 'Deliveries', (r) => renderDeliveries(r, q)));
   route('/schedule', () => view('schedule', 'Schedule', renderSchedule));
   route('/equipment', () => view('equipment', 'Equipment', (r) => renderEquipment(r, {})));
   route('/equipment/insurance', () => view('equipment', 'Insurance list', renderInsurance));

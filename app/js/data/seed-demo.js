@@ -209,7 +209,17 @@ export function demoSeed() {
       schedule: [{ id: 's6', name: 'Empty bin and clean filter', every: 1, unit: 'months', lastDone: dayOf(-35), lastMeter: null, notes: '' }], log: [] },
   };
 
+  const dl = (n, what, extra = {}) => ({ what, date: dayOf(n), carrier: '', merchant: '', tracking: '', window: '', notes: '', jobId: null, poId: null, blockId: null, done: false, deliveredOn: null, createdAt: now, updatedAt: now, ...extra });
+  const deliveries = {
+    d1: dl(0, 'Masking paper', { carrier: 'amazon', tracking: 'TBA000000000001' }),
+    d2: dl(-1, 'Hinges and drawer guides', { carrier: 'ups', merchant: 'Hafele', tracking: '1Z5R89390357567127', jobId: 'bedroom' }),
+    d3: dl(2, 'Maple plywood and oak veneer', { carrier: 'local', merchant: 'Certainly Wood', window: '8 to 10 am', notes: 'Driver calls first', poId: 'po47', jobId: 'mudroom' }),
+    d4: dl(12, 'Bench seat cushion', { carrier: 'fedex', tracking: '986578788855', jobId: 'mudroom' }),
+    d5: dl(-4, 'Oil brush', { carrier: 'usps', tracking: '9400111206206406260787', done: true, deliveredOn: dayOf(-4) }),
+  };
+
   return {
+    deliveries,
     equipment,
     tasks,
     blocks,

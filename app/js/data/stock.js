@@ -179,6 +179,8 @@ export function receive(poId, got, { taxCents = 0, freightCents = 0, invoiceNo =
   const complete = lines.every((l) => (l.received || 0) >= l.qty);
   const receipts = [...(po.receipts || []), { at: now(), date, invoiceNo, taxCents, freightCents, lines: arrived.map((g, k) => ({ lineIndex: g.lineIndex, qty: g.qty, invoiceUnitCents: g.invoiceUnitCents, landedUnitCents: landed[k].landedUnitCents })) }];
   ops.push({ type: 'merge', coll: 'purchaseOrders', id: poId, data: { lines, receipts, status: complete ? 'received' : 'part', draftReceipt: null, taxCents: (po.taxCents || 0) + taxCents, freightCents: (po.freightCents || 0) + freightCents, receivedAt: date } });
+  // All of it is in, so its deliveries have come.
+  if (complete) for (const d of store.deliveries()) if (d.poId === poId && !d.done) ops.push({ type: 'merge', coll: 'deliveries', id: d.id, data: { done: true, deliveredOn: date } });
   store.batch(ops, `${po.number || 'Purchase'} received: ${arrived.length} ${arrived.length === 1 ? 'line' : 'lines'}, ${items.size} average ${items.size === 1 ? 'cost' : 'costs'} updated`);
 }
 

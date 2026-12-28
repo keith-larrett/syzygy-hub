@@ -21,7 +21,8 @@ export const dayEndMin = () => hhmm(s().workingDay?.end) ?? 17 * 60;
 const dayWord = (date) => new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' });
 const strip = ({ id, createdAt, updatedAt, ...rest }) => rest;
 const GOOGLE_FIELDS = ['gId', 'gCal', 'gEtag', 'gSyncedAt', 'gRecurring', 'source', 'readOnly', 'deleted',
-  'repeatId', 'repeat']; // a copy of one day of a repeating block is on its own
+  'repeatId', 'repeat', // a copy of one day of a repeating block is on its own
+  'deliveryId']; // and so is a copy of the time set aside for a delivery
 const fresh = (b) => { const c = strip(b); for (const k of GOOGLE_FIELDS) delete c[k]; return { ...c, source: 'hub', readOnly: false }; };
 
 // ---------- Names ----------
@@ -640,10 +641,14 @@ export function deleteRepeat(id, which) {
   const list = repeatBlocks(b.repeatId).filter((x) => which === 'all' || x.date >= b.date);
   store.batch(deleteOps(list), `Deleted ${b.title || 'block'} on ${list.length} ${list.length === 1 ? 'day' : 'days'}`);
 }
-/** Ops that delete blocks and take their tasks off the calendar, or to another sitting that stays. */
-function deleteOps(list, opFor = deleteBlockOp) {
+/**
+ * Ops that delete blocks and take their tasks off the calendar, or to another sitting that stays. A
+ * delivery that loses its unloading time is still expected that day.
+ */
+export function deleteOps(list, opFor = deleteBlockOp) {
   const gone = new Set(list.map((b) => b.id));
-  return [...list.map(opFor), ...list.flatMap((b) => store.tasksInBlock(b.id).filter((t) => !t.also).flatMap((t) => leaveFirstOps(t, gone)))];
+  return [...list.map(opFor), ...list.flatMap((b) => store.tasksInBlock(b.id).filter((t) => !t.also).flatMap((t) => leaveFirstOps(t, gone))),
+    ...list.filter((b) => b.deliveryId && store.delivery(b.deliveryId)?.blockId === b.id).map((b) => ({ type: 'merge', coll: 'deliveries', id: b.deliveryId, data: { blockId: null, date: b.date } }))];
 }
 const deleteBlockOp = (b) => (b.gId ? { type: 'merge', coll: 'blocks', id: b.id, data: { deleted: true } } : { type: 'delete', coll: 'blocks', id: b.id });
 /** Delete a block. One that reached Google is marked, and the sync deletes the event, then the block. */
@@ -750,6 +755,9 @@ export function setBlockDone(id, done = true) {
   const ops = [{ type: 'merge', coll: 'blocks', id, data: { done } }];
   // Finishing one sitting doesn't finish a task that has others still to come.
   if (done) for (const t of store.tasksInBlock(id)) if (!t.done && sittings(t).every((x) => x.block.id === id || x.block.done)) ops.push({ type: 'merge', coll: 'tasks', id: t.id, data: { done: true, doneAt: new Date().toISOString() } });
+  // Unloaded means it came.
+  const d = blk.deliveryId && store.delivery(blk.deliveryId);
+  if (d && !!d.done !== done) ops.push({ type: 'merge', coll: 'deliveries', id: d.id, data: { done, deliveredOn: done ? localDate() : null } });
   store.batch(ops, done ? `Done: ${blk.title}` : `Not done: ${blk.title}`);
 }
 
@@ -767,7 +775,7 @@ export function clockTargetFor(blk) {
   const t = blk.taskId && store.task(blk.taskId);
   if (t) return taskClockTarget(t, blk.activityId ? blk : null);
   const a = activityOfBlock(store.activities(), blk);
-  return isTracked(a) ? { overhead: a.id, partId: blk.partId || null } : null;
+  return isTracked(a) ? { overhead: a.id, partId: blk.partId || null, ...(blk.deliveryId ? { deliveryId: blk.deliveryId } : {}) } : null;
 }
 /** Is the running clock on this block, or on a task in it? */
 export function clockIsOn(blk, r = store.running()) {
