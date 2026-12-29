@@ -106,6 +106,9 @@ export function normaliseJob(job) {
   return out;
 }
 
+/** Every name a job goes by in searches: its own, its Airtable one, and any it had or took over in a merge. */
+export const jobNames = (job) => [job.name, job.legacyName, ...(job.formerNames || []), ...(job.mergedFrom || []).map((m) => m.name)].filter(Boolean);
+
 // ---------- The Jobs list: tabs and column sorting ----------
 // Rows are { job, client }. `statuses` and `types` are Sets of ids; an empty one doesn't filter.
 
@@ -120,7 +123,7 @@ export function filterJobRows(rows, { statuses, types, q = '' }, workTypes = DEF
   const text = q.trim().toLowerCase();
   return rows.filter(({ job, client }) => (!statuses?.size || statuses.has(job.status))
     && (!types?.size || types.has(job.jobType))
-    && (!text || [job.name, job.legacyName, workTypeLabel(job.jobType, workTypes), client?.name].some((v) => v?.toLowerCase().includes(text))));
+    && (!text || [...jobNames(job), workTypeLabel(job.jobType, workTypes), client?.name].some((v) => v?.toLowerCase().includes(text))));
 }
 
 const started = (job) => job.startDate || job.createdAt || '';

@@ -2,8 +2,8 @@
 // template buttons over its phases.
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
-import { shortDate, parseMoney, moneyInput, parseHours, hoursInput } from '../lib/format.js';
-import { estimatedMinutes } from '../lib/profit.js';
+import { shortDate, money, hours, parseMoney, moneyInput, parseHours, hoursInput } from '../lib/format.js';
+import { estimatedMinutes, changeOrderTotals, originalQuote, quoteFromOriginal } from '../lib/profit.js';
 import * as store from '../data/store.js';
 import { JOB_STATUSES, SCHEDULE_STATUSES, isDone, oldWorkType, workTypeLabel, oldStatusLabel, fillFinished } from '../lib/job-lists.js';
 import { scheduledDates, workdaysBetween } from '../lib/schedule.js';
@@ -14,16 +14,19 @@ import { toast } from './toast.js';
 import { saveTemplateSheet, chooseTemplateSheet } from './template-sheets.js';
 
 /**
- * jobFields({ draft, text, onChange }) -> { el, check }
+ * jobFields({ draft, text, onChange }) -> { el, check, setEstimate, refresh }
  *   draft: { clientId, name, jobType, status, endDate (saved jobs), estMinutes, materialsEstimateCents, quoteCents }, changed in place
  *   saved: the job as stored, for the dates the Schedule gives it (none on a new job)
  *   text: {} kept by the caller, holds what's typed in a number field while it can't be read as one
+ *   refresh(): shows the numbers again after the draft's change orders or estimate changed
  *   check(): marks what's missing or unreadable, focuses the first, returns true when all is well
  */
 export function jobFields({ draft, text, onChange, newClient = false, saved = null }) {
   const types = store.settings().workTypes;
   const inputs = {};
   const errs = {};
+  const labels = {};
+  const notes = {};
   const err = (key, msg) => {
     errs[key].textContent = msg || '';
     if (msg) inputs[key].setAttribute('aria-invalid', 'true'); else inputs[key].removeAttribute('aria-invalid');
@@ -31,13 +34,27 @@ export function jobFields({ draft, text, onChange, newClient = false, saved = nu
   const field = (key, label, control, hint) => {
     inputs[key] = control;
     errs[key] = h('span.err');
-    return h('label.field', label, control, hint ? h('span.hint', hint) : null, errs[key]);
+    labels[key] = h('span', label);
+    notes[key] = h('span.hint', { hidden: !hint }, hint || '');
+    return h('label.field', labels[key], control, notes[key], errs[key]);
   };
-  const number = (key, parse, show) => h('input.input.num', { inputmode: key === 'estMinutes' ? null : 'decimal', value: text[key] ?? show(draft[key]), placeholder: key === 'estMinutes' ? '0' : '0.00', oninput: (e) => {
+  // The quote on screen is the original one; the draft's includes the change orders.
+  const shown = (key) => (key === 'quoteCents' ? originalQuote(draft) : draft[key]);
+  const showing = {};
+  const number = (key, parse, show) => (showing[key] = show, h('input.input.num', { inputmode: key === 'estMinutes' ? null : 'decimal', value: text[key] ?? show(shown(key)), placeholder: key === 'estMinutes' ? '0' : '0.00', oninput: (e) => {
     const v = parse(e.target.value);
-    if (Number.isNaN(v)) text[key] = e.target.value; else { delete text[key]; draft[key] = v; err(key, ''); }
+    if (Number.isNaN(v)) text[key] = e.target.value; else { delete text[key]; draft[key] = key === 'quoteCents' ? quoteFromOriginal(draft, v) : v; err(key, ''); }
+    notesNow();
     onChange(key);
-  } });
+  } }));
+  function notesNow() {
+    const t = changeOrderTotals(draft);
+    const note = (key, words) => { notes[key].textContent = words || ''; notes[key].hidden = !words; };
+    labels.quoteCents.textContent = t.count ? 'Original quote' : 'Quote';
+    note('quoteCents', t.count && draft.quoteCents != null ? `With change orders: ${money(draft.quoteCents)}` : '');
+    note('estMinutes', t.estMinutes ? `Includes ${hours(t.estMinutes)} h from change orders` : '');
+    note('materialsEstimateCents', t.materialsCents ? `Includes ${money(t.materialsCents)} from change orders` : '');
+  }
   const typeOption = (t) => h('option', { value: t.id, selected: t.id === draft.jobType }, workTypeLabel(t.id, types));
 
   const client = h('select.input', { onchange: (e) => {
@@ -89,8 +106,14 @@ export function jobFields({ draft, text, onChange, newClient = false, saved = nu
       field('materialsEstimateCents', 'Material estimate', number('materialsEstimateCents', parseMoney, moneyInput)),
       field('quoteCents', 'Quote', number('quoteCents', parseMoney, moneyInput))));
 
+  notesNow();
+
   return {
     el,
+    refresh() {
+      for (const key of ['estMinutes', 'materialsEstimateCents', 'quoteCents']) if (text[key] == null) inputs[key].value = showing[key](shown(key));
+      notesNow();
+    },
     setEstimate() { inputs.estMinutes.value = hoursInput(draft.estMinutes); err('estMinutes', ''); delete text.estMinutes; },
     check() {
       err('clientId', draft.clientId ? '' : 'Choose a client');

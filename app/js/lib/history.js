@@ -144,12 +144,13 @@ export function splitLabel(label) {
  */
 export function jobMatcher(jobs, clients) {
   const byClient = new Map(clients.map((c) => [c.id, c]));
-  const cands = jobs.map((j) => {
+  // A job also answers to the names it had, or took over, in a merge.
+  const cands = jobs.flatMap((j) => [j, ...(j.formerNames || []).map((name) => ({ ...j, name })), ...(j.mergedFrom || []).map((m) => ({ ...m, id: j.id }))].map((as) => {
     const c = byClient.get(j.clientId);
-    return { j, who: new Set(words(`${c?.name || ''} ${c?.contactName || ''}`)), what: new Set(words(j.name)), clientId: j.clientId };
-  });
+    return { j: as, who: new Set(words(`${c?.name || ''} ${c?.contactName || ''}`)), what: new Set(words(as.name)), clientId: j.clientId };
+  }));
   const jobsPerClient = new Map();
-  for (const c of cands) jobsPerClient.set(c.clientId, (jobsPerClient.get(c.clientId) || 0) + 1);
+  for (const j of jobs) jobsPerClient.set(j.clientId, (jobsPerClient.get(j.clientId) || 0) + 1);
   const cache = new Map();
 
   return (label, at = '') => {

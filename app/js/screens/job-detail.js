@@ -22,7 +22,7 @@ import { openEntrySheet as openStockEntrySheet } from '../ui/stock-entry-sheet.j
 import * as stock from '../data/stock.js';
 import { qtyText, unitInfo, pullQty, isFullyReturned } from '../lib/inventory.js';
 import { jobMatcher, airtableUses, useCostCents } from '../lib/history.js';
-import { phaseActuals, jobProfit, estimatedMinutes } from '../lib/profit.js';
+import { phaseActuals, jobProfit, estimatedMinutes, changeOrderTotals, originalQuote, withChangeOrders } from '../lib/profit.js';
 import { toDraft, fromDraft, taskChanges, nextPhaseNumber, phaseMinutes } from '../lib/phases.js';
 import { entryMinutes, isRunning, isBilled, editEntry, localDate, minuteOfDay, atMinute } from '../lib/time.js';
 import { openClockSheet, openEntrySheet, taskChoices } from '../ui/time-sheets.js';
@@ -30,11 +30,15 @@ import { entryMenu, catOf } from './time.js';
 import * as planner from '../data/planner.js';
 import { deliveryRow } from '../ui/deliveries.js';
 import { openScheduleSheet } from '../ui/plan-editors.js';
+import { openMergeSheet, mergeChoices } from '../ui/merge-sheet.js';
+import { newId } from '../lib/ids.js';
 
 // ---------- The edit session ----------
 let S = null;
-const FIELDS = ['clientId', 'name', 'jobType', 'status', 'endDate', 'estMinutes', 'materialsEstimateCents', 'quoteCents', 'notes'];
-const EMPTY = { notes: '', name: '', clientId: '' };
+const FIELDS = ['clientId', 'name', 'jobType', 'status', 'endDate', 'estMinutes', 'materialsEstimateCents', 'quoteCents', 'notes', 'changeOrders'];
+const EMPTY = { notes: '', name: '', clientId: '', changeOrders: [] };
+/** A change order added and left blank isn't one. */
+const realChanges = (list) => list.filter((c) => c.description.trim() || c.amountCents != null || c.estMinutes || c.materialsCents);
 const clientFields = (c) => ({ phone: c?.phone || '', email: c?.email || '', gate: c?.siteCard?.gate || '', parking: c?.siteCard?.parking || '', notes: c?.siteCard?.notes || '' });
 
 function newSession(job, keep = {}) {
@@ -59,7 +63,7 @@ function snapshot(s) {
   const plan = s.phases.map((p) => [p.n, p.name.trim(), p.on !== false, p.billable !== false, p.estMinutes || 0, p.hoursText, p.items.filter((i) => i.title.trim()).map((i) => [i.title.trim(), i.done, i.task?.id])])
     .filter((p) => p[1] || p[6].length);
   const some = (o) => Object.entries(o).filter(([, v]) => Object.keys(v).length).sort(([a], [b]) => (a < b ? -1 : 1));
-  return JSON.stringify([FIELDS.map((k) => s.job[k]), s.text, plan, s.client, some(s.entries), some(s.costs), some(s.moves), Object.keys(s.bad)]);
+  return JSON.stringify([FIELDS.map((k) => (k === 'changeOrders' ? realChanges(s.job[k]) : s.job[k])), s.text, plan, s.client, some(s.entries), some(s.costs), some(s.moves), Object.keys(s.bad)]);
 }
 const isDirty = () => !!S && snapshot(S) !== S.base;
 
@@ -71,19 +75,21 @@ function setEdit(bag, id, key, value, was) {
 }
 const edited = (bag, doc, key) => (S[bag][doc.id] && key in S[bag][doc.id] ? S[bag][doc.id][key] : doc[key]);
 
-const TABS = [['overview', 'Overview'], ['tasks', 'Phases and tasks'], ['time', 'Time'], ['materials', 'Materials'], ['notes', 'Notes']];
+const TABS = [['overview', 'Overview'], ['tasks', 'Phases and tasks'], ['time', 'Time'], ['materials', 'Materials'], ['changes', 'Change orders'], ['notes', 'Notes']];
 
 export function renderJobDetail(root, { id }) {
   const job = store.job(id);
   if (!job) {
     if (S?.id === id) S = null;
-    root.append(h('div.card.empty', h('h2', 'Job not found'), h('p', 'It may have been deleted.'), h('a.btn', { href: '#/jobs' }, 'Back to jobs')));
+    const into = store.jobs().find((j) => j.mergedFrom?.some((m) => m.id === id));
+    root.append(h('div.card.empty', h('h2', 'Job not found'), into ? h('p', 'It was merged into ', h('a', { href: `#/jobs/${into.id}` }, into.name), '.') : h('p', 'It may have been deleted.'), h('a.btn', { href: '#/jobs' }, 'Back to jobs')));
     return;
   }
   // Just saved: keep showing the edit until the store has it, so nothing flickers back.
   const waiting = S?.savedOver && job.updatedAt === S.savedOver;
   if (S?.id !== id) S = newSession(job);
-  else if (!isDirty() && !waiting) S = newSession(job, S);
+  // A change order just added, still blank, isn't an edit yet but mustn't vanish either.
+  else if (!isDirty() && !waiting && realChanges(S.job.changeOrders).length === S.job.changeOrders.length) S = newSession(job, S);
 
   const client = store.client(S.job.clientId);
   const settings = store.settings();
@@ -111,13 +117,17 @@ export function renderJobDetail(root, { id }) {
     if (S.phases.some((p) => p.on !== false && !p.name.trim())) { S.focus = 'badPhase'; goTab('tasks'); toast('Give this phase a name, or delete it.'); return false; }
     if (S.phases.some((p) => p.on !== false && p.hoursText != null)) { S.focus = 'badHours'; goTab('tasks'); toast('Use hours for the phase, like 8, 8.5 or 1h45m.'); return false; }
     // A number that can't be read doesn't matter once its row is gone.
-    const rows = { entries: store.timeEntry, costs: store.jobCost, moves: (x) => store.movesForJob(id).some((m) => m.id === x) };
+    const rows = { entries: store.timeEntry, costs: store.jobCost, moves: (x) => store.movesForJob(id).some((m) => m.id === x), changes: (x) => S.job.changeOrders.some((c) => c.id === x) };
     for (const k of Object.keys(S.bad)) { const [bag, doc] = k.split('.'); if (!rows[bag](doc)) delete S.bad[k]; }
     const bad = Object.values(S.bad)[0];
-    if (bad) { goTab(bad.tab); toast(bad.msg); document.querySelector('.edit-table [aria-invalid="true"]')?.focus(); return false; }
+    if (bad) { goTab(bad.tab); toast(bad.msg); document.querySelector('#job-tab [aria-invalid="true"]')?.focus(); return false; }
+
+    S.job.changeOrders = realChanges(S.job.changeOrders);
+    if (S.job.changeOrders.some((c) => c.amountCents == null)) { S.focus = 'noAmount'; goTab('changes'); toast('Give the change order an amount. Use 0 if there is no charge.'); return false; }
 
     const patch = {};
-    for (const k of FIELDS) if (S.job[k] !== S.was[k]) patch[k] = S.job[k];
+    for (const k of FIELDS) if (k === 'changeOrders' ? JSON.stringify(S.job[k]) !== JSON.stringify(S.was[k]) : S.job[k] !== S.was[k]) patch[k] = S.job[k];
+    if (patch.changeOrders) patch.changeOrders = patch.changeOrders.map((c) => ({ ...c, description: c.description.trim() }));
     if (patch.name) patch.name = patch.name.trim();
     const phases = fromDraft(S.phases);
     const planEdited = JSON.stringify(phases) !== S.wasPhases;
@@ -189,6 +199,12 @@ export function renderJobDetail(root, { id }) {
   if (S.tab !== 'overview') fields.el.classList.add('not-overview');
 
   const more = h('button.icon-btn', { type: 'button', 'aria-label': 'More actions', 'aria-haspopup': 'menu', onclick: (e) => menuFrom(e.currentTarget, [
+    mergeChoices(job).length ? { label: 'Merge with another job', icon: 'merge', onClick: async () => {
+      if (isDirty()) {
+        if (!(await confirmSheet({ title: 'Save the job first?', message: 'You have changes that aren\'t saved. Save them, then choose the job to merge.', confirmLabel: 'Save and go on', danger: false })) || !(await save())) return;
+      }
+      openMergeSheet(id, { onMerged: (keptId) => { S = null; if (keptId === id) redraw(); else navigate(`/jobs/${keptId}`); } });
+    } } : null,
     { label: 'Delete job', icon: 'trash', danger: true, onClick: async () => {
       if (await confirmSheet({ title: 'Delete this job?', message: `${job.name} will be removed. You can undo for a few seconds afterwards.` })) {
         S = null;
@@ -197,6 +213,9 @@ export function renderJobDetail(root, { id }) {
       }
     } }]) }, icon('more'));
 
+  const changeCount = h('span.num');
+  ctx.countChanges = () => { const n = realChanges(S.job.changeOrders).length; changeCount.textContent = n ? ` (${n})` : ''; };
+  ctx.countChanges();
   const host = h('div', { id: 'job-tab' });
   root.append(
     h('nav.crumbs', { 'aria-label': 'Breadcrumb' },
@@ -211,19 +230,21 @@ export function renderJobDetail(root, { id }) {
       icon('pin', { size: 18 }), address.split('\n')[0])) : '',
     h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '16px' } }, fields.el, statsHost),
     h('div.tabs', { role: 'tablist' }, TABS.map(([tid, label]) =>
-      h('button', { type: 'button', role: 'tab', 'aria-selected': String(S.tab === tid), onclick: () => goTab(tid) }, label))),
+      h('button', { type: 'button', role: 'tab', 'aria-selected': String(S.tab === tid), onclick: () => goTab(tid) }, label, tid === 'changes' ? changeCount : null))),
     host);
   root.onkeydown = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && currentPath() === `/jobs/${id}`) { e.preventDefault(); save(); } };
 
   recount();
   changed();
-  const tab = ({ overview: overviewTab, tasks: tasksTab, time: timeTab, materials: materialsTab, notes: notesTab })[S.tab](host, ctx);
+  const tab = ({ overview: overviewTab, tasks: tasksTab, time: timeTab, materials: materialsTab, changes: changesTab, notes: notesTab })[S.tab](host, ctx);
 }
 
 /** What the numbers come to. Worked out from the fields as you type, never typed in. */
 function statsCard(job, p, s) {
+  const extra = changeOrderTotals(job);
   const stat = (label, value, note) => h('div.stat', h('p.eyebrow', label), h('div.val', value), note ? h('div.note', note) : null);
   return h('div.card.pad', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '20px' } },
+    extra.count && job.quoteCents != null ? stat('Quote now', money(job.quoteCents), `${money(originalQuote(job))} ${extra.amountCents < 0 ? '−' : '+'} ${money(Math.abs(extra.amountCents))} change orders`) : null,
     stat('Hours', `${hours(p.minutes)} / ${p.estMinutes ? hours(p.estMinutes) : '—'}`, [p.percentOfEstimate != null ? `${Math.round(p.percentOfEstimate * 100)}% of estimate` : null, p.unbilledMinutes ? `${hours(p.unbilledMinutes)} h more not billed` : null].filter(Boolean).join(' · ') || null),
     stat(`Labor at ${money(s.shopRateCents, { whole: true })}`, money(p.laborCents)),
     stat('Materials', money(p.materialsCents)),
@@ -279,9 +300,18 @@ function overviewTab(host, { job, client, changed }) {
   }
   const coming = store.deliveries().filter((d) => d.jobId === job.id && !d.done).sort((a, b) => store.deliveryDay(a).localeCompare(store.deliveryDay(b)));
   if (coming.length) side.append(h('div.card.pad.today-look', h('div.card-head', h('h2.section-title', 'Waiting on'), h('a.linkish', { href: '#/deliveries' }, 'All deliveries')), coming.map((d) => deliveryRow(d, { job: false }))));
+  if (job.mergedFrom?.length) side.append(mergedCard(job));
   if (job.legacy?.source === 'airtable') side.append(legacyCard(job));
 
   host.append(h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: '20px' }, class: 'detail-grid' }, phaseList, side));
+}
+
+/** What was merged into this job. The amounts are already in its own. */
+function mergedCard(job) {
+  return h('div.card.pad',
+    h('p.eyebrow', { style: { marginBottom: '8px' } }, 'Merged into this job'),
+    job.mergedFrom.map((m) => h('div', { style: { padding: '4px 0', overflowWrap: 'anywhere' } }, h('strong', m.name),
+      h('span.sub.muted', { style: { display: 'block', fontSize: '13px' } }, [m.quoteCents == null ? 'No quote' : `Quote ${money(m.quoteCents)}`, m.estMinutes ? `${hours(m.estMinutes)} h estimated` : null, `merged ${shortDate(m.at)}`].filter(Boolean).join(' · ')))));
 }
 
 function legacyCard(job) {
@@ -593,6 +623,79 @@ function returnSheet(move, max) {
       h('button.btn.primary', { type: 'button', onclick: () => { if (q > 0) stock.returnToStock(move, q); close(); } }, 'Return'),
     ],
   });
+}
+
+// ---------- Change orders ----------
+// Agreed changes to the job's price. The quote and estimates on the job include them (lib/profit.js),
+// so profit and every report count them once the job is saved.
+function changesTab(host, { changed, recount, fields, countChanges }) {
+  const list = h('div');
+  const totals = h('div.co-totals');
+  const apply = (next) => { Object.assign(S.job, withChangeOrders(S.job, next)); fields.refresh(); recount(); countChanges(); drawTotals(); changed(); };
+  const set = (id, key, value) => apply(S.job.changeOrders.map((c) => (c.id === id ? { ...c, [key]: value } : c)));
+
+  function drawTotals() {
+    const t = changeOrderTotals(S.job);
+    const line = (label, value, cls = '') => h(`div${cls}`, h('span', label), h('span.num', value));
+    clear(totals).append(...(t.count ? [
+      line('Original quote', money(originalQuote(S.job))),
+      line('Change orders', money(t.amountCents)),
+      line('Quote now', money(S.job.quoteCents), '.sum'),
+      S.job.quoteCents == null ? h('p.muted', 'This job has no quote yet. Enter the original quote at the top, and these are added to it.') : ''] : []));
+  }
+  function row(c) {
+    const name = c.description || 'change order';
+    const num = (key, label, show, parse, msg, attrs = {}) => {
+      const k = `changes.${c.id}.${key}`;
+      return h('label.field', label, h('input.input.num', { value: S.bad[k]?.text ?? show(c[key]), placeholder: '0.00', ...attrs, 'aria-invalid': S.bad[k] ? 'true' : null, oninput: (e) => {
+        const v = parse(e.target.value);
+        if (Number.isNaN(v)) { S.bad[k] = { tab: 'changes', msg, text: e.target.value }; e.target.setAttribute('aria-invalid', 'true'); changed(); return; }
+        delete S.bad[k]; e.target.removeAttribute('aria-invalid');
+        set(c.id, key, v);
+      } }));
+    };
+    return h('div.co-row', { 'data-co': c.id },
+      h('label.field.co-date', 'Date', h('input.input.num', { type: 'date', value: c.date || '', onchange: (e) => set(c.id, 'date', e.target.value || null) })),
+      h('label.field.co-desc', 'Description', h('textarea.input', { rows: 1, placeholder: 'e.g. Add two drawers to the left side', oninput: (e) => { set(c.id, 'description', e.target.value); } }, c.description)),
+      num('amountCents', 'Amount', moneyInput, parseMoney, 'Use a number for the change order, like 600 or -150.', { 'data-amount': true }),
+      num('estMinutes', 'Extra hours', hoursInput, (x) => parseHours(x) || (Number.isNaN(parseHours(x)) ? NaN : null), `Use a length for the extra hours, ${HOURS_LIKE}.`, { placeholder: 'Optional' }),
+      num('materialsCents', 'Extra materials', moneyInput, parseMoney, 'Use a number for the extra materials, like 120.', { inputmode: 'text', placeholder: 'Optional' }),
+      h('button.icon-btn', { type: 'button', 'aria-label': `Delete ${name}`, title: 'Delete', onclick: () => {
+        const before = S.job.changeOrders;
+        const at = before.findIndex((x) => x.id === c.id);
+        const gone = before[at];
+        for (const k of Object.keys(S.bad)) if (k.startsWith(`changes.${c.id}.`)) delete S.bad[k];
+        apply(before.filter((x) => x.id !== c.id)); draw();
+        if (!realChanges([gone]).length) return;
+        const page = S.id;
+        toast('Change order taken off. Save to keep it that way.', { duration: 6000, action: h('button.btn', { type: 'button', onclick: () => {
+          if (S?.id !== page || S.job.changeOrders.some((x) => x.id === gone.id)) return;
+          const now = [...S.job.changeOrders]; now.splice(at, 0, gone); apply(now); draw(); toast('Put back');
+        } }, 'Undo') });
+      } }, icon('trash', { size: 18 })));
+  }
+  function draw() {
+    clear(list).append(...(S.job.changeOrders.length ? S.job.changeOrders.map(row)
+      : [h('p.muted', { style: { margin: '0 0 4px' } }, 'When the client agrees to a change, add it here. Its amount is added to the quote, and the original quote stays on record.')]));
+    drawTotals();
+  }
+  draw();
+  host.append(h('div.card.pad.co-card',
+    h('h2.section-title', 'Change orders'),
+    list,
+    h('div', h('button.btn', { type: 'button', onclick: () => {
+      apply([...S.job.changeOrders, { id: newId(), date: localDate(), description: '', amountCents: null, estMinutes: null, materialsCents: null }]);
+      draw();
+      list.lastElementChild.querySelector('textarea').focus();
+    } }, icon('plus', { size: 18 }), 'Add change order')),
+    totals,
+    h('p.muted', { style: { margin: 0, fontSize: '13px' } }, 'For a credit, put a minus in front of the amount. Extra hours and materials are added to the job\'s estimates.')));
+  if (S.focus === 'noAmount') {
+    delete S.focus;
+    const c = S.job.changeOrders.find((x) => x.amountCents == null);
+    const el = list.querySelector(`[data-co="${c?.id}"] [data-amount]`);
+    el?.setAttribute('aria-invalid', 'true'); el?.focus();
+  }
 }
 
 // ---------- Notes ----------

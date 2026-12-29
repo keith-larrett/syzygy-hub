@@ -4,6 +4,8 @@
 - Plain ES modules, no build step, no framework, no npm runtime dependencies. Keep it that way unless Keith agrees otherwise.
 - Light theme only. Never add a dark theme or theme switch.
 - Money in integer cents, time in minutes. Profit maths only in `app/js/lib/profit.js`, with tests in `tests/`.
+- A job's `quoteCents`, `estMinutes` and `materialsEstimateCents` always include its change orders (`job.changeOrders`); the original quote is worked out with `originalQuote` in `profit.js`.
+- A new collection or field that points at a job (`jobId`) must also move in `app/js/lib/merge-jobs.js`.
 - Every user-visible change goes through `store.create/update/replace/remove` with an undo label, so it gets the 6-second undo toast and Ctrl-Z.
 - Colour never carries meaning alone: status chips have an icon and a word.
 - Touch targets 44 px minimum (56 px for the clock and phone rows).

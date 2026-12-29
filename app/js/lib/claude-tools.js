@@ -9,8 +9,8 @@
 //
 // Claude sees money in dollars and time in hours; the hub stores cents and minutes. The conversion
 // happens here, in both directions.
-import { JOB_STATUSES, DEFAULT_WORK_TYPES, statusLabel, workTypeLabel } from './job-lists.js';
-import { jobProfit, phaseActuals, shopRateReport, estimatedMinutes, STATUS_WORD } from './profit.js';
+import { JOB_STATUSES, DEFAULT_WORK_TYPES, statusLabel, workTypeLabel, jobNames } from './job-lists.js';
+import { jobProfit, phaseActuals, shopRateReport, estimatedMinutes, originalQuote, STATUS_WORD } from './profit.js';
 import { entryMinutes, weekStart, isBilled, overheadOf } from './time.js';
 import { markUnbilled } from './phases.js';
 import { scheduledDates } from './schedule.js';
@@ -58,7 +58,7 @@ export const READ_TOOLS = [
     sort: { type: 'string', enum: ['recent', 'rate', 'profit', 'hours'], description: 'recent (default), rate (lowest effective rate first), profit (lowest first), hours (most first)' },
     limit: num,
   } } },
-  { name: 'job_detail', description: 'Everything about one job: client, dates, notes, quote, profit, the time estimate, actual hours by phase, materials pulled from stock by item, outside job costs, hours by month and open tasks.', input_schema: { type: 'object', properties: { jobId: str }, required: ['jobId'] } },
+  { name: 'job_detail', description: 'Everything about one job: client, dates, notes, quote (which includes its change orders, listed with the original quote), jobs merged into it, profit, the time estimate, actual hours by phase, materials pulled from stock by item, outside job costs, hours by month and open tasks.', input_schema: { type: 'object', properties: { jobId: str }, required: ['jobId'] } },
   { name: 'shop_rate_report', description: 'The Shop rate report: closed jobs in a date range, the pooled effective rate, rate by job type, phase overruns, billed share of hours, overhead by category, and what an hour of any kind earned. Use for "should I change my rate" questions.', input_schema: { type: 'object', properties: { from: dateStr, to: dateStr, type: { type: 'string', description: 'Only this job type' } } } },
   { name: 'time_summary', description: 'Hours in a date range grouped by job, overhead category, week, month or day.', input_schema: { type: 'object', properties: { from: dateStr, to: dateStr, groupBy: { type: 'string', enum: ['job', 'overhead', 'week', 'month', 'day'] } }, required: ['from', 'to', 'groupBy'] } },
   { name: 'find_items', description: 'Search inventory items (wood, finishes, hardware) by name, code, supplier code or supplier. Returns on-hand count, unit, average cost, last price and when last bought.', input_schema: { type: 'object', properties: {
@@ -184,7 +184,7 @@ const READERS = {
   find_jobs(db, q = {}) {
     const s = db.settings();
     let list = db.jobs();
-    if (q.text) list = list.filter((j) => hit([j.name, j.legacyName, j.type, j.notes, db.client(j.clientId)?.name], q.text));
+    if (q.text) list = list.filter((j) => hit([...jobNames(j), j.type, j.notes, db.client(j.clientId)?.name], q.text));
     if (q.status?.length) list = list.filter((j) => q.status.includes(j.status));
     if (q.type) list = list.filter((j) => ofType(j, q.type, s));
     if (q.clientId) list = list.filter((j) => j.clientId === q.clientId);
@@ -225,6 +225,9 @@ const READERS = {
       town: town(j.address || db.client(j.clientId)?.address),
       notes: j.notes ? String(j.notes).slice(0, 1500) : '',
       legacyTotals: j.legacy ? { hours: hrs(j.legacy.ownerMinutes), materials: usd(j.legacy.materialsCents), hiredLabor: usd(j.legacy.hiredLaborCents) } : undefined,
+      originalQuote: j.changeOrders?.length ? usd(originalQuote(j)) : undefined,
+      changeOrders: j.changeOrders?.length ? j.changeOrders.map((c) => ({ date: c.date || null, description: c.description || '', amount: usd(c.amountCents), extraHours: hrs(c.estMinutes) || undefined, extraMaterials: usd(c.materialsCents) || undefined })) : undefined,
+      mergedJobs: j.mergedFrom?.length ? j.mergedFrom.map((m) => ({ name: m.name, quote: usd(m.quoteCents), mergedOn: (m.at || '').slice(0, 10) })) : undefined,
       leadAndDesignHours: hrs(lead.reduce((a, t) => a + entryMinutes(t, now), 0)),
       phases,
       stockPulled: [...pulls.values()].filter((r) => r.qty).map((r) => ({ item: r.item, qty: Math.round(r.qty * 100) / 100, unit: r.unit, cost: usd(r.costCents) })),
