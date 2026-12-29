@@ -173,7 +173,10 @@ function importSection(section) {
     // Only Airtable history comes in through a file; live stock moves are made in the hub.
     data.stockMoves = data.stockMoves.filter(isHistory);
     const skipped = data.stockMoves.filter((m) => !store.item(m.itemId)).length;
-    data.stockMoves = data.stockMoves.filter((m) => store.item(m.itemId));
+    // An entry corrected in the hub keeps the correction.
+    const edited = new Set(store.stockMoves().filter((m) => m.editedAt).map((m) => m.id));
+    const kept = data.stockMoves.filter((m) => edited.has(m.id)).length;
+    data.stockMoves = data.stockMoves.filter((m) => store.item(m.itemId) && !edited.has(m.id));
     const newClients = data.clients.filter((c) => !store.client(c.id)).length;
     const newJobs = data.jobs.filter((j) => !store.job(j.id)).length;
     const newItems = data.items.filter((i) => !store.item(i.id)).length;
@@ -185,6 +188,7 @@ function importSection(section) {
         h('p', `${newClients + newJobs + newItems} new. ${data.clients.length - newClients + data.jobs.length - newJobs} clients and jobs already in the hub will be refreshed from the file.`),
         data.items.length && newItems < data.items.length ? h('p', `${data.items.length - newItems} stock items are already here and are left alone, so counts and average costs you have changed since are kept.`) : null,
         data.stockMoves.length ? h('p', 'Past purchases and job uses only add history to each item. They never change counts, average costs or job profit.') : null,
+        kept ? h('p', `${plural(kept, 'entry', 'entries')} you corrected in the hub ${kept === 1 ? 'is' : 'are'} left alone.`) : null,
         skipped ? h('p', `${plural(skipped, 'history record')} skipped because the stock item isn't in the hub. Import the inventory file first, then this one again.`) : null,
         h('p.muted', { style: { marginBottom: 0 } }, 'Records you added in the hub are never touched.')),
       actions: [

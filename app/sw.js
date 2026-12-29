@@ -1,6 +1,6 @@
 // Service worker: the hub opens and works with no signal.
 // `npm run release` rewrites VERSION and PRECACHE. A new VERSION makes a new cache and deletes old ones.
-const VERSION = '0.19.0';
+const VERSION = '0.20.0';
 const CACHE = `syzygy-hub-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -103,6 +103,7 @@ const PRECACHE = [
   "./js/ui/plan-tree.js",
   "./js/ui/sheet.js",
   "./js/ui/shell.js",
+  "./js/ui/stock-entry-sheet.js",
   "./js/ui/stock-sheets.js",
   "./js/ui/template-sheets.js",
   "./js/ui/time-sheets.js",

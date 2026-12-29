@@ -9,6 +9,7 @@ import { CATEGORIES, ITEM_SORTS, compareItems, UNITS, isLow, isStale, stockValue
 import { stockUsage, unusedItems, onOrderIds, usedSince, favoritesFirst, UNUSED_YEARS } from '../lib/stock-usage.js';
 import { openPullSheet, openCountSheet, openSuggestFavorites, favMark } from '../ui/stock-sheets.js';
 import { navigate } from '../lib/router.js';
+import { openEntrySheet } from '../ui/stock-entry-sheet.js';
 import { purchaseRows, useRows, jobCount, jobMatcher } from '../lib/history.js';
 import { nextSort } from '../lib/job-lists.js';
 import { confirmSheet } from '../ui/sheet.js';
@@ -328,6 +329,9 @@ function histSection(key, title, summary, rows, empty, rerow) {
     rows.length ? list : h('p.muted', { style: { margin: '4px 0 0', fontSize: '14px' } }, empty));
 }
 
+/** Pencil at the end of a history row. Hub deliveries have none: they belong to their purchase order. */
+const entryBtn = (r, what) => h('button.icon-btn', { type: 'button', 'aria-label': `Edit ${what}, ${shortDate(r.at)}`, title: 'Edit', onclick: () => openEntrySheet(r.id) }, icon('edit', { size: 16 }));
+
 function purchasesSection(item, rows, compact) {
   const total = rows.reduce((n, r) => n + r.qty, 0);
   const priced = rows.some((r) => r.unitCostCents == null);
@@ -335,11 +339,12 @@ function purchasesSection(item, rows, compact) {
   return h('div',
     histSection(`buy:${item.id}`, 'Purchases', rows.length ? `${plural(rows.length, 'order')} · ${qtyText(total)} ${item.unit}` : '', rows,
       'No purchases recorded yet. Receiving a purchase order adds it here.',
-      (r) => h(`div.hist-row${anyCost ? '.h4' : ''}`,
+      (r) => h(`div.hist-row.ed${anyCost ? '.h4' : ''}`,
         h('span.num.muted', shortMonth(r.at)),
         h('span', h('span', r.poNumber ? `PO ${r.poNumber}` : (r.note || 'Purchase')), r.supplier ? h('span.muted', ` · ${r.supplier}`) : null),
         h('span.num', `${qtyText(r.qty)} ${item.unit}`),
-        anyCost ? h('span.num.muted', { style: { minWidth: compact ? '0' : '72px', textAlign: 'right' } }, r.unitCostCents != null ? `${cents(r.unitCostCents)} ea` : '—') : null)),
+        anyCost ? h('span.num.muted', { style: { minWidth: compact ? '0' : '72px', textAlign: 'right' } }, r.unitCostCents != null ? `${cents(r.unitCostCents)} ea` : '—') : null,
+        r.source === 'airtable' ? entryBtn(r, 'purchase') : h('span'))),
     priced ? h('p.muted', { style: { fontSize: '12.5px', margin: '6px 0 0' } }, 'Airtable kept only each item\'s current price, so its older purchases show no cost.') : null);
 }
 
@@ -351,11 +356,12 @@ function usesSection(item, rows, compact) {
       const j = r.jobId ? store.job(r.jobId) : null;
       const c = j ? store.client(j.clientId) : null;
       const label = r.source === 'airtable' ? r.jobLabel || 'No job named' : [c?.name, j?.name].filter(Boolean).join(' · ') || 'Deleted job';
-      return h('div.hist-row',
+      return h('div.hist-row.ed',
         h('span.num.muted', shortMonth(r.at)),
         h('span', j ? h('a', { href: `#/jobs/${j.id}` }, label) : h('span', label),
           r.note ? h('span.muted', { style: { display: 'block', fontSize: '13px' } }, r.note) : null),
-        h('span.num', `${qtyText(r.qty)} ${item.unit}`));
+        h('span.num', `${qtyText(r.qty)} ${item.unit}`),
+        entryBtn(r, 'use'));
     });
 }
 
