@@ -40,6 +40,48 @@ export function phaseEstimate(phase) {
   return phase.on === false ? 0 : (phase.estMinutes || 0);
 }
 
+// ---------- Change orders ----------
+// job.changeOrders = [{ id, date, description, amountCents, estMinutes, materialsCents }], where hours and
+// materials are optional extras. The job's own quoteCents, estMinutes and materialsEstimateCents always
+// INCLUDE them, so every figure in the hub counts change orders without knowing about them. The original
+// quote is worked out from the two, and a credit is a negative amount.
+
+const add = (list, key) => (list || []).reduce((n, c) => n + (c[key] || 0), 0);
+
+/** What a job's change orders add up to: { count, amountCents, estMinutes, materialsCents }. */
+export function changeOrderTotals(job) {
+  const list = job?.changeOrders || [];
+  return { count: list.length, amountCents: add(list, 'amountCents'), estMinutes: add(list, 'estMinutes'), materialsCents: add(list, 'materialsCents') };
+}
+/** The quote before any change orders, or null when the job has none yet. */
+export const originalQuote = (job) => (job?.quoteCents == null ? null : job.quoteCents - add(job.changeOrders, 'amountCents'));
+/** The job's quote when its original quote becomes `cents`. */
+export const quoteFromOriginal = (job, cents) => (cents == null ? null : cents + add(job.changeOrders, 'amountCents'));
+
+/** The fields a new list of change orders gives a job. One without a quote still has none: change orders alone aren't its price. */
+export function withChangeOrders(job, list) {
+  const was = changeOrderTotals(job);
+  const now = changeOrderTotals({ changeOrders: list });
+  const mat = now.materialsCents - was.materialsCents;
+  return {
+    changeOrders: list,
+    quoteCents: job.quoteCents == null ? null : job.quoteCents + now.amountCents - was.amountCents,
+    estMinutes: estimatedMinutes(job) + now.estMinutes - was.estMinutes,
+    materialsEstimateCents: job.materialsEstimateCents == null && !mat ? null : (job.materialsEstimateCents || 0) + mat,
+  };
+}
+
+/** Quote, estimates and change orders of two jobs made into one. A quote or estimate neither has stays empty. */
+export function combinedMoney(a, b) {
+  const sum = (key) => (a[key] == null && b[key] == null ? null : (a[key] || 0) + (b[key] || 0));
+  return {
+    quoteCents: sum('quoteCents'),
+    materialsEstimateCents: sum('materialsEstimateCents'),
+    estMinutes: estimatedMinutes(a) + estimatedMinutes(b),
+    changeOrders: [...(a.changeOrders || []), ...(b.changeOrders || [])],
+  };
+}
+
 /**
  * Collect actuals for one job from the hub's records: legacy (Airtable) totals, time entries
  * (a running clock counts up to `now`), stock pulls net of returns, and other job costs.

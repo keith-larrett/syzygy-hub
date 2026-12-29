@@ -5,7 +5,7 @@ import { icon } from '../lib/icons.js';
 import { money, rate, hours, clientShort as shortName } from '../lib/format.js';
 import * as store from '../data/store.js';
 import { OPEN_STATUSES, statusLabel } from '../data/template.js';
-import { marginByWeek } from '../lib/profit.js';
+import { marginByWeek, changeOrderTotals } from '../lib/profit.js';
 import { addDays, entryMinutes } from '../lib/time.js';
 import { profitText, hoursBar, profitChip } from '../ui/bits.js';
 import { phaseHours, estActualBars } from './job-detail.js';
@@ -100,6 +100,7 @@ export function renderJobProfit(root, { id }) {
   const p = store.profitFor(job);
   const client = store.client(job.clientId);
   const rec = store.recordsFor(job);
+  const extra = changeOrderTotals(job);
   const { weeks, plannedEndCents } = marginByWeek(job, rec, s);
 
   root.append(
@@ -108,7 +109,7 @@ export function renderJobProfit(root, { id }) {
       h('div.grow', h('p.eyebrow', [client?.name, statusLabel(job.status)].filter(Boolean).join(' · ')), h('h1', job.name),
         h('a', { href: `#/jobs/${id}`, style: { fontSize: '14px' } }, 'Open job')),
       h('div.head-figs',
-        fig('Quote', money(job.quoteCents)),
+        fig('Quote', money(job.quoteCents), job.quoteCents != null && extra.count ? h('div.note', `Includes ${money(extra.amountCents)} of change orders`) : null),
         fig('Hours', h(`span${p.overEstimate ? '.neg' : ''}`, `${hours(p.minutes)} / ${p.estMinutes ? hours(p.estMinutes) : '—'}`)),
         fig('Materials', money(p.materialsCents)),
         fig(job.status === 'closed' ? 'Profit' : 'Running profit', profitText(job.quoteCents == null ? null : p.runningProfitCents)),
