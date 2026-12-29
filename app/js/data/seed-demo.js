@@ -80,6 +80,10 @@ export function demoSeed() {
     m5: move('pull', 'pwl', 'bedroom', -0.5, 'gal', 52.27, 5),
     ...Object.fromEntries(Array.from({ length: 6 }, (_, k) => [`h${k}`, move('history-use', 'mpl12', null, -2, 'sh', 0, 60 + k * 40, { jobLabel: 'Workshop', source: 'airtable' })])),
     m6: move('pull', 'hinge', 'mudroom', -12, 'ea', 2.60, 3),
+    hb1: move('history-buy', 'slide', null, 25, 'pr', 0, 200, { poNumber: '722133962', supplier: 'Hafele', source: 'airtable' }),
+    hb2: move('history-buy', 'slide', null, 2, 'pr', 0, 260, { poNumber: '', supplier: 'Hafele', note: 'Inventory adjustment', source: 'airtable' }),
+    hu1: move('history-use', 'slide', null, -14, 'pr', 0, 42, { jobLabel: 'Amandio Araujo - Mudroom', source: 'airtable' }),
+    hu2: move('history-use', 'slide', null, -8, 'pr', 0, 85, { jobLabel: 'Workshop', source: 'airtable' }),
   };
   const purchaseOrders = {
     po47: { status: 'ordered', number: 'PO-0047', supplier: 'Certainly Wood', orderedAt: ago(3), createdAt: now, updatedAt: now,

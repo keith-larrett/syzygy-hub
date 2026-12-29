@@ -18,6 +18,7 @@ import { guardUnsaved } from '../ui/unsaved.js';
 import { jobFields, templateButtons } from '../ui/job-fields.js';
 import { planTree, phaseHoursField } from '../ui/plan-tree.js';
 import { openPullSheet, openJobCostSheet, stepper } from '../ui/stock-sheets.js';
+import { openEntrySheet as openStockEntrySheet } from '../ui/stock-entry-sheet.js';
 import * as stock from '../data/stock.js';
 import { qtyText, unitInfo, pullQty, isFullyReturned } from '../lib/inventory.js';
 import { jobMatcher, airtableUses, useCostCents } from '../lib/history.js';
@@ -552,7 +553,10 @@ function airtableUseSection(job, uses, changed) {
       h('td.r.num.muted', now != null ? money(now) : '—'),
       inTotals ? null : h('td.r', cost
         ? numberCell({ bag: 'costs', id: cost.id, key: 'amountCents', was: cost.amountCents, show: moneyInput, parse: parseMoney, label: `Job cost of ${it?.name || m.itemName || 'item'}`, tab: 'materials', msg: 'Use a number for the cost, like 850 or 850.00.', changed })
-        : h('span.muted', 'Not counted')));
+        : h('span.muted', 'Not counted')),
+      h('td.r', h('button.icon-btn', { type: 'button', 'aria-label': `Edit entry for ${it?.name || m.itemName || 'item'}`, title: 'Edit entry', onclick: () => openStockEntrySheet(m.id, { onSave: () => {
+        if (cost) { delete S.costs[cost.id]; delete S.bad[`costs.${cost.id}.amountCents`]; }
+      } }) }, icon('edit', { size: 18 }))));
   });
   const labels = [...new Set(uses.map((u) => u.move.jobLabel).filter(Boolean))];
   const what = inTotals ? 'Already part of the imported Airtable totals above.'
@@ -566,10 +570,10 @@ function airtableUseSection(job, uses, changed) {
     h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '12px', flexWrap: 'wrap' } },
       h('h2.section-title', { style: { flex: 1 } }, 'From Airtable inventory'),
       counted.length ? h('span.num', { style: { fontWeight: 600 } }, money(countedCents)) : h('span.num.muted', `≈ ${money(today(uses))} at today's prices`)),
-    h('p.muted', { style: { margin: 0, fontSize: '13.5px' } }, labels.length ? `Airtable Job Orders for “${labels.join('”, “')}”. ` : '', `${what} Stock counts never change.`),
+    h('p.muted', { style: { margin: 0, fontSize: '13.5px' } }, labels.length ? `Airtable Job Orders for “${labels.join('”, “')}”. ` : '', `${what} Counting them never changes stock.`),
     !inTotals && noPrice ? h('p.muted', { style: { margin: 0, fontSize: '13.5px' } }, `${noPrice === 1 ? '1 item has' : `${noPrice} items have`} no price in the hub. ${open.length ? `Count ${noPrice === 1 ? 'it' : 'them'}, then type the cost.` : 'Type the cost in the last column.'}`) : null,
     h('div', { style: { overflowX: 'auto' } }, h(`table.table${counted.length ? '.edit-table' : ''}`,
-      h('thead', h('tr', h('th', 'Date'), h('th', 'Item'), h('th.r', 'Qty'), h('th.r', 'At today\'s avg'), inTotals ? null : h('th.r', 'In job cost'))),
+      h('thead', h('tr', h('th', 'Date'), h('th', 'Item'), h('th.r', 'Qty'), h('th.r', 'At today\'s avg'), inTotals ? null : h('th.r', 'In job cost'), h('th', h('span.sr-only', 'Actions')))),
       h('tbody', trs))),
     inTotals ? null : h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'flex-end' } },
       counted.length ? h('button.btn', { type: 'button', onclick: takeOut }, 'Take out of job cost') : null,

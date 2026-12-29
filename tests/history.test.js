@@ -1,7 +1,7 @@
 // Item purchase/use history and Airtable Job Order label matching: `npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { purchaseRows, useRows, jobCount, jobMatcher, splitLabel, words, isHistory, airtableUses, useCostCents, useAsJobCost } from '../app/js/lib/history.js';
+import { purchaseRows, useRows, jobCount, jobMatcher, splitLabel, words, isHistory, airtableUses, useCostCents, useAsJobCost, editEntryMove, countedSince } from '../app/js/lib/history.js';
 import { jobActuals } from '../app/js/lib/profit.js';
 
 const clients = [
@@ -112,4 +112,20 @@ test('a counted Airtable use stays with its job and never shows on two', () => {
   assert.deepEqual(airtableUses(moves, 'b', { matchJob }).map((u) => u.move.id), ['h1', 'h2']);
   assert.deepEqual(airtableUses(moves, 'b', { matchJob, costs }).map((u) => u.move.id), ['h2']);
   assert.deepEqual(airtableUses(moves, 'a', { matchJob, costs }).map((u) => [u.move.id, u.cost.id]), [['h1', 'c1']]);
+});
+
+test('correcting an entry changes only what was edited, and says what it does to the count', () => {
+  const use = { id: 'h', kind: 'history-use', qty: -14, at: '2026-11-17T12:00:00.000Z', jobLabel: 'x', note: '' };
+  assert.deepEqual(editEntryMove(use, { qty: 8, note: '' }), { patch: { qty: -8 }, diff: 6 });
+  assert.deepEqual(editEntryMove(use, { qty: 14, note: 'Upper doors' }), { patch: { note: 'Upper doors' }, diff: 0 });
+  const buy = { id: 'b', kind: 'history-buy', qty: 50, poNumber: '7', supplier: 'Hafele' };
+  assert.deepEqual(editEntryMove(buy, { qty: 60, poNumber: '8', supplier: 'Hafele' }), { patch: { qty: 60, poNumber: '8' }, diff: 10 });
+  assert.equal(editEntryMove({ kind: 'pull', qty: -0.3 }, { qty: 0.1 }).diff, 0.2);
+});
+
+test('a count made after an entry means the count on hand already takes it in', () => {
+  const count = { kind: 'count', at: '2026-12-20T12:00:00Z' };
+  assert.equal(countedSince({ kind: 'history-use', at: '2026-11-17T12:00:00Z' }, []), false);
+  assert.equal(countedSince({ kind: 'history-use', at: '2026-11-17T12:00:00Z' }, [count]), true);
+  assert.equal(countedSince({ kind: 'pull', at: '2026-12-22T12:00:00Z' }, [count]), false);
 });

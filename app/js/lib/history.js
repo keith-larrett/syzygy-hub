@@ -9,6 +9,10 @@
 //                  text (e.g. "Walter Katz - Pantry"), linked to a hub job by jobMatcher when possible.
 //                  "Count in job cost" on a job copies its uses into jobCosts (historyId = the move's
 //                  id), which count in profit like any other cost and leave the move and stock alone.
+//                  Keith can correct an entry (ui/stock-entry-sheet.js); `editedAt` marks it so
+//                  importing the file again leaves his correction alone.
+
+import { qtyRound } from './inventory.js';
 
 /** True for moves that are only a record of the past (never change counts or profit). */
 export const isHistory = (m) => m?.kind === 'history-buy' || m?.kind === 'history-use';
@@ -75,6 +79,27 @@ export function useAsJobCost(move, item, jobId) {
     description: `${item?.name || move.itemName || 'Material'}, ${-(move.qty || 0)}${unit ? ` ${unit}` : ''}`,
     amountCents: useCostCents(move, item) ?? 0, date: (move.at || '').slice(0, 10) || null, phase: null,
   };
+}
+
+/**
+ * An edited entry: { patch, diff }. `patch` holds the changed fields of the move; `diff` is what the
+ * change does to the stock count (a use of 14 corrected to 8 puts 6 back). `qty` is as shown on
+ * screen, so uses are positive. Fields left out of `edit` stay as they are.
+ */
+export function editEntryMove(move, edit) {
+  const patch = {};
+  if (edit.qty != null) {
+    const qty = move.kind === 'history-buy' ? edit.qty : -edit.qty;
+    if (qty !== (move.qty || 0)) patch.qty = qty;
+  }
+  for (const k of ['at', 'note', 'poNumber', 'supplier']) if (edit[k] != null && edit[k] !== (move[k] || '')) patch[k] = edit[k];
+  return { patch, diff: 'qty' in patch ? qtyRound(patch.qty - (move.qty || 0)) : 0 };
+}
+
+/** True when the item was counted after this entry, so the count on hand is already right without it. */
+export function countedSince(move, moves) {
+  // Airtable entries are all older than the hub, so any count made here came after them.
+  return moves.some((m) => m.kind === 'count' && (isHistory(move) || (m.at || '') > (move.at || '')));
 }
 
 /** Number of different jobs (hub job or Airtable label) an item was used on. */

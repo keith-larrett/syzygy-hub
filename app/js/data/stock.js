@@ -4,7 +4,7 @@
 import * as store from './store.js';
 import { isFullyReturned, applyMove, landLines, pullQty, unitInfo, qtyRound, nextPoNumber, unitRound } from '../lib/inventory.js';
 import { todayIso, money } from '../lib/format.js';
-import { useAsJobCost } from '../lib/history.js';
+import { useAsJobCost, purchaseRows, editEntryMove, isHistory } from '../lib/history.js';
 
 const now = () => new Date().toISOString();
 export const qtyWord = (unit, q) => `${qtyRound(q)} ${q === 1 ? (unitInfo(unit).id === 'ea' ? 'each' : unitInfo(unit).label) : unitInfo(unit).plural}`;
@@ -204,4 +204,57 @@ export function countAirtableUses(jobId, moves) {
 /** Take counted Airtable uses back out of the job's cost. The Airtable record stays. */
 export function uncountAirtableUses(jobId, costs) {
   store.batch(costs.map((c) => ({ type: 'delete', coll: 'jobCosts', id: c.id })), `Airtable materials taken out of ${store.job(jobId)?.name || 'job'}`);
+}
+
+// ---------- Correcting an entry in an item's history ----------
+/** Ops that keep the item in step with a changed or deleted entry. `fixCount` moves the count on hand by `diff`. */
+function entryItemOps(move, diff, fixCount, movesAfter) {
+  const item = store.item(move.itemId);
+  if (!item) return [];
+  const data = {};
+  if (fixCount && diff) data.onHand = qtyRound((item.onHand || 0) + diff);
+  // The date of the last price follows the purchase it came from.
+  const day = (m) => (m.at || '').slice(0, 10);
+  if (move.kind === 'history-buy' && item.lastPurchaseAt && item.lastPurchaseAt.slice(0, 10) === day(move)) {
+    const last = purchaseRows(movesAfter)[0];
+    if (last && day(last) !== day(move)) data.lastPurchaseAt = day(last);
+  }
+  return Object.keys(data).length ? [{ type: 'merge', coll: 'items', id: item.id, data }] : [];
+}
+
+/**
+ * Correct a pull or an Airtable purchase or use. `edit` is described at editEntryMove. `cost` is the
+ * job cost that counts an Airtable use, if any, and `costCents` what it should now come to.
+ */
+export function editEntry(move, edit, { fixCount = false, cost = null, costCents = null } = {}) {
+  const { patch, diff } = editEntryMove(move, edit);
+  const item = store.item(move.itemId);
+  const ops = [];
+  if (Object.keys(patch).length) {
+    ops.push({ type: 'merge', coll: 'stockMoves', id: move.id, data: isHistory(move) ? { ...patch, editedAt: now() } : patch });
+    ops.push(...entryItemOps(move, diff, fixCount, store.movesForItem(move.itemId).map((m) => (m.id === move.id ? { ...m, ...patch } : m))));
+  }
+  if (cost) {
+    const { description, date } = useAsJobCost({ ...move, ...patch }, item, cost.jobId);
+    const was = useAsJobCost(move, item, cost.jobId);
+    const data = {};
+    if (costCents != null && costCents !== cost.amountCents) data.amountCents = costCents;
+    // A description or date typed over on the job stays.
+    if (description !== was.description && cost.description === was.description) data.description = description;
+    if (date !== was.date && cost.date === was.date) data.date = date;
+    if (Object.keys(data).length) ops.push({ type: 'merge', coll: 'jobCosts', id: cost.id, data });
+  }
+  if (ops.length) store.batch(ops, `${item?.name || move.itemName || 'Entry'} corrected`);
+}
+
+/** Delete a pull (with its returns) or an Airtable entry, and the job cost that counted it. */
+export function deleteEntry(move, { fixCount = false, cost = null } = {}) {
+  const gone = [move, ...(move.kind === 'pull' ? store.movesForItem(move.itemId).filter((m) => m.kind === 'return' && m.returnOf === move.id) : [])];
+  const ids = new Set(gone.map((m) => m.id));
+  const diff = qtyRound(-gone.reduce((s, m) => s + (m.qty || 0), 0));
+  store.batch([
+    ...gone.map((m) => ({ type: 'delete', coll: 'stockMoves', id: m.id })),
+    ...entryItemOps(move, diff, fixCount, store.movesForItem(move.itemId).filter((m) => !ids.has(m.id))),
+    ...(cost ? [{ type: 'delete', coll: 'jobCosts', id: cost.id }] : []),
+  ], `Deleted an entry for ${store.item(move.itemId)?.name || move.itemName || 'stock'}`);
 }
