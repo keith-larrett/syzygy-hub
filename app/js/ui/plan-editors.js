@@ -21,7 +21,7 @@ import * as clock from '../data/clock.js';
 import { JOB_STATUSES, statusLabel } from '../lib/job-lists.js';
 import { offered, isTracked, liveParts } from '../lib/activities.js';
 import { onTodo, deadline, priorityOf } from '../lib/todo.js';
-import { REPEAT_KINDS, MAX_DAYS, repeatDates, repeatText, quarterEnd } from '../lib/repeat.js';
+import { MAX_DAYS, repeatChoices, repeatEnd, repeatDates, repeatText, quarterEnd } from '../lib/repeat.js';
 
 export const isWide = () => window.matchMedia('(min-width: 1280px)').matches;
 const dayLabel = (date) => new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -188,7 +188,15 @@ function repeatFields(b, { date }) {
   const on = !!b.repeatId;
   const all = on ? planner.repeatBlocks(b.repeatId) : [];
   const end0 = on ? all.at(-1)?.date || b.date : quarterEnd(b.date);
-  const kind = h('select.input', REPEAT_KINDS.map((k) => h('option', { value: k.id }, k.label)));
+  const kind = h('select.input');
+  // The monthly choices name the day ("the first Friday"), so they follow the block's date.
+  function drawKinds() {
+    const was = kind.value;
+    const list = repeatChoices(date.value || b.date);
+    kind.replaceChildren(...list.map((k) => h('option', { value: k.id }, k.label)));
+    kind.value = list.some((k) => k.id === was) ? was : was === 'monthweek' ? 'monthlast' : was === 'monthlast' ? 'monthweek' : '';
+  }
+  drawKinds();
   const picked = new Set([new Date(`${b.date}T12:00:00`).getDay()]);
   const days = h('div.day-picks', { hidden: true, role: 'group', 'aria-label': 'Days' }, [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']].map(([d, l]) =>
     h('button.filter', { type: 'button', 'aria-pressed': String(picked.has(d)), onclick: (e) => { if (picked.has(d)) picked.delete(d); else picked.add(d); e.currentTarget.setAttribute('aria-pressed', String(picked.has(d))); note(); } }, l)));
@@ -213,11 +221,12 @@ function repeatFields(b, { date }) {
     if (!kind.value) return;
     const r = read();
     const list = r.error ? [] : repeatDates(pattern(), r.until);
-    text.textContent = r.error || `${list.length} ${list.length === 1 ? 'day' : 'days'}, ${dayLabel(list[0])} to ${dayLabel(list.at(-1))}. Tasks go on the first day only.`;
+    text.textContent = r.error || `${list.length} ${list.length === 1 ? 'day' : 'days'}, ${dayLabel(list[0])} to ${dayLabel(list.at(-1))}.${kind.value === 'monthly' && Number(date.value.slice(8)) > 28 ? ' In a shorter month it goes on the last day.' : ''} Tasks go on the first day only.`;
   }
-  kind.addEventListener('change', note);
+  const setEnd = () => { if (!on && !touched && date.value) until.value = repeatEnd(kind.value, date.value); };
+  kind.addEventListener('change', () => { setEnd(); note(); });
   until.addEventListener('change', () => { touched = true; note(); });
-  date.addEventListener('change', () => { if (!on && !touched && date.value) until.value = quarterEnd(date.value); note(); });
+  date.addEventListener('change', () => { drawKinds(); setEnd(); note(); });
   note();
   return { el: h('div', { style: { display: 'grid', gap: '10px' } }, on ? text : h('label.field', 'Repeat', kind), days, untilWrap, on ? null : text), read };
 }

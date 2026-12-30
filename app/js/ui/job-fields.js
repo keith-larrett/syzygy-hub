@@ -19,9 +19,10 @@ import { saveTemplateSheet, chooseTemplateSheet } from './template-sheets.js';
  *   saved: the job as stored, for the dates the Schedule gives it (none on a new job)
  *   text: {} kept by the caller, holds what's typed in a number field while it can't be read as one
  *   refresh(): shows the numbers again after the draft's change orders or estimate changed
+ *   copyOf: the id of the job a new one is a copy of;  pickName(): selects the name, so typing replaces it
  *   check(): marks what's missing or unreadable, focuses the first, returns true when all is well
  */
-export function jobFields({ draft, text, onChange, newClient = false, saved = null }) {
+export function jobFields({ draft, text, onChange, newClient = false, copyOf = null, saved = null }) {
   const types = store.settings().workTypes;
   const inputs = {};
   const errs = {};
@@ -58,7 +59,7 @@ export function jobFields({ draft, text, onChange, newClient = false, saved = nu
   const typeOption = (t) => h('option', { value: t.id, selected: t.id === draft.jobType }, workTypeLabel(t.id, types));
 
   const client = h('select.input', { onchange: (e) => {
-    if (e.target.value === '__new') { e.target.value = draft.clientId || ''; navigate('/clients/new?returnTo=job'); return; }
+    if (e.target.value === '__new') { e.target.value = draft.clientId || ''; navigate(`/clients/new?returnTo=job${copyOf ? `&from=${copyOf}` : ''}`); return; }
     draft.clientId = e.target.value; err('clientId', ''); onChange('clientId');
   } },
     h('option', { value: '', disabled: true, selected: !draft.clientId }, 'Choose a client'),
@@ -115,6 +116,7 @@ export function jobFields({ draft, text, onChange, newClient = false, saved = nu
       notesNow();
     },
     setEstimate() { inputs.estMinutes.value = hoursInput(draft.estMinutes); err('estMinutes', ''); delete text.estMinutes; },
+    pickName() { name.focus({ preventScroll: true }); name.select(); },
     check() {
       err('clientId', draft.clientId ? '' : 'Choose a client');
       err('name', draft.name.trim() ? '' : 'Give the job a name');

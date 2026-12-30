@@ -1,4 +1,4 @@
-// New job (screens/20-NewJobLaptop.png). Once it's created, the job page is where it's edited.
+// New job (screens/20-NewJobLaptop.png), blank or as a copy of another job (?from=). Once it's created, the job page is where it's edited.
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 import { money, rate, hours } from '../lib/format.js';
@@ -14,22 +14,28 @@ import { toast } from '../ui/toast.js';
 import { jobFields, templateButtons } from '../ui/job-fields.js';
 import { planTree } from '../ui/plan-tree.js';
 import { guardUnsaved } from '../ui/unsaved.js';
+import { copyJob } from '../lib/copy-job.js';
 import { toDraft, fromDraft, nextPhaseNumber, phaseMinutes, taskChanges } from '../lib/phases.js';
 
-export function renderJobForm(root, { clientId } = {}) {
+export function renderJobForm(root, { clientId, from } = {}) {
+  const source = from ? store.job(from) : null;
+  if (from && !source) {
+    root.append(h('div.card.empty', h('h2', 'Job not found'), h('p', 'The job to duplicate may have been deleted.'), h('a.btn', { href: '#/jobs' }, 'Back to jobs')));
+    return;
+  }
   const s = store.settings();
   const text = {};
-  const draft = {
+  const draft = source ? { ...copyJob(source, { tasks: store.tasksForJob(source.id), names: store.jobs().map((j) => j.name) }), ...(clientId ? { clientId } : {}) } : {
     clientId: clientId || '', name: '', jobType: null, status: 'quoted',
     quoteCents: null, materialsEstimateCents: null, notes: '',
     phases: toDraft(phasesFromTemplate(s.phaseTemplate)),
   };
-  draft.estMinutes = estimatedMinutes(draft);
-  let planTouched = false;
+  if (!source) draft.estMinutes = estimatedMinutes(draft);
+  let planTouched = !!source;
   let touched = false;
   const checkHost = h('div');
 
-  const fields = jobFields({ draft, text, newClient: true, onChange: () => { touched = true; updateCheck(); tree.refresh(); } });
+  const fields = jobFields({ draft, text, newClient: true, copyOf: source?.id, onChange: () => { touched = true; updateCheck(); tree.refresh(); } });
   const setEstimate = (m) => { draft.estMinutes = m; fields.setEstimate(); updateCheck(); };
   const edited = () => { planTouched = true; touched = true; };
   const tree = planTree({
@@ -100,26 +106,32 @@ export function renderJobForm(root, { clientId } = {}) {
     const { add } = taskChanges(draft.phases, [], { booked: BOOKED_STATUSES.has(draft.status) });
     const { jobType, ...data } = draft;
     // Without a type picked it's left out, so the job is sized from its quote.
-    const id = planner.createJob({ ...data, ...(jobType ? { jobType } : {}), name, address: '', phaseHours: true, phases: fromDraft(draft.phases) }, add, `Created ${name}`);
+    // The old job's own site address only holds for the same client.
+    const address = source?.clientId === draft.clientId ? source.address || '' : '';
+    const id = planner.createJob({ ...data, ...(jobType ? { jobType } : {}), name, address, phaseHours: true, phases: fromDraft(draft.phases) }, add, `Created ${name}`);
     touched = false;
     navigate(`/jobs/${id}`);
     return true;
   }
   guardUnsaved({ what: () => 'this new job', dirty: () => touched, save: async () => { await save(); return false; }, discard: () => { touched = false; } });
 
+  const back = source ? `#/jobs/${source.id}` : '#/jobs';
   root.append(
-    h('nav.crumbs', { 'aria-label': 'Breadcrumb' }, h('a', { href: '#/jobs' }, 'Jobs'), icon('chevronRight'), h('span', 'New job')),
+    h('nav.crumbs', { 'aria-label': 'Breadcrumb' }, h('a', { href: '#/jobs' }, 'Jobs'), icon('chevronRight'),
+      source ? [h('a', { href: back }, source.name), icon('chevronRight'), h('span', 'Duplicate')] : h('span', 'New job')),
     h('div.page-head',
-      h('div.grow', h('h1', 'New job')),
-      h('a.btn', { href: '#/jobs' }, 'Cancel'),
+      h('div.grow', h('h1', source ? 'Duplicate job' : 'New job'),
+        source ? h('p.muted', { style: { margin: '4px 0 0' } }, `Copied from ${source.name}. Change what's different, then create it. Hours worked, materials used, dates and change orders aren't copied.`) : null),
+      h('a.btn', { href: back }, 'Cancel'),
       h('button.btn.primary.lg', { type: 'button', onclick: save }, icon('check', { size: 18 }), 'Create job')),
     h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 360px', gap: '20px', alignItems: 'start' }, class: 'job-form-grid' },
       h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '16px' } },
         fields.el,
         h('div.card.pad', tree.el),
-        h('div.card.pad', h('label.field', 'Notes', h('textarea.input', { oninput: (e) => { draft.notes = e.target.value; touched = true; } })))),
+        h('div.card.pad', h('label.field', 'Notes', h('textarea.input', { oninput: (e) => { draft.notes = e.target.value; touched = true; } }, draft.notes)))),
       checkHost));
   updateCheck();
+  if (source) fields.pickName();
 }
 
 /** Edit a template phase's tasks, one per line (Settings > Job starter template). */

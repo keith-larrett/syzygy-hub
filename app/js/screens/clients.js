@@ -7,6 +7,7 @@ import { OPEN_STATUSES, statusLabel } from '../data/template.js';
 import { rateChip, profitText } from '../ui/bits.js';
 import { navigate } from '../lib/router.js';
 import { confirmSheet } from '../ui/sheet.js';
+import { jobMenu, duplicateHref } from '../ui/job-menu.js';
 import { classify } from '../lib/profit.js';
 import { clientsMissingInfo, clientsLeftOut, leaveOut } from './contacts-fill.js';
 
@@ -133,21 +134,22 @@ function detail(s) {
           avgRate != null ? h('div.note', classify(avgRate, settings.shopRateCents, settings.amberBand) === 'good' ? 'At or above shop rate' : 'Below shop rate') : null))),
     h('div', { style: { display: 'flex', alignItems: 'center', marginBottom: '12px' } }, h('h2.section-title', { style: { flex: 1 } }, 'Jobs')),
     ps.length
-      ? h('table.table',
-          h('thead', h('tr', h('th', { scope: 'col' }, 'Job'), h('th', { scope: 'col' }, 'Status'), h('th.r', { scope: 'col' }, 'Quote'), h('th.r.hide-phone', { scope: 'col' }, 'Running profit'), h('th.r', { scope: 'col' }, 'Rate'))),
-          h('tbody', ps.sort((a, b) => (b.j.startDate || '').localeCompare(a.j.startDate || '')).map(({ j, p }) => h('tr.link', { onclick: () => navigate(`/jobs/${j.id}`) },
+      ? h('div.jobs-scroll', h('table.table',
+          h('thead', h('tr', h('th', { scope: 'col' }, 'Job'), h('th', { scope: 'col' }, 'Status'), h('th.r', { scope: 'col' }, 'Quote'), h('th.r.hide-phone', { scope: 'col' }, 'Running profit'), h('th.r', { scope: 'col' }, 'Rate'), h('th.dup.hide-phone', { scope: 'col' }, h('span.sr-only', 'Duplicate')))),
+          h('tbody', ps.sort((a, b) => (b.j.startDate || '').localeCompare(a.j.startDate || '')).map(({ j, p }) => h('tr.link', { onclick: () => navigate(`/jobs/${j.id}`), oncontextmenu: jobMenu(j) },
             h('td', h('a.title', { href: `#/jobs/${j.id}` }, j.name), j.startDate ? h('span.sub', j.startDate.slice(0, 4)) : null),
             h('td', statusLabel(j.status)),
             h('td.r.num', money(j.quoteCents)),
             h('td.r.hide-phone', profitText(p.minutes || p.materialsCents ? p.runningProfitCents : null)),
-            h('td.r', rateChip(p))))))
+            h('td.r', rateChip(p)),
+            h('td.dup.hide-phone', h('a.icon-btn', { href: duplicateHref(j), title: 'Duplicate this job', 'aria-label': `Duplicate ${j.name}`, onclick: (e) => e.stopPropagation() }, icon('duplicate', { size: 18 }))))))))
       : h('div.card.empty', h('h2', 'No jobs yet'), h('a.btn.primary', { href: `#/jobs/new?client=${c.id}` }, icon('plus', { size: 18 }), 'Start a job')),
     c.notes ? h('div.card.pad', { style: { marginTop: '20px', whiteSpace: 'pre-line' } }, h('p.eyebrow', { style: { marginBottom: '8px' } }, 'Notes'), c.notes) : null,
     h('div', { style: { marginTop: '28px' } }, h('button.btn.ghost.danger', { type: 'button', onclick: del }, icon('trash', { size: 18 }), 'Delete client')));
 }
 
 // ---------- New / edit client ----------
-export function renderClientForm(root, { id, returnTo } = {}) {
+export function renderClientForm(root, { id, returnTo, from } = {}) {
   const existing = id ? store.client(id) : null;
   if (id && !existing) { root.append(h('div.card.empty', h('h2', 'Client not found'))); return; }
   const d = existing ? structuredClone(existing) : { name: '', contactName: '', phone: '', email: '', address: '', siteCard: {}, notes: '' };
@@ -166,7 +168,7 @@ export function renderClientForm(root, { id, returnTo } = {}) {
     if (existing) { store.replace('clients', id, data, `Edited ${d.name}`); navigate(`/clients/${id}`); }
     else {
       const newId = store.create('clients', data, `Added ${d.name}`);
-      navigate(returnTo === 'job' ? `/jobs/new?client=${newId}` : `/clients/${newId}`);
+      navigate(returnTo === 'job' ? `/jobs/new?client=${newId}${from ? `&from=${from}` : ''}` : `/clients/${newId}`);
     }
   }
 

@@ -6,6 +6,7 @@ import * as store from '../data/store.js';
 import { JOB_STATUSES, OPEN_STATUSES, JOB_SORTS, OLD_WORK_TYPES, filterJobRows, sortJobRows, nextSort, workTypeLabel } from '../lib/job-lists.js';
 import { rateChip, jobStatusChip, jobTypeText, profitText, hoursBar } from '../ui/bits.js';
 import { navigate } from '../lib/router.js';
+import { jobMenu } from '../ui/job-menu.js';
 
 // Tabs and sorting are remembered on this device. The first visit starts with the open statuses picked.
 const saved = (() => { try { return JSON.parse(localStorage.getItem('hub-jobs')) || {}; } catch { return {}; } })();
@@ -91,7 +92,7 @@ function jobsTable(rows, sortBy) {
     return [h('div.jobs-sort', { role: 'group', 'aria-label': 'Sort jobs' }, h('span.muted', 'Sort'), JOB_SORTS.map((s) => sortButton(s, sortBy)),
       h('span.sr-only', { role: 'status' }, now ? `Sorted by ${now.label}, ${view.desc ? 'descending' : 'ascending'}` : 'Newest first')),
     h('div.card', rows.map((r, i) => h('a', {
-      href: `#/jobs/${r.job.id}`,
+      href: `#/jobs/${r.job.id}`, oncontextmenu: jobMenu(r.job),
       style: { display: 'flex', gap: '12px', alignItems: 'center', padding: '12px 16px', minHeight: '64px', textDecoration: 'none', color: 'inherit', borderTop: i ? '1px solid var(--line)' : '0' },
     },
       h('div', { style: { flex: 1, minWidth: 0 } },
@@ -105,7 +106,7 @@ function jobsTable(rows, sortBy) {
     h('thead', h('tr',
       JOB_SORTS.map(sortHead),
       h('th', { scope: 'col' }, 'Hours vs estimate'), h('th.r', { scope: 'col' }, 'Running profit'), h('th.r', { scope: 'col' }, 'Projected rate'))),
-    h('tbody', rows.map((r) => h('tr.link', { onclick: (e) => { if (!e.target.closest('a')) navigate(`/jobs/${r.job.id}`); } },
+    h('tbody', rows.map((r) => h('tr.link', { onclick: (e) => { if (!e.target.closest('a')) navigate(`/jobs/${r.job.id}`); }, oncontextmenu: jobMenu(r.job) },
       h('td', h('a.title', { href: `#/jobs/${r.job.id}` }, r.job.name), h('span.sub', r.client?.name || '—', r.job.startDate ? ` · ${r.job.startDate.slice(0, 4)}` : '')),
       h('td', jobTypeText(r.job)),
       h('td', jobStatusChip(r.job.status)),

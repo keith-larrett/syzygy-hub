@@ -6,6 +6,7 @@
 - Light theme only. Never add a dark theme or theme switch.
 - Money in integer cents, time in minutes. Profit maths only in `app/js/lib/profit.js`, with tests in `tests/`.
 - A job's `quoteCents`, `estMinutes` and `materialsEstimateCents` always include its change orders (`job.changeOrders`); the original quote is worked out with `originalQuote` in `profit.js`.
+- Duplicating a job (`lib/copy-job.js`) opens the New job form filled in; nothing is saved until Create job. A new field on a job is only copied if it's added there: copy what describes the job, never what was recorded on it.
 - A new collection or field that points at a job (`jobId`) must also move in `app/js/lib/merge-jobs.js`.
 - Every user-visible change goes through `store.create/update/replace/remove` with an undo label, so it gets the 6-second undo toast and Ctrl-Z.
 - Colour never carries meaning alone: status chips have an icon and a word.
@@ -30,7 +31,7 @@
 - Any activity can have sub-categories (`parts`). Their ids never change, and "Stop using" only retires one, so its time keeps its name. Deleting goes through `planner.deleteActivity`, which moves its time to another activity first; never leave time pointing at an id that's gone. Save activities with `planner.saveActivities`: it renames their blocks too.
 - Job types are only $, $$ and $$$. Career Capital and Shallow Work are activities; a job that still has one of those old types keeps it until it's changed by hand (`OLD_WORK_TYPES`).
 - An activity block holds any number of tasks from any jobs. Time clocked on one of those tasks goes to its own job and phase.
-- A repeating time block is one ordinary block per day sharing a `repeatId` (`lib/repeat.js`), so a day can be moved or deleted alone. Changing the later days leaves alone any day changed by hand.
+- A repeating time block is one ordinary block per day sharing a `repeatId` (`lib/repeat.js`), so a day can be moved or deleted alone. Changing the later days leaves alone any day changed by hand. The monthly kinds are the same date (`monthly`), the nth weekday (`monthweek`) and the last weekday (`monthlast`); `repeatChoices` names them for the block's date.
 - A task without a job is on To-Do or an idea in a list (`lib/todo.js`, read with `planner.todoList` / `planner.listTasks`). Its `due` is a real deadline only: scheduling, dropping or "Tomorrow" must never set it. Tasks from before v0.11.0 have no `todo` field; `onTodo` works it out, and nothing bulk-rewrites them.
 - Idea lists and their groups are Keith's to name and order: change them only through `planner.saveLists` and the group functions beside it. A Todoist import follows a list by where its tasks are now, never by name first, and never moves a task that has `todo` set.
 - Lists of jobs' tasks (Tasks > By job, the calendar sidebar) go by job, then named phase, in the job page's order (`tasksByPhase` in `lib/phases.js`), and fold with `jobFolds` (`ui/job-folds.js`).
