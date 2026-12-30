@@ -834,13 +834,21 @@ body.dragging .gantt { cursor: grabbing; }
 .today-rest .card-head, .today-look .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .today-rest h2, .today-look h2 { font: var(--type-display-m); }
 .today-list { display: grid; gap: 8px; }
-.today-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; align-items: center; }
-.today-time { font-size: 12px; color: var(--muted); }
-.today-blk { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--c-edge, var(--line)); background: var(--c-fill, var(--surface)); font: inherit; font-size: 14.5px; color: var(--ink); text-align: left; cursor: pointer; width: 100%; }
-.today-blk .grow { flex: 1; min-width: 0; }
+.today-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; align-items: start; }
+.today-time { font-size: 12px; line-height: 48px; color: var(--muted); }
+.today-blk { border-radius: 8px; border: 1px solid var(--c-edge, var(--line)); background: var(--c-fill, var(--surface)); color: var(--ink); min-width: 0; }
+.today-blk-head { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 8px 12px; border: 0; border-radius: 7px; background: none; font: inherit; font-size: 14.5px; color: inherit; text-align: left; cursor: pointer; width: 100%; }
+.today-blk-tasks { list-style: none; margin: 0 6px 6px; padding: 0; display: grid; gap: 4px; }
+.today-sub { display: flex; align-items: stretch; min-height: 44px; border-radius: 6px; border: 1px solid var(--c-edge, var(--line)); border-left-width: 4px; background: var(--surface); }
+.today-sub-check { flex: none; width: 44px; display: grid; place-items: center; cursor: pointer; }
+.today-sub-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--brass); }
+.today-sub-text { flex: 1; min-width: 0; display: grid; align-content: center; padding: 5px 10px 5px 0; border: 0; background: none; font: inherit; font-size: 14px; line-height: 19px; color: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.today-sub.done .today-sub-text > span:first-child { text-decoration: line-through; color: var(--muted); }
+.today-blk-head .grow { flex: 1; min-width: 0; }
 .today-blk .num { font-size: 12px; }
 .today-blk.ro { border-style: dashed; background: var(--surface); }
-.today-row.on .today-blk { outline: 2px solid var(--heading); outline-offset: 1px; font-weight: 600; }
+.today-row.on .today-blk { outline: 2px solid var(--heading); outline-offset: 1px; }
+.today-row.on .today-blk-head { font-weight: 600; }
 .today-row.past .today-blk { opacity: .72; }
 .today-allday { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .today-allday .chip { border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; }
@@ -859,6 +867,7 @@ body.dragging .gantt { cursor: grabbing; }
 @media (max-width: 819px) {
   .today-grid { grid-template-columns: 1fr; }
   .today-now { min-height: 0; }
+  .today-sub { min-height: 56px; }
   .today-figs { gap: 18px; width: 100%; justify-content: space-between; }
   .today-figs dd { font-size: 20px; }
   body.today-clock .clock-float { display: none; }
