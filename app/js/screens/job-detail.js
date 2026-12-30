@@ -31,6 +31,7 @@ import * as planner from '../data/planner.js';
 import { deliveryRow } from '../ui/deliveries.js';
 import { openScheduleSheet } from '../ui/plan-editors.js';
 import { openMergeSheet, mergeChoices } from '../ui/merge-sheet.js';
+import { duplicatePath } from '../ui/job-menu.js';
 import { newId } from '../lib/ids.js';
 
 // ---------- The edit session ----------
@@ -199,6 +200,7 @@ export function renderJobDetail(root, { id }) {
   if (S.tab !== 'overview') fields.el.classList.add('not-overview');
 
   const more = h('button.icon-btn', { type: 'button', 'aria-label': 'More actions', 'aria-haspopup': 'menu', onclick: (e) => menuFrom(e.currentTarget, [
+    { label: 'Duplicate job', icon: 'duplicate', onClick: () => navigate(duplicatePath(job)) },
     mergeChoices(job).length ? { label: 'Merge with another job', icon: 'merge', onClick: async () => {
       if (isDirty()) {
         if (!(await confirmSheet({ title: 'Save the job first?', message: 'You have changes that aren\'t saved. Save them, then choose the job to merge.', confirmLabel: 'Save and go on', danger: false })) || !(await save())) return;

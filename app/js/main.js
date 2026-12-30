@@ -90,12 +90,12 @@ function openOnToday() {
 function defineRoutes() {
   const view = (section, title, render, { live = true } = {}) => { currentView = { section, title, render, live }; draw(); };
   route('/jobs', () => view('jobs', 'Jobs', renderJobs));
-  route('/jobs/new', (_, q) => view('jobs', 'New job', (r) => renderJobForm(r, { clientId: q.client }), { live: false }));
+  route('/jobs/new', (_, q) => view('jobs', 'New job', (r) => renderJobForm(r, { clientId: q.client, from: q.from }), { live: false }));
   route('/jobs/:id/edit', ({ id }) => navigate(`/jobs/${id}`, { replace: true })); // links from before the job page was editable
   route('/jobs/:id', ({ id }) => view('jobs', store.job(id)?.name || 'Job', (r) => renderJobDetail(r, { id })));
   route('/activities', () => view('activities', 'Activities', renderActivities));
   route('/clients', () => view('clients', 'Clients', (r) => renderClients(r, {})));
-  route('/clients/new', (_, q) => view('clients', 'New client', (r) => renderClientForm(r, { returnTo: q.returnTo }), { live: false }));
+  route('/clients/new', (_, q) => view('clients', 'New client', (r) => renderClientForm(r, { returnTo: q.returnTo, from: q.from }), { live: false }));
   route('/clients/contact-info', () => view('clients', 'Missing contact info', renderContactsFill));
   route('/clients/:id/edit', ({ id }) => view('clients', 'Edit client', (r) => renderClientForm(r, { id }), { live: false }));
   route('/clients/:id', ({ id }) => view('clients', store.client(id)?.name || 'Client', (r) => renderClients(r, { id })));
