@@ -1,6 +1,7 @@
 # Notes for Claude sessions on this repo
 
 - Read `design/HANDOFF-SPEC.md`, then `design/HANDOFF-ADDENDUM.md` (the addendum wins). Match `design/screens/*.png`.
+- `functions/lib/` is a copy of files in `app/js/lib/`. Never edit it: change the original and run `npm run release`. A change there reaches the morning email only after `firebase deploy --only functions`, so tell Keith when `functions/` changed.
 - Plain ES modules, no build step, no framework, no npm runtime dependencies. Keep it that way unless Keith agrees otherwise.
 - Light theme only. Never add a dark theme or theme switch.
 - Money in integer cents, time in minutes. Profit maths only in `app/js/lib/profit.js`, with tests in `tests/`.
@@ -35,3 +36,4 @@
 - Lists of jobs' tasks (Tasks > By job, the calendar sidebar) go by job, then named phase, in the job page's order (`tasksByPhase` in `lib/phases.js`), and fold with `jobFolds` (`ui/job-folds.js`).
 - Clients > Fill in missing contact info (`lib/contacts.js`, `screens/contacts-fill.js`): contacts from a Google CSV live in memory only. Never save or sync one; only details Keith ticks go onto a client, and a detail the hub already has changes only if he picks Google's. `client.contactInfoSkip` means he told the hub to stop asking about that client (`leaveOut`).
 - Deliveries (`lib/deliveries.js`, `data/deliveries.js`, `ui/deliveries.js`): time set aside to unload one is an ordinary activity block with a `deliveryId`, so it's overhead and never billed. While it has that block, the block's day is the expected day: read it with `store.deliveryDay`, never `d.date` alone.
+- The Daily Brief email (`lib/brief.js`, `functions/daily-brief.js`) is read by ChatGPT: labelled facts, no summary. Every part must say NO RECORDS when it was read and is empty, and DATA UNAVAILABLE when it couldn't be read. A new collection the brief uses goes in `BRIEF_COLLECTIONS`. It leaves out money and the client's gate code.

@@ -37,9 +37,10 @@ export const isConfigured = () => !!cfg().calendarId;
 
 // ---------- Cloud Functions ----------
 class FnError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
-async function callFn(name, data = {}) {
+/** Call one of the hub's Cloud Functions. `where`: the part of Settings that says how to set it up. */
+export async function callFn(name, data = {}, { where = 'Google Calendar' } = {}) {
   const pid = store.projectId();
-  if (!pid) throw new FnError('Google Calendar needs the hub signed in to Firebase (not demo mode).', 'demo');
+  if (!pid) throw new FnError('This needs the hub signed in to Firebase (not demo mode).', 'demo');
   const idt = await store.idToken();
   let res;
   try {
@@ -49,9 +50,9 @@ async function callFn(name, data = {}) {
       body: JSON.stringify({ data }),
     });
   } catch {
-    throw new FnError(navigator.onLine ? 'Could not reach the hub\'s Google helper. Has it been deployed? (Settings > Google Calendar)' : 'Offline', navigator.onLine ? 'not-deployed' : 'offline');
+    throw new FnError(navigator.onLine ? 'Could not reach the hub\'s Google helper. Has it been deployed? (Settings > ' + where + ')' : 'You\'re offline', navigator.onLine ? 'not-deployed' : 'offline');
   }
-  if (res.status === 404) throw new FnError('The hub\'s Google helper isn\'t deployed yet. See Settings > Google Calendar.', 'not-deployed');
+  if (res.status === 404) throw new FnError('The hub\'s Google helper isn\'t deployed yet. See Settings > ' + where + '.', 'not-deployed');
   const body = await res.json().catch(() => ({}));
   if (body.error) throw new FnError(body.error.message || 'Google helper error', String(body.error.status || '').toLowerCase());
   return body.result;
@@ -96,11 +97,20 @@ function loadGis() {
 export async function connect() {
   const st = await callFn('googleStatus');
   if (!st.clientId) throw new Error('The Google helper has no OAuth client ID. Redeploy it with GOOGLE_CLIENT_ID set.');
+  const r = await callFn('googleConnect', { code: await askGoogle(st.clientId, SCOPES) });
+  token = { value: r.accessToken, exp: Date.now() + (r.expiresIn || 3600) * 1000 };
+  setStatus({ connected: true, email: r.email || null, kind: 'idle', message: '' });
+  return r;
+}
+
+/** Google's own window asking Keith to allow `scope`. Resolves to a one-time code for the server. */
+export async function askGoogle(clientId, scope) {
   await loadGis();
-  const code = await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const client = window.google.accounts.oauth2.initCodeClient({
-      client_id: st.clientId,
-      scope: SCOPES,
+      client_id: clientId,
+      scope,
+      include_granted_scopes: false, // each connection holds only what it's for
       ux_mode: 'popup',
       login_hint: store.user()?.email || undefined,
       select_account: false,
@@ -109,10 +119,6 @@ export async function connect() {
     });
     client.requestCode();
   });
-  const r = await callFn('googleConnect', { code });
-  token = { value: r.accessToken, exp: Date.now() + (r.expiresIn || 3600) * 1000 };
-  setStatus({ connected: true, email: r.email || null, kind: 'idle', message: '' });
-  return r;
 }
 
 export async function disconnect() {
