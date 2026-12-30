@@ -5,13 +5,15 @@
 // keeps it in Firestore (private/google, never sent to the browser), and hands the app a fresh
 // one-hour token whenever it asks. Only the owner's Google account can call these.
 //
-// Also: claudeAsk, the server half of the Ask Claude panel (keeps the Anthropic API key here).
+// Also: the Daily Brief email (daily-brief.js), sent at 4:00 every morning and on request, and
+// claudeAsk, the server half of the Ask Claude panel (keeps the Anthropic API key here).
 //
 // Deploy (from the repo folder):  firebase deploy --only functions
 // The first deploy asks for OWNER_EMAIL and GOOGLE_CLIENT_ID; the secrets are set once with
 //   firebase functions:secrets:set GOOGLE_CLIENT_SECRET
 //   firebase functions:secrets:set ANTHROPIC_API_KEY
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineSecret, defineString } = require('firebase-functions/params');
 
 // firebase-admin is loaded on first use, not at load time: the deploy tool loads this file to see
@@ -34,6 +36,7 @@ const GOOGLE_CLIENT_SECRET = defineSecret('GOOGLE_CLIENT_SECRET');
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const ref = () => fs().db.doc('private/google');
+const briefRef = () => fs().db.doc('private/brief');
 const opts = { secrets: [GOOGLE_CLIENT_SECRET], cors: true, region: 'us-central1', maxInstances: 2 };
 
 function owner(req) {
@@ -43,7 +46,7 @@ function owner(req) {
   }
 }
 
-async function tokenRequest(params) {
+async function tokenRequest(params, { doc = ref, where = 'Google Calendar' } = {}) {
   const res = await fetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -51,14 +54,17 @@ async function tokenRequest(params) {
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (body.error === 'invalid_grant') {
-      await ref().delete().catch(() => {});
-      throw new HttpsError('failed-precondition', 'Google needs you to connect again (Settings > Google Calendar).');
+    if (body.error === 'invalid_grant' && params.grant_type === 'refresh_token') {
+      await doc().update({ refreshToken: fs().FieldValue.delete() }).catch(() => {});
+      throw new HttpsError('failed-precondition', `Google needs you to connect again (Settings > ${where}).`);
     }
+    if (body.error === 'invalid_grant') throw new HttpsError('failed-precondition', 'That Google sign-in ran out. Press Connect again.');
     throw new HttpsError('internal', `Google said: ${body.error_description || body.error || res.status}`);
   }
   return body;
 }
+
+const revoke = (token) => fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(token)}`, { method: 'POST' }).catch(() => {});
 
 /** Is Google connected? Also tells the app which OAuth client to sign in with. */
 exports.googleStatus = onCall(opts, async (req) => {
@@ -97,7 +103,10 @@ exports.googleDisconnect = onCall(opts, async (req) => {
   owner(req);
   const snap = await ref().get();
   const refreshToken = snap.exists ? snap.get('refreshToken') : null;
-  if (refreshToken) await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(refreshToken)}`, { method: 'POST' }).catch(() => {});
+  // Google revokes everything the hub may do at once, the Daily Brief's permission to send too. So while
+  // that is connected, forgetting the calendar's token has to do.
+  const mail = await briefRef().get();
+  if (refreshToken && !(mail.exists && mail.get('refreshToken'))) await revoke(refreshToken);
   await ref().delete();
   return { ok: true };
 });
@@ -108,3 +117,44 @@ exports.googleDisconnect = onCall(opts, async (req) => {
 // Model, effort and limits are fixed here so the browser can't change what it costs.
 // See docs/ASK-CLAUDE-SETUP.md.
 exports.claudeAsk = require('./claude').claudeAsk(onCall, HttpsError, owner, fs);
+
+// ---------- Daily Brief ----------
+// The morning email (docs/DAILY-BRIEF-SETUP.md). It has its own Google permission, which can only send
+// mail, kept in private/brief. The calendar's connection is separate: one can be off while the other is on.
+const brief = require('./daily-brief').dailyBrief({
+  db: () => fs().db,
+  doc: briefRef,
+  token: (params) => tokenRequest(params, { doc: briefRef, where: 'Daily Brief email' }),
+  owner: () => OWNER_EMAIL.value(),
+  fail: (code, message) => new HttpsError(code, message),
+});
+const briefOpts = { ...opts, timeoutSeconds: 120, memory: '512MiB' };
+
+// 4:00 Eastern every day of the week. Cloud Scheduler follows daylight saving time with the time zone.
+// A failed try is repeated a few times, so a hiccup at Google still leaves it there before 4:30.
+exports.briefMorning = onSchedule({
+  schedule: '0 4 * * *', timeZone: 'America/New_York', region: 'us-central1', secrets: [GOOGLE_CLIENT_SECRET],
+  timeoutSeconds: 120, memory: '512MiB', maxInstances: 1, retryCount: 4, minBackoffSeconds: 60, maxBackoffSeconds: 300,
+}, () => brief.morning());
+
+/** "Send Daily Brief Now". */
+exports.briefSend = onCall(briefOpts, async (req) => { owner(req); return brief.send('manual'); });
+
+/** Is the email set up, and when did it last go? */
+exports.briefStatus = onCall(opts, async (req) => { owner(req); return { ...(await brief.status()), clientId: GOOGLE_CLIENT_ID.value() }; });
+
+/** Swap the one-time code from Google sign-in for a token that can only send mail. */
+exports.briefConnect = onCall(opts, async (req) => {
+  owner(req);
+  if (!req.data?.code) throw new HttpsError('invalid-argument', 'No code from Google.');
+  return brief.connect(req.data.code);
+});
+
+/** Turn the email off. The permission goes too, unless the calendar needs it (see googleDisconnect). */
+exports.briefDisconnect = onCall(opts, async (req) => {
+  owner(req);
+  const token = await brief.disconnect();
+  const cal = await ref().get();
+  if (token && !(cal.exists && cal.get('refreshToken'))) await revoke(token);
+  return { ok: true };
+});

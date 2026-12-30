@@ -847,6 +847,7 @@ body.dragging .gantt { cursor: grabbing; }
 .today-site { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 14px; border-radius: 10px; background: var(--surface-2); color: var(--ink); }
 .today-site .grow { flex: 1; display: grid; min-width: 0; font-size: 14px; }
 .today-side { display: grid; gap: 20px; }
+.brief-now .btn { width: 100%; justify-content: center; }
 .look-row { display: flex; align-items: center; gap: 10px; min-height: 52px; border-top: 1px solid var(--line); }
 .look-row:first-of-type { border-top: 0; }
 .look-row .grow { flex: 1; min-width: 0; }

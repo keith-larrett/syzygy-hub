@@ -20,6 +20,7 @@ import { todoRow } from '../ui/todo-list.js';
 import { openClockSheet, openRunningSheet } from '../ui/time-sheets.js';
 import { dueChip } from './equipment.js';
 import { deliveriesCard } from '../ui/deliveries.js';
+import { sendBriefButton } from '../ui/brief.js';
 import { navigate, currentPath } from '../lib/router.js';
 
 let timer = null;
@@ -44,6 +45,7 @@ export function renderToday(root) {
     h('div.grow',
       h('p.eyebrow', `${new Date().toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' })} · ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`),
       h('h1', 'Today')),
+    phone() ? null : sendBriefButton(), // on a phone it's at the end, out of the way
     h('dl.today-figs',
       fig('Clocked today', span(sum.minutes)),
       fig('Billable share', sum.minutes ? `${Math.round((sum.jobMinutes / sum.minutes) * 100)}%` : '—'),
@@ -204,7 +206,7 @@ function needsALook(today) {
         listed.has(i.id) ? h('span.chip', icon('check'), 'On list') : h('button.btn.small', { type: 'button', onclick: () => stock.addToList(i.id, suggestedOrderQty(i)) }, 'Add to list')))));
   }
   if (!cards.length) cards.push(h('section.card.pad.today-look', h('h2.disp', 'All clear'), h('p.muted', { style: { margin: 0 } }, 'Nothing unfinished, no jobs at risk, nothing low and no maintenance due.')));
-  return h('div.today-side', deliveriesCard(today), cards);
+  return h('div.today-side', deliveriesCard(today), cards, phone() ? h('div.brief-now', sendBriefButton()) : null);
 }
 
 export { navigate, phone };

@@ -4,6 +4,7 @@
 // Then upload the app/ folder to /public_html/apps/hub with FileZilla.
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { syncFunctionsLib } from './functions-lib.mjs';
 
 const root = new URL('..', import.meta.url).pathname;
 const app = join(root, 'app');
@@ -25,6 +26,9 @@ writeFileSync(indexFile, readFileSync(indexFile, 'utf8').replace(/\?v=[\d.]+/g, 
 const pkgFile = join(root, 'package.json');
 writeFileSync(pkgFile, readFileSync(pkgFile, 'utf8').replace(/"version": "[^"]+"/, `"version": "${next}"`));
 
+// The Daily Brief runs on the server with the hub's own rules: copy brief.js and what it imports there.
+syncFunctionsLib(root);
+
 // Precache everything the app needs offline.
 const files = [];
 (function walk(dir) {
@@ -45,4 +49,5 @@ sw = sw.replace(/const PRECACHE = \[[\s\S]*?\];/, `const PRECACHE = ${JSON.strin
 writeFileSync(swFile, sw);
 
 console.log(`Version ${current} -> ${next}. ${files.length} files precached.`);
+console.log('functions/lib refreshed. If it changed (git status), it also needs: firebase deploy --only functions');
 console.log('Next: commit, then upload app/ to /public_html/apps/hub with FileZilla.');

@@ -13,6 +13,7 @@ import { isHistory } from '../lib/history.js';
 import { openTsheetsImport } from './tsheets-import.js';
 import { loadContacts } from './contacts-fill.js';
 import { navigate } from '../lib/router.js';
+import { briefSection } from '../ui/brief.js';
 import { calendarSection, googleSection, projectsSection, finishingSection } from './settings-plan.js';
 import { isTodoistFile, openTodoistImport } from './todoist-import.js';
 import { isGanttBackup, openGanttSheet } from './gantt-import.js';
@@ -96,6 +97,7 @@ export function renderSettings(root) {
       moneyErr),
     overheadSection(section, s),
     googleSection(section, s),
+    briefSection(section),
     calendarSection(section, s),
     projectsSection(section, s),
     finishingSection(section, s),
