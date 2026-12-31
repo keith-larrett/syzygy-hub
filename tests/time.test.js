@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   entryMinutes, isRunning, weekStart, addDays, summarise, splitEntry, retime, duration, stopwatch,
-  guessPhase, aboutLabel, snap, minuteOfDay, atMinute, editEntry, overlapping, clockStartProblem } from '../app/js/lib/time.js';
+  guessPhase, aboutLabel, snap, minuteOfDay, atMinute, editEntry, overlapping, makeRoom, clockStartProblem } from '../app/js/lib/time.js';
 
 test('entry minutes: stored, from times, running, manual', () => {
   assert.equal(entryMinutes({ minutes: 75 }), 75);
@@ -114,4 +114,23 @@ test('overlapping entries, not ones that only touch', () => {
   assert.deepEqual(ids('2026-12-28T15:30:00Z', '2026-12-28T16:44:20Z', 'b', now), ['a']);
   assert.deepEqual(ids('2026-12-28T15:35:00Z', '2026-12-28T16:44:20Z', 'b', now), []);
   assert.deepEqual(ids('2026-12-28T16:00:00Z', '2026-12-28T16:30:00Z', null, now), ['b']);
+});
+
+test('an entry you were already clocked on gives way to the new time', () => {
+  const at = (m) => atMinute('2026-12-31', m);
+  const now = Date.parse(at(645));
+  const e = (id, a, b) => ({ id, date: '2026-12-31', start: at(a), end: b == null ? null : at(b), minutes: b == null ? null : b - a });
+  const room = (list, a, b) => {
+    const r = makeRoom(list, at(a), at(b), now);
+    return { changes: r.changes.map((c) => [c.entry.id, c.patch]), left: r.left.map((t) => t.id) };
+  };
+  // Switched at 10:37, second start moved back to 10:30: the first ends at 10:30.
+  assert.deepEqual(room([e('a', 450, 555), e('b', 555, 637)], 630, 645), { changes: [['b', { end: at(630), minutes: 75 }]], left: [] });
+  // An end dragged later: the next one starts later, and a running clock only moves its start.
+  assert.deepEqual(room([e('b', 600, 660)], 540, 615), { changes: [['b', { start: at(615), minutes: 45 }]], left: [] });
+  assert.deepEqual(room([e('r', 600, null)], 540, 615), { changes: [['r', { start: at(615) }]], left: [] });
+  // Never stops the running clock, removes an entry or splits one.
+  assert.deepEqual(room([e('r', 600, null)], 610, 660), { changes: [], left: ['r'] });
+  assert.deepEqual(room([e('in', 600, 610)], 590, 620), { changes: [], left: ['in'] });
+  assert.deepEqual(room([e('around', 500, 640)], 540, 600), { changes: [], left: ['around'] });
 });

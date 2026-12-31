@@ -37,12 +37,16 @@ function stopOp(t, at = nowIso(), patch = {}) {
   return { type: 'merge', coll: 'timeEntries', id: t.id, data: { ...patch, end: at, minutes } };
 }
 
+/** `room` (here and below): changes to other entries this one would overlap, from makeRoom, saved in the same undo step. */
+const roomOps = (room = []) => room.map(({ entry, patch }) => ({ type: 'merge', coll: 'timeEntries', id: entry.id, data: patch }));
+const roomText = (room = []) => (!room.length ? '' : room.length === 1 ? `. ${targetLabel(room[0].entry)} adjusted` : `. ${room.length} other times adjusted`);
+
 /**
  * Start the clock on a job (and phase, and task) or an activity (and which app, say). `at` is an earlier
  * ISO time when the work began before the clock did; a clock already running then stops at that time.
  */
-export function start({ jobId = null, phase = null, taskId = null, overhead = null, partId = null, note = '', aboutJobId = null, deliveryId = null, at = nowIso() }) {
-  const ops = [];
+export function start({ jobId = null, phase = null, taskId = null, overhead = null, partId = null, note = '', aboutJobId = null, deliveryId = null, at = nowIso() }, room = []) {
+  const ops = roomOps(room);
   const r = store.running();
   if (r) ops.push(stopOp(r, at));
   ops.push({ type: 'create', coll: 'timeEntries', data: {
@@ -50,28 +54,29 @@ export function start({ jobId = null, phase = null, taskId = null, overhead = nu
     date: localDate(new Date(at)), start: at, end: null, minutes: null, note, approved: false, source: 'clock', ...(deliveryId ? { deliveryId } : {}),
   } });
   const label = targetLabel({ jobId, overhead: overhead || usualActivity(), partId });
-  store.batch(ops, r ? `Switched to ${label}` : `Clock started: ${label}`);
+  store.batch(ops, `${r ? `Switched to ${label}` : `Clock started: ${label}`}${roomText(room)}`);
 }
 
 /** Stop the clock. `patch` is changes made to it in the same step, such as an earlier start. */
-export function stop(patch = {}) {
+export function stop(patch = {}, room = []) {
   const r = store.running();
   if (!r) return;
   const t = { ...r, ...patch };
-  store.batch([stopOp(r, nowIso(), patch)], `Clock stopped: ${targetLabel(t)}, ${Math.round(entryMinutes(t))} min`);
+  store.batch([stopOp(r, nowIso(), patch), ...roomOps(room)], `Clock stopped: ${targetLabel(t)}, ${Math.round(entryMinutes(t))} min${roomText(room)}`);
 }
 
 /** Change what the running clock is on (when you forgot to switch) or when it started (when you forgot to start it). */
-export function retarget(id, patch) {
-  store.update('timeEntries', id, patch, patch.start ? `Clock now started at ${new Date(patch.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'Clock changed');
+export function retarget(id, patch, room = []) {
+  const label = patch.start ? `Clock now started at ${new Date(patch.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'Clock changed';
+  store.batch([{ type: 'merge', coll: 'timeEntries', id, data: patch }, ...roomOps(room)], label + roomText(room));
 }
 
 /** Add an entry by hand. */
-export function addEntry(data) {
-  return store.create('timeEntries', { approved: false, source: 'manual', ...data }, `Time added: ${targetLabel(data)}`);
+export function addEntry(data, room = []) {
+  return store.batch([{ type: 'create', coll: 'timeEntries', data: { approved: false, source: 'manual', ...data } }, ...roomOps(room)], `Time added: ${targetLabel(data)}${roomText(room)}`)[0];
 }
-export function saveEntry(id, data) {
-  store.update('timeEntries', id, data, `Time changed: ${targetLabel({ ...store.timeEntry(id), ...data })}`);
+export function saveEntry(id, data, room = []) {
+  store.batch([{ type: 'merge', coll: 'timeEntries', id, data }, ...roomOps(room)], `Time changed: ${targetLabel({ ...store.timeEntry(id), ...data })}${roomText(room)}`);
 }
 export function deleteEntry(id) {
   const t = store.timeEntry(id);

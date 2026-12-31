@@ -4,7 +4,7 @@ import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 import * as store from '../data/store.js';
 import * as clock from '../data/clock.js';
-import { localDate, minuteOfDay, atMinute, isRunning, entryMinutes, duration, overlapping, clockStartProblem } from '../lib/time.js';
+import { localDate, minuteOfDay, atMinute, isRunning, entryMinutes, duration, overlapping, makeRoom, clockStartProblem } from '../lib/time.js';
 import { hours, clientShort, parseHours, HOURS_LIKE } from '../lib/format.js';
 import { pickableJobs } from './stock-sheets.js';
 import { openSheet, confirmSheet } from './sheet.js';
@@ -102,13 +102,50 @@ const timeInput = (min) => h('input.input.num', { type: 'time', step: 300, value
 const readTime = (el) => { const m = el.value.match(/^(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 const atText = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
+function entriesNear(start, end, exceptIds) {
+  const near = [localDate(new Date(start)), localDate(new Date(end))];
+  return [...new Set(near)].flatMap((d) => store.entriesOn(d)).filter((t) => !exceptIds.includes(t.id));
+}
+
 /** Says which other time an entry would share, since those minutes count twice. It never stops a save. */
 function overlapText(start, end, exceptIds = []) {
-  const near = [localDate(new Date(start)), localDate(new Date(end))];
-  const list = overlapping([...new Set(near)].flatMap((d) => store.entriesOn(d)).filter((t) => !exceptIds.includes(t.id)), start, end);
+  const list = overlapping(entriesNear(start, end, exceptIds), start, end);
   if (!list.length) return '';
   const t = list[0];
   return `Overlaps ${clock.targetLabel(t)}, ${atText(t.start)} to ${t.end ? atText(t.end) : 'now'}${list.length > 1 ? `, and ${list.length - 1} more` : ''}. Those minutes count twice unless you change one.`;
+}
+
+/**
+ * Before saving start..end: if you were already on the clock then, offer to adjust that other time, as TSheets
+ * did. Resolves to the changes to save along with it ([] when nothing overlaps or both times are to stay), or
+ * null when the question is closed, which means don't save yet.
+ */
+export function askRoom(start, end, exceptIds = []) {
+  const { changes, left } = makeRoom(entriesNear(start, end, exceptIds), start, end);
+  if (!changes.length) return Promise.resolve([]);
+  const range = (t) => `${atText(t.start)} to ${t.end ? atText(t.end) : 'now'}`;
+  const one = changes.length === 1 ? changes[0] : null;
+  return new Promise((resolve) => {
+    let answer = null;
+    const done = (x) => () => { answer = x; close(); };
+    const { close } = openSheet({
+      title: one && one.patch.end ? `You were already on the clock at ${atText(start)}` : 'You were already on the clock',
+      body: h('div', { style: { display: 'grid', gap: '16px' } },
+        h('p', { style: { margin: 0 } }, one ? 'Adjust the other time, so those minutes don\'t count twice?' : 'Adjust the other times, so those minutes don\'t count twice?'),
+        changes.map(({ entry, patch }) => {
+          const next = { ...entry, ...patch };
+          return h('div', h('strong', `${clock.targetLabel(entry)}${entry.phase != null ? ` · ${clock.phaseLabel(entry)}` : ''}`),
+            h('div.muted', `Now ${range(entry)}, ${duration(entryMinutes(entry))}`),
+            h('div', `Becomes ${range(next)}, ${duration(entryMinutes(next))}`));
+        }),
+        left.length ? h('p.time-warn', `${left.map((t) => `${clock.targetLabel(t)}, ${range(t)}`).join('; ')} also overlaps and stays as it is.`) : null),
+      actions: [
+        h('button.btn', { type: 'button', onclick: done([]) }, 'Keep the overlap'),
+        h('button.btn.primary', { type: 'button', onclick: done(changes) }, !one ? 'Adjust them' : one.patch.end ? `End it at ${atText(one.patch.end)}` : `Start it at ${atText(one.patch.start)}`),
+      ],
+      onClose: () => resolve(answer),
+    });
+  });
 }
 
 /** Start the clock, or switch it to something else. */
@@ -132,10 +169,12 @@ export function openClockSheet({ jobId = null, phase = null, taskId = null, over
   };
   since.addEventListener('input', check);
   const offline = h('span.chip.st-warn', { hidden: navigator.onLine }, icon('cloudOff'), 'Offline · saves here');
-  const go = h('button.btn.primary.lg.clock-go', { type: 'button', style: { width: '100%' }, onclick: () => {
+  const go = h('button.btn.primary.lg.clock-go', { type: 'button', style: { width: '100%' }, onclick: async () => {
     if (!check()) { since.focus(); return; }
     const at = startIso();
-    clock.start({ ...s, note: note.value.trim(), ...(at ? { at } : {}) });
+    const room = at ? await askRoom(at, new Date().toISOString(), r ? [r.id] : []) : [];
+    if (!room) return;
+    clock.start({ ...s, note: note.value.trim(), ...(at ? { at } : {}) }, room);
     close();
   } }, icon('play', { size: 20 }), r ? 'Switch and keep timing' : 'Start clock');
   const { close } = openSheet({
@@ -175,11 +214,16 @@ export function openRunningSheet() {
   check();
   const startPatch = () => { const at = startIso(); return at === r.start ? {} : { start: at }; };
   const patch = () => ({ ...startPatch(), jobId: s.jobId, phase: s.jobId ? s.phase : null, taskId: s.taskId || null, overhead: s.jobId ? null : s.overhead, partId: s.jobId ? null : s.partId, aboutJobId: s.jobId ? null : s.aboutJobId, note: note.value.trim() });
-  /** Run `fn` if the start time is good and this clock is still the one running (another device may have stopped it). */
-  const act = (fn) => () => {
+  /**
+   * Run `fn(room)` if the start time is good and this clock is still the one running (another device may have
+   * stopped it). Asks first about any time it overlaps, unless `ask()` says there's no need.
+   */
+  const act = (fn, ask = () => true) => async () => {
     if (!check()) { startEl.focus(); return; }
+    const room = ask() ? await askRoom(startIso(), new Date().toISOString(), [r.id]) : [];
+    if (!room) return;
     if (store.running()?.id !== r.id) { err.textContent = 'This clock was stopped somewhere else. Change its times on the Time screen.'; return; }
-    fn();
+    fn(room);
   };
   const { close } = openSheet({
     title: 'Clock running',
@@ -191,9 +235,9 @@ export function openRunningSheet() {
       targetPicker(s), note),
     actions: [
       // Switch is about what comes next, so of the changes here it only keeps the start time.
-      h('button.btn', { type: 'button', onclick: act(() => { const p = startPatch(); if (p.start) clock.retarget(r.id, p); close(); openClockSheet(); }) }, icon('switch', { size: 18 }), 'Switch'),
-      h('button.btn', { type: 'button', onclick: act(() => { clock.retarget(r.id, patch()); close(); }) }, 'Save changes'),
-      h('button.btn.primary.clock-stop', { type: 'button', onclick: act(() => { clock.stop(patch()); close(); }) }, icon('stop', { size: 18 }), 'Stop'),
+      h('button.btn', { type: 'button', onclick: act((room) => { const p = startPatch(); if (p.start) clock.retarget(r.id, p, room); close(); openClockSheet(); }, () => !!startPatch().start) }, icon('switch', { size: 18 }), 'Switch'),
+      h('button.btn', { type: 'button', onclick: act((room) => { clock.retarget(r.id, patch(), room); close(); }) }, 'Save changes'),
+      h('button.btn.primary.clock-stop', { type: 'button', onclick: act((room) => { clock.stop(patch(), room); close(); }) }, icon('stop', { size: 18 }), 'Stop'),
     ],
   });
 }
@@ -229,7 +273,7 @@ export function openEntrySheet({ id = null, date = null, jobId = null, phase = n
   for (const el of [day, startEl, endEl, hrs]) { el.addEventListener('input', checkOverlap); el.addEventListener('change', checkOverlap); }
   checkOverlap();
 
-  const save = () => {
+  const save = async () => {
     const a = readTime(startEl); const b = readTime(endEl);
     const d = day.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { err.textContent = 'Pick a day'; return; }
@@ -249,7 +293,11 @@ export function openEntrySheet({ id = null, date = null, jobId = null, phase = n
       jobId: s.jobId, phase: s.jobId ? s.phase : null, taskId: s.taskId || null, overhead: s.jobId ? null : s.overhead, partId: s.jobId ? null : s.partId,
       aboutJobId: s.jobId ? null : s.aboutJobId, note: note.value.trim(), phaseGuessed: false,
     });
-    if (t) clock.saveEntry(id, data); else clock.addEntry(data);
+    // Only when the times are new: a changed note or phase on an old entry shouldn't ask.
+    const moved = data.start && (!t?.start || !t.end || data.date !== t.date || minuteOfDay(data.start) !== minuteOfDay(t.start) || minuteOfDay(data.end) !== minuteOfDay(t.end));
+    const room = moved ? await askRoom(data.start, data.end, id ? [id] : []) : [];
+    if (!room) return;
+    if (t) clock.saveEntry(id, data, room); else clock.addEntry(data, room);
     close();
   };
 

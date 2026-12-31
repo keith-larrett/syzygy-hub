@@ -11,7 +11,7 @@ import {
   localDate, addDays, weekStart, summarise, entryMinutes, isRunning, minuteOfDay, duration, hm, stopwatch,
   snap, retime, atMinute,
 } from '../lib/time.js';
-import { openClockSheet, openRunningSheet, openEntrySheet } from '../ui/time-sheets.js';
+import { openClockSheet, openRunningSheet, openEntrySheet, askRoom } from '../ui/time-sheets.js';
 import { openMenu, menuFrom } from '../ui/menu.js';
 import { confirmSheet } from '../ui/sheet.js';
 
@@ -180,12 +180,14 @@ export function renderTime(root) {
         el.style.width = `${((nb - na) / span) * 100}%`;
         el.querySelector('.wg-label').textContent = `${hm(na)}–${hm(nb)}`;
       };
-      const up = () => {
+      const up = async () => {
         const was = active;
         done();
         if (was && (na !== a || nb !== b)) {
           el.dataset.moved = '1';
-          clock.saveEntry(t.id, retime(t, na, nb));
+          const next = retime(t, na, nb);
+          const room = await askRoom(next.start, next.end, [t.id]);
+          if (room) clock.saveEntry(t.id, next, room); else redraw();
         }
       };
       const done = () => {
