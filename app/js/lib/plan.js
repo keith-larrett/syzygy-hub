@@ -10,6 +10,7 @@
 //   activityId, partId (time that isn't a job's: lib/activities.js),
 //   repeatId, repeat (one day of a repeating block: lib/repeat.js),
 //   also [{ taskId, slot }] (tasks that sit here for another sitting; their first one is task.blockId),
+//   doneTasks [task id] (tasks ticked off in this block only: doneIn below),
 //   deleted (a synced block waiting for its Google event to be deleted).
 //
 // A task (Firestore `tasks`):
@@ -352,6 +353,15 @@ export function blockIdFromEventId(eventId) {
 // ---------- Timed tasks inside a block ----------
 // A task in a block may have a slot {a, b}: minutes from the block's start, so it moves with the block.
 
+/**
+ * Is a task ticked off in this block? One planned in several blocks is ticked in each on its own
+ * (block.doneTasks); a task that's done is ticked in all of them. A block marked done before ticks were
+ * kept per block has no list: everything in it counts.
+ */
+export function doneIn(t, b) {
+  return !!t.done || (b?.doneTasks ? b.doneTasks.includes(t.id) : !!b?.done);
+}
+
 /** Where a task sits inside its block, as minutes of the day, clamped to the block. Null if untimed. */
 export function taskSlot(t, sp) {
   if (!t?.slot || t.slot.a == null || t.slot.b == null) return null;
@@ -409,7 +419,7 @@ export function tasksText(b, tasks) {
   const sp = blockSpan(b);
   const lines = tasks.map((t) => {
     const s = taskSlot(t, sp);
-    return `${t.done ? '☑' : '☐'} ${s ? `${clockLabel(s.a)}–${clockLabel(s.b)} ` : ''}${t.title}`;
+    return `${doneIn(t, b) ? '☑' : '☐'} ${s ? `${clockLabel(s.a)}–${clockLabel(s.b)} ` : ''}${t.title}`;
   });
   return `${TASKS_HEAD}\n${lines.join('\n')}`;
 }

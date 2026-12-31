@@ -14,7 +14,7 @@ import * as gcal from '../data/gcal.js';
 import { draggable } from '../ui/drag.js';
 import { localDate, addDays, weekStart } from '../lib/time.js';
 import { currentQuery } from '../lib/router.js';
-import { blockSpan, layoutColumns, clockLabel, span, isWorkDay, DAY, taskSlot } from '../lib/plan.js';
+import { blockSpan, layoutColumns, clockLabel, span, isWorkDay, DAY, taskSlot, doneIn } from '../lib/plan.js';
 import { tasksByPhase } from '../lib/phases.js';
 import { plural } from '../lib/format.js';
 import { jobFolds } from '../ui/job-folds.js';
@@ -170,7 +170,7 @@ export function renderCalendar(root) {
       h('div.cb-title', b.done ? h('span.sr-only', 'Done: ') : null, b.title || planner.categoryLabel(b.cat)),
       height >= 48 ? h('div.cb-sub', sub.join(' · ')) : null,
       height >= 90 && tasks.length ? h('div.cb-tasks', tasks.slice(0, Math.max(1, Math.floor((height - 70) / 26))).map((t) => h('label.cb-task', { onclick: (e) => e.stopPropagation() },
-        h('input', { type: 'checkbox', checked: !!t.done, 'aria-label': t.title, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) }), h('span', t.title)))) : null,
+        h('input', { type: 'checkbox', checked: doneIn(t, b), 'aria-label': t.title, onchange: tick(t, b) }), h('span', t.title)))) : null,
       height < 56 ? null : h('div.cb-badges',
         b.fixed ? h('span.cb-badge', icon('pin', { size: 12 }), 'Fixed') : null,
         b.readOnly ? h('span.cb-badge', icon('lock', { size: 12 }), b.gCal && b.gCal !== store.settings().google?.calendarId ? 'Google · read-only' : 'Read-only') : null,
@@ -193,6 +193,9 @@ export function renderCalendar(root) {
     return el;
   }
 
+  // The screen isn't redrawn while a box has the focus, so let go of it: an undo then shows straight away.
+  function tick(t, b) { return (e) => { const on = e.target.checked; e.target.blur(); planner.setDoneIn(t.id, b.id, on); }; }
+
   // ---------- Timed tasks inside a block ----------
   // Each sits at its own time in the right-hand part of the block. Drag to move it, drag its bottom
   // edge to change its length, click to open it, right-click for the task menu.
@@ -200,13 +203,14 @@ export function renderCalendar(root) {
     const hgt = Math.max(14, (Math.min(ts.b, to) - ts.a) * PX - 2);
     // In a block that isn't for one job, say whose task it is.
     const whose = !b.jobId && t.jobId ? planner.jobName(t.jobId, { short: true }) : '';
-    const el = h(`div.cb-slot${t.done ? '.done' : ''}${hgt < 30 ? '.thin' : ''}`, {
+    const done = doneIn(t, b);
+    const el = h(`div.cb-slot${done ? '.done' : ''}${hgt < 30 ? '.thin' : ''}`, {
       title: [t.title, whose].filter(Boolean).join(' · '), 'data-task': t.id, tabindex: '0', role: 'button',
-      'aria-label': `${t.title}, ${clockLabel(ts.a)} to ${clockLabel(ts.b)}${t.done ? ', done' : ''}`,
+      'aria-label': `${t.title}, ${clockLabel(ts.a)} to ${clockLabel(ts.b)}${done ? ', done' : ''}`,
       style: { top: `${(ts.a - sp.a) * PX}px`, height: `${hgt}px` },
     },
       h('label.cbs-check', { onclick: (e) => e.stopPropagation() },
-        h('input', { type: 'checkbox', checked: !!t.done, 'aria-label': `Done: ${t.title}`, onchange: (e) => planner.setTaskDone(t.id, e.target.checked) })),
+        h('input', { type: 'checkbox', checked: done, 'aria-label': `Done: ${t.title}`, onchange: tick(t, b) })),
       h('div.cbs-body', h('div.cbs-title', whose ? `${whose}: ${t.title}` : t.title), hgt >= 40 ? h('div.cbs-time.num', `${clockLabel(ts.a)}–${clockLabel(ts.b)}`) : null),
       b.readOnly ? null : h('span.sedge', { 'aria-hidden': 'true' }));
     el.addEventListener('click', (e) => { e.stopPropagation(); if (el.dataset.justDragged) return; openTaskSheet({ id: t.id }); });

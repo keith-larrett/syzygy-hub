@@ -11,7 +11,7 @@ import { repeatDates } from '../lib/repeat.js';
 import { settle, onTodo, deadline, todoGroups, isResting, placeAt, byRank, priorityOf, listsOf, groupNames, groupLists, placeList } from '../lib/todo.js';
 import { clientShort } from '../lib/format.js';
 import {
-  blockSpan, isoAt, nextWorkDay, placeSlot, clockLabel, firstFreeSlot, hhmm, nextRepeat, pushLater, clockLabelAmPm, scheduleSteps, taskSlot, span, DAY,
+  blockSpan, isoAt, nextWorkDay, placeSlot, clockLabel, firstFreeSlot, hhmm, nextRepeat, pushLater, clockLabelAmPm, scheduleSteps, taskSlot, doneIn, span, DAY,
 } from '../lib/plan.js';
 import { isDone, statusRank, BOOKED_STATUSES } from '../lib/job-lists.js';
 
@@ -22,7 +22,8 @@ const dayWord = (date) => new Date(`${date}T12:00:00`).toLocaleDateString('en-US
 const strip = ({ id, createdAt, updatedAt, ...rest }) => rest;
 const GOOGLE_FIELDS = ['gId', 'gCal', 'gEtag', 'gSyncedAt', 'gRecurring', 'source', 'readOnly', 'deleted',
   'repeatId', 'repeat', // a copy of one day of a repeating block is on its own
-  'deliveryId']; // and so is a copy of the time set aside for a delivery
+  'deliveryId', // and so is a copy of the time set aside for a delivery
+  'doneTasks']; // nothing is ticked in a copy yet
 const fresh = (b) => { const c = strip(b); for (const k of GOOGLE_FIELDS) delete c[k]; return { ...c, source: 'hub', readOnly: false }; };
 
 // ---------- Names ----------
@@ -157,8 +158,9 @@ function doneOps(t, done) {
     ops.push({ type: 'create', coll: 'tasks', id: nextId, data: next });
     ops[0].data.nextId = nextId;
   }
-  // Not done after all: the time blocks made for this task aren't either.
-  if (!done) for (const b of store.blocksForTask(id)) if (b.done) ops.push({ type: 'merge', coll: 'blocks', id: b.id, data: { done: false } });
+  // Not done after all. If every one of its blocks was ticked, none is now; otherwise those that were keep their tick.
+  const list = done ? [] : sittings({ ...t, done: false });
+  if (list.every((x) => x.done)) ops.push(...list.flatMap((x) => untickOps(x.block, id)));
   return [...ops, ...touch(t.blockId), ...store.blocksAlso(id).filter((b) => b.id !== t.blockId).flatMap((b) => touch(b.id))];
 }
 export function setTaskDone(id, done = true) {
@@ -166,6 +168,33 @@ export function setTaskDone(id, done = true) {
   if (!t) return;
   const ops = doneOps(t, done);
   store.batch(ops, done ? `Done: ${t.title}${ops.some((o) => o.type === 'create') ? ' (next one added)' : ''}` : `Not done: ${t.title}`);
+}
+/** Every task a block is for: the one it was made for, and those put in it. */
+const idsIn = (b) => [...new Set([b.taskId, ...store.tasksInBlock(b.id).map((t) => t.id)].filter(Boolean))];
+/** The tasks ticked off in a block (see doneIn in lib/plan.js). */
+const tickedIn = (b) => b.doneTasks || (b.done ? idsIn(b) : []);
+/** What a task leaving a block changes in its ticks, so it isn't ticked already if it comes back. */
+const withoutTick = (b, taskId) => (tickedIn(b).includes(taskId) ? { doneTasks: tickedIn(b).filter((x) => x !== taskId) } : {});
+const tickOps = (b, taskId) => (tickedIn(b).includes(taskId) ? [] : [{ type: 'merge', coll: 'blocks', id: b.id, data: { doneTasks: [...tickedIn(b), taskId] } }]);
+/** A block with something in it that isn't done can't stay marked done itself. */
+const untickOps = (b, taskId) => (b.done || tickedIn(b).includes(taskId) ? [{ type: 'merge', coll: 'blocks', id: b.id, data: { ...withoutTick(b, taskId), ...(b.done ? { done: false } : {}) } }] : []);
+/**
+ * Tick or untick a task in one of its blocks. The task itself is done once it's ticked in all of them.
+ * Unticking one block of a task that's done opens the task again; its other blocks stay ticked.
+ */
+export function setDoneIn(id, blockId, done = true) {
+  const t = store.task(id); const b = store.block(blockId);
+  if (!t) return;
+  const others = sittings({ ...t, done: false }).filter((x) => x.block.id !== blockId);
+  if (!b || !others.length) { setTaskDone(id, done); return; }
+  const left = others.filter((x) => !x.done).length;
+  if (done) {
+    store.batch([...tickOps(b, id), ...(left ? [] : doneOps(t, true))],
+      left ? `Done in this block: ${t.title} (${left} more ${left === 1 ? 'block' : 'blocks'} to go)` : `Done, all ${others.length + 1} blocks: ${t.title}`);
+    return;
+  }
+  const ops = t.done ? [{ type: 'merge', coll: 'tasks', id, data: { done: false, doneAt: null } }, ...others.flatMap((x) => tickOps(x.block, id))] : [];
+  store.batch([...ops, ...untickOps(b, id), ...touch(blockId)], `Not done in this block: ${t.title}`);
 }
 export function deleteTask(id) {
   const t = store.task(id);
@@ -220,7 +249,7 @@ export function addTaskToBlock(taskId, blockId, { atMin = null } = {}) {
   const slot = b.allDay ? null : placeSlot(blockSpan(b), others, { atMin, len: t.estMinutes || 60, step: s().snapMinutes || 15 });
   store.batch([
     { type: 'merge', coll: 'tasks', id: taskId, data: { blockId, slot, order: others.length, ...planned(t, b.date) } },
-    ...touch(t.blockId !== blockId ? t.blockId : null), ...touch(blockId),
+    ...(t.blockId !== blockId ? [...touch(t.blockId), ...dropTick(t.blockId, taskId), ...dropTick(blockId, taskId)] : []), ...touch(blockId),
   ], `"${t.title}" added to ${b.title}${slot ? ` at ${clockLabel(blockSpan(b).a + slot.a)}` : ''}`);
 }
 /** Set a task's time inside a block (minutes of the day): its first one, unless `blockId` says another. */
@@ -245,7 +274,13 @@ export function clearTaskSlot(taskId) {
 export function unscheduleTask(taskId, blockId = null) {
   const t = store.task(taskId);
   const from = blockId || t.blockId;
-  store.batch(from === t.blockId ? [...leaveFirstOps(t), ...touch(from)] : [{ type: 'merge', coll: 'blocks', id: from, data: { also: alsoWithout(store.block(from), taskId) } }], `Unscheduled "${t.title}"`);
+  store.batch([...(from === t.blockId ? [...leaveFirstOps(t), ...touch(from)] : [{ type: 'merge', coll: 'blocks', id: from, data: { also: alsoWithout(store.block(from), taskId) } }]), ...dropTick(from, taskId)], `Unscheduled "${t.title}"`);
+}
+/** Ops that forget a tick when a task goes out of a block, or into it afresh. */
+function dropTick(blockId, taskId) {
+  const b = blockId && store.block(blockId);
+  const data = b ? withoutTick(b, taskId) : {};
+  return data.doneTasks ? [{ type: 'merge', coll: 'blocks', id: blockId, data }] : [];
 }
 const alsoWithout = (b, taskId) => (b?.also || []).filter((x) => x.taskId !== taskId);
 /** Ops that take a task out of its first block. Another of its sittings, if it has any, becomes the first. */
@@ -266,7 +301,7 @@ function leaveFirstOps(t, gone = new Set([t.blockId])) {
 // in a shared one); the others are blocks made for it (block.taskId), or places in shared ones
 // (block.also). Time worked is a different thing: the clocked time entries with this task on them.
 
-/** Every sitting planned for a task, in order: [{ block, date, a, b, minutes, own }]. own: the block is only for this task. */
+/** Every sitting planned for a task, in order: [{ block, date, a, b, minutes, own, done }]. own: the block is only for this task. done: it's ticked there. */
 export function sittings(t) {
   const first = t.blockId && store.block(t.blockId);
   const blocks = [...(first ? [first] : []), ...new Set([...store.blocksForTask(t.id), ...store.blocksAlso(t.id)].filter((b) => b.id !== first?.id))];
@@ -277,7 +312,7 @@ export function sittings(t) {
     const slot = !own && !block.allDay ? taskSlot(at, sp) : null;
     const alone = own || store.tasksInBlock(block.id).length < 2;
     const { a, b } = slot || sp;
-    return { block, date: block.date, a, b, own, minutes: block.allDay ? 0 : slot || alone ? b - a : Math.min(t.estMinutes || 0, b - a) };
+    return { block, date: block.date, a, b, own, done: doneIn(t, block), minutes: block.allDay ? 0 : slot || alone ? b - a : Math.min(t.estMinutes || 0, b - a) };
   }).sort((x, y) => x.date.localeCompare(y.date) || x.a - y.a);
 }
 /** The task and any earlier ones it was carried over from: time worked on those is still this task's. */
@@ -296,8 +331,10 @@ export function taskTimeText(t) {
   const out = worked ? [`${span(worked)} worked`] : [];
   if (t.done) return out[0] || (planned ? `${span(planned)} planned` : '');
   const now = localDate();
-  const next = list.find((x) => x.date >= now) || (worked ? null : list.at(-1));
-  if (next) out.push(`${new Date(`${next.date}T12:00:00`).toLocaleDateString('en-US', next.date > addDays(now, 6) || next.date < now ? { month: 'short', day: 'numeric' } : { weekday: 'short' })} ${next.block.allDay ? '' : clockLabelAmPm(next.a)}`.trim() + (list.length > 1 ? `, ${list.length} times` : ''));
+  const ticked = list.filter((x) => x.done).length;
+  const next = list.find((x) => x.date >= now && !x.done) || (worked ? null : list.at(-1));
+  if (next) out.push(`${new Date(`${next.date}T12:00:00`).toLocaleDateString('en-US', next.date > addDays(now, 6) || next.date < now ? { month: 'short', day: 'numeric' } : { weekday: 'short' })} ${next.block.allDay ? '' : clockLabelAmPm(next.a)}`.trim() + (list.length > 1 && !ticked ? `, ${list.length} times` : ''));
+  if (ticked) out.push(`${ticked} of ${list.length} blocks done`);
   return out.join(' · ');
 }
 /** How long the next sitting should be: what's left of the estimate, or an hour. */
@@ -402,7 +439,7 @@ export function waitingTodos(now = Date.now()) {
 }
 /** The next (or current) time a task has on the calendar, or null. */
 export function upcoming(t, now = Date.now()) {
-  return sittings(t).find((x) => !x.block.done && Date.parse(isoAt(x.date, x.b)) > now) || null;
+  return sittings(t).find((x) => !x.done && Date.parse(isoAt(x.date, x.b)) > now) || null;
 }
 /** To-Do by priority, and how many repeating tasks are waiting for their date. */
 export function todoList() {
@@ -586,6 +623,7 @@ export function saveBlock(id, fields, picks, was = [], { repeat = null, later: a
     });
     for (const x of gone) { const t = store.task(x); if (t?.blockId === blockId) later.push(...leaveFirstOps(t)); }
     if (also.length || old?.also?.length) data.also = also;
+    if (gone.some((x) => old && tickedIn(old).includes(x))) data.doneTasks = tickedIn(old).filter((x) => !gone.includes(x));
     if (old?.taskId) data.taskId = null; // the picks say what it's for now
   }
   // Tasks that stay put move to the block's new day.
@@ -737,7 +775,8 @@ export function copyBlockToTomorrow(id) {
   ];
   // Unfinished tasks in the block come along as copies; the originals stay, carried over. One that's
   // only here for another sitting just gets one more (block.also is copied with the block).
-  const open = store.tasksInBlock(id).filter((t) => !t.done && !t.also);
+  const open = store.tasksInBlock(id).filter((t) => !doneIn(t, blk) && !t.also);
+  if (blk.also?.length) ops[0].data.also = blk.also.filter((x) => !tickedIn(blk).includes(x.taskId));
   for (const t of open) {
     const copyId = newId();
     if (blk.taskId === t.id) ops[0].data.taskId = copyId; // the copied block is for the copied task
@@ -756,14 +795,14 @@ export function blockDone(b) {
   if (b.done) return true;
   const own = b.taskId && store.task(b.taskId);
   const tasks = own ? [own] : b.activityId ? [] : store.tasksInBlock(b.id);
-  return tasks.length > 0 && tasks.every((t) => t.done);
+  return tasks.length > 0 && tasks.every((t) => doneIn(t, b));
 }
 export function setBlockDone(id, done = true) {
   const blk = store.block(id);
   if (!blk) return;
-  const ops = [{ type: 'merge', coll: 'blocks', id, data: { done } }];
+  const ops = [{ type: 'merge', coll: 'blocks', id, data: { done, doneTasks: done ? idsIn(blk) : [] } }];
   // Finishing one sitting doesn't finish a task that has others still to come.
-  if (done) for (const t of store.tasksInBlock(id)) if (!t.done && sittings(t).every((x) => x.block.id === id || x.block.done)) ops.push({ type: 'merge', coll: 'tasks', id: t.id, data: { done: true, doneAt: new Date().toISOString() } });
+  if (done) for (const t of store.tasksInBlock(id)) if (!t.done && sittings(t).every((x) => x.block.id === id || x.done)) ops.push({ type: 'merge', coll: 'tasks', id: t.id, data: { done: true, doneAt: new Date().toISOString() } });
   // Unloaded means it came.
   const d = blk.deliveryId && store.delivery(blk.deliveryId);
   if (d && !!d.done !== done) ops.push({ type: 'merge', coll: 'deliveries', id: d.id, data: { done, deliveredOn: done ? localDate() : null } });
