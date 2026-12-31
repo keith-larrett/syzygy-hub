@@ -43,7 +43,7 @@ export function todoRow(t, { list = [], place = null, showPriority = false, show
   const today = localDate();
   const due = planner.deadline(t);
   const late = due && due < today && !t.done;
-  const past = t.done ? null : planner.sittings(t).filter((x) => x.date <= today).at(-1);
+  const past = t.done ? null : planner.sittings(t).filter((x) => x.date <= today && !x.done).at(-1);
   const next = t.done ? null : planner.upcoming(t);
   const meta = [
     showPriority ? h('span', `P${priorityOf(t)}`) : null,

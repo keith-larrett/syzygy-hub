@@ -9,7 +9,7 @@
 //   as stored, or null when it couldn't be read. A part of the brief that needs a list that's null says
 //   DATA UNAVAILABLE. One that was read and has nothing in it says NO RECORDS. The two never look alike.
 import { localDate, addDays } from './time.js';
-import { blockSpan, taskSlot, clockLabelAmPm, isoAt, span, daysBetween, DEFAULT_PROJECTS, DEFAULT_CATEGORIES } from './plan.js';
+import { blockSpan, taskSlot, doneIn, clockLabelAmPm, isoAt, span, daysBetween, DEFAULT_PROJECTS, DEFAULT_CATEGORIES } from './plan.js';
 import { deadline, onTodo, priorityOf, listsOf } from './todo.js';
 import { carrierText, upcoming } from './deliveries.js';
 import { activityLabel, activityOfBlock, fromCategories, isTracked } from './activities.js';
@@ -73,7 +73,7 @@ export function buildBrief(raw, { now = new Date(), since = null, kind = 'schedu
     for (const x of b.also || []) { const t = tasks.get(x.taskId); if (t && t.blockId !== b.id) place(t, b, x.slot); }
   }
   for (const l of placesOf.values()) l.sort((x, y) => x.date.localeCompare(y.date) || x.a - y.a);
-  const nextPlace = (t) => (placesOf.get(t.id) || []).find((p) => !p.block.done && Date.parse(isoAt(p.date, p.b)) > nowMs) || null;
+  const nextPlace = (t) => (placesOf.get(t.id) || []).find((p) => !doneIn(t, p.block) && Date.parse(isoAt(p.date, p.b)) > nowMs) || null;
   const lastPlace = (t) => (placesOf.get(t.id) || []).findLast((p) => Date.parse(isoAt(p.date, p.b)) <= nowMs) || null;
   const placeText = (p) => `${day(p.date)}${p.block.allDay ? ', all day' : `, ${range(p.a, p.b)}`}`;
 
@@ -121,7 +121,7 @@ export function buildBrief(raw, { now = new Date(), since = null, kind = 'schedu
     if (b.done) return true;
     const own = b.taskId && tasks.get(b.taskId);
     const l = own ? [own] : b.activityId ? [] : (inBlock.get(b.id) || []).map((x) => x.t);
-    return l.length > 0 && l.every((t) => t.done);
+    return l.length > 0 && l.every((t) => doneIn(t, b));
   };
   const covers = (b, d) => (b.allDay && b.endDate > b.date ? b.date <= d && d < b.endDate : b.date === d);
   const ofDay = (d) => blocks.filter((b) => covers(b, d)).sort((x, y) => Number(!!y.allDay) - Number(!!x.allDay) || (x.start || '').localeCompare(y.start || ''));
@@ -145,7 +145,7 @@ export function buildBrief(raw, { now = new Date(), since = null, kind = 'schedu
       ...(inside && !have('tasks') ? [['Tasks', 'DATA UNAVAILABLE']] : inside && !inBlock.has(b.id) ? [['Tasks', 'none']] : []),
     ],
     children: inside ? [...(inBlock.get(b.id) || [])].sort((x, y) => (x.at?.a ?? 9999) - (y.at?.a ?? 9999)).map(({ t, at }) => taskItem(t, [
-      ['Status', t.done ? 'done' : t.carriedTo ? `carried over to ${t.carriedTo}` : 'to do'], ['Time', at ? range(at.a, at.b) : 'no set time in this block'], ...(deadline(t) ? dueFields(t) : []),
+      ['Status', t.done ? 'done' : doneIn(t, b) ? 'done in this time block, the task has more to do' : t.carriedTo ? `carried over to ${t.carriedTo}` : 'to do'], ['Time', at ? range(at.a, at.b) : 'no set time in this block'], ...(deadline(t) ? dueFields(t) : []),
     ])) : [],
   });
 

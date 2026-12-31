@@ -9,7 +9,7 @@ import * as clock from '../data/clock.js';
 import * as stock from '../data/stock.js';
 import * as eqx from '../data/equip.js';
 import { localDate, addDays, weekStart, summarise, stopwatch, entryMinutes } from '../lib/time.js';
-import { blockSpan, taskSlot, clockLabel, span, mapsUrl } from '../lib/plan.js';
+import { blockSpan, taskSlot, doneIn, clockLabel, span, mapsUrl } from '../lib/plan.js';
 import { isLow, suggestedOrderQty, qtyText, unitInfo } from '../lib/inventory.js';
 import { dueList, everyText } from '../lib/equipment.js';
 import { rate, hours, plural } from '../lib/format.js';
@@ -117,15 +117,16 @@ function clockButtons(r, { onThis = true } = {}) {
 
 // A task can show twice here (in its block's card and in Rest of today). The screen isn't redrawn while
 // a box has the focus, so let go of it: both copies follow, and Ctrl-Z works straight away.
-const tick = (t) => (e) => { const on = e.target.checked; e.target.blur(); planner.setTaskDone(t.id, on); };
+const tick = (t, b) => (e) => { const on = e.target.checked; e.target.blur(); planner.setDoneIn(t.id, b?.id, on); };
 
 /** `clock`: a Start button on the task itself, in blocks whose tasks are for different jobs. */
 function taskRow(t, { clock: withClock = false, blk = null } = {}) {
-  return h(`div.today-task${t.done ? '.done' : ''}`, { oncontextmenu: (e) => { e.preventDefault(); taskMenu(t, { x: e.clientX, y: e.clientY }, { blk }); } },
-    h('input', { type: 'checkbox', checked: !!t.done, 'aria-label': `${t.title} done`, onchange: tick(t) }),
+  const done = doneIn(t, blk);
+  return h(`div.today-task${done ? '.done' : ''}`, { oncontextmenu: (e) => { e.preventDefault(); taskMenu(t, { x: e.clientX, y: e.clientY }, { blk }); } },
+    h('input', { type: 'checkbox', checked: done, 'aria-label': `${t.title} done`, onchange: tick(t, blk) }),
     h('button.today-task-text', { type: 'button', onclick: () => openTaskSheet({ id: t.id }) },
       h('span', t.title), h('span.muted', [t.jobId ? planner.jobName(t.jobId, { short: true }) : planner.ownerLabel(t), t.phase != null ? `Ph ${t.phase}` : null, t.estMinutes ? span(t.estMinutes) : null].filter(Boolean).join(' · '))),
-    withClock && !t.done && planner.taskClockTarget(t, blk) ? h('button.icon-btn', { type: 'button', title: 'Start the clock on this task', 'aria-label': `Start the clock on ${t.title}`, disabled: store.running()?.taskId === t.id, onclick: () => planner.startTaskClock(t, blk) }, icon('play', { size: 18 })) : null);
+    withClock && !done && planner.taskClockTarget(t, blk) ? h('button.icon-btn', { type: 'button', title: 'Start the clock on this task', 'aria-label': `Start the clock on ${t.title}`, disabled: store.running()?.taskId === t.id, onclick: () => planner.startTaskClock(t, blk) }, icon('play', { size: 18 })) : null);
 }
 
 // ---------- Rest of today ----------
@@ -139,8 +140,9 @@ function blockTasks(b) {
     // In a block that isn't for one job, say whose task it is.
     const whose = !b.jobId && t.jobId ? planner.jobName(t.jobId, { short: true }) : '';
     const when = s ? `${clockLabel(s.a)}–${clockLabel(s.b)}` : t.estMinutes ? span(t.estMinutes) : '';
-    return h(`li.today-sub${t.done ? '.done' : ''}`, { oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); taskMenu(t, { x: e.clientX, y: e.clientY }, { blk: b }); } },
-      h('label.today-sub-check', h('input', { type: 'checkbox', checked: !!t.done, 'aria-label': `Done: ${t.title}`, onchange: tick(t) })),
+    const done = doneIn(t, b);
+    return h(`li.today-sub${done ? '.done' : ''}`, { oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); taskMenu(t, { x: e.clientX, y: e.clientY }, { blk: b }); } },
+      h('label.today-sub-check', h('input', { type: 'checkbox', checked: done, 'aria-label': `Done: ${t.title}`, onchange: tick(t, b) })),
       h('button.today-sub-text', { type: 'button', onclick: () => openTaskSheet({ id: t.id }) },
         h('span', whose ? `${whose}: ${t.title}` : t.title), when ? h('span.num.muted', when) : null));
   }));

@@ -4,7 +4,7 @@
 //
 // Lengths are minutes here and times of day are "HH:MM", because that's how a calendar is talked about.
 import { CARRIERS, detectCarrier, carrierText, matches, unloadStart } from './deliveries.js';
-import { REPEATS, DAY, blockSpan, clockLabelAmPm, hhmm, isWorkDay, layoutTasks, span, taskSlot, toHHMM } from './plan.js';
+import { REPEATS, DAY, blockSpan, clockLabelAmPm, hhmm, isWorkDay, doneIn, layoutTasks, span, taskSlot, toHHMM } from './plan.js';
 import { REPEAT_KINDS, MAX_DAYS, repeatChoices, repeatDates, repeatEnd, repeatText } from './repeat.js';
 import { PRIORITIES, deadline, onTodo, priorityOf } from './todo.js';
 import { activityLabel, liveParts, offered } from './activities.js';
@@ -121,7 +121,7 @@ const clashes = (busy, a, b) => busy.filter((x) => x.a < b && a < x.b);
 const clashText = (found) => found.map((x) => `${x.title} (${timeText(x.a, x.b)})`).join(', ');
 
 /** A task's place on the calendar from today on: ["2027-01-04 09:00, 60 minutes"]. */
-const planned = (db, t, today) => db.sittings(t).filter((x) => x.date >= today).map((x) => (x.block.allDay ? x.date : `${x.date} ${toHHMM(x.a)}, ${x.minutes} minutes`));
+const planned = (db, t, today) => db.sittings(t).filter((x) => x.date >= today && !x.done).map((x) => (x.block.allDay ? x.date : `${x.date} ${toHHMM(x.a)}, ${x.minutes} minutes`));
 
 function taskRow(db, t, today) {
   const when = planned(db, t, today);
@@ -213,7 +213,7 @@ export const PLAN_READERS = {
           return {
             ...(b.allDay ? { allDay: true } : { start: toHHMM(sp.a), end: toHHMM(sp.b), minutes: sp.b - sp.a }), title: b.title || '',
             job: b.jobId ? db.jobName(b.jobId) : undefined, phase: b.jobId && b.phase != null ? db.phaseName(b.jobId, b.phase) || undefined : undefined, activity: b.jobId ? undefined : db.blockKind(b),
-            tasks: b.allDay ? undefined : db.tasksInBlock(b.id).map((x) => { const at = taskSlot(x, sp); return { title: x.title, start: at ? toHHMM(at.a) : undefined, minutes: at ? at.b - at.a : undefined, done: x.done || undefined }; }),
+            tasks: b.allDay ? undefined : db.tasksInBlock(b.id).map((x) => { const at = taskSlot(x, sp); return { title: x.title, start: at ? toHHMM(at.a) : undefined, minutes: at ? at.b - at.a : undefined, done: doneIn(x, b) || undefined }; }),
             fixed: b.fixed || undefined, repeats: b.repeat ? repeatText(b.repeat) : undefined, done: db.blockDone(b) || undefined, notes: b.notes ? String(b.notes).slice(0, 300) : undefined, otherCalendar: b.readOnly || undefined,
           };
         }),

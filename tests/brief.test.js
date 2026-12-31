@@ -116,3 +116,13 @@ test('odd records never stop the email, and HTML is escaped', () => {
   assert.ok(b.sections.flatMap((s) => s.parts).every((p) => p.state !== 'missing'));
   assert.ok(briefHtml(b).includes('&lt;b&gt;x&lt;/b&gt;') && !briefHtml(b).includes('<b>x</b>'));
 });
+
+test('a task ticked in one of its blocks is done there and still open in the next', () => {
+  const b = make({ jobs, clients, tasks: [task('mill', { jobId: 'j', phase: 1, blockId: 'A' })],
+    blocks: [block('A', '2026-12-30', '08:00', '10:00', { jobId: 'j', doneTasks: ['mill'] }), block('B', '2026-12-30', '11:00', '12:00', { jobId: 'j', also: [{ taskId: 'mill', slot: null }] })] });
+  const [x, y] = part(b, TODAY, 'Time blocks').items;
+  assert.match(field(x.children[0], 'Status'), /^done in this time block/);
+  assert.equal(field(x, 'Status'), 'marked done');
+  assert.equal(field(y.children[0], 'Status'), 'to do');
+  assert.equal(field(y, 'Status'), undefined);
+});

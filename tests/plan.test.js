@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   layoutColumns, pushLater, nextWorkDay, firstFreeSlot, nextRepeat, parseDay, parseDuration, parseQuickAdd,
-  scheduleSteps, eventIdFor, blockIdFromEventId, blockToEvent, eventToBlock, differsFromEvent, guessCategory, span, clockLabel,
+  doneIn, scheduleSteps, eventIdFor, blockIdFromEventId, blockToEvent, eventToBlock, differsFromEvent, guessCategory, span, clockLabel,
   minuteOn, isoAt, blockSpan, mapsUrl, taskSlot, placeSlot, stripTasks, layoutTasks, isHubEvent, isRateLimit,
 } from '../app/js/lib/plan.js';
 
@@ -213,4 +213,18 @@ test('"too many requests" from Google is not the same as "you may not change thi
   assert.ok(isHubEvent({}));
   assert.ok(isHubEvent({ gId: eventIdFor('abc') }));
   assert.ok(!isHubEvent({ gId: '7kq3invite' }));
+});
+
+test('a task in several blocks is ticked in each on its own', () => {
+  const t = { id: 't', title: 'Mill lumber', done: false, slot: { a: 0, b: 60 } };
+  assert.equal(doneIn(t, { doneTasks: ['t'] }), true);
+  assert.equal(doneIn(t, { doneTasks: ['x'] }), false);
+  assert.equal(doneIn(t, {}), false);
+  assert.equal(doneIn(t, null), false);
+  assert.equal(doneIn({ ...t, done: true }, { doneTasks: [] }), true); // the whole task is done
+  assert.equal(doneIn(t, { done: true }), true); // marked done before ticks were kept per block
+  assert.equal(doneIn(t, { done: true, doneTasks: ['x'] }), false); // put in afterwards
+  const b = { id: 'b', start: isoAt('2026-12-31', 630), end: isoAt('2026-12-31', 750), date: '2026-12-31' };
+  assert.match(blockToEvent({ ...b, doneTasks: ['t'] }, { tasks: [t] }).description, /☑ 10:30–11:30 Mill lumber/);
+  assert.match(blockToEvent(b, { tasks: [t] }).description, /☐ 10:30–11:30 Mill lumber/);
 });
