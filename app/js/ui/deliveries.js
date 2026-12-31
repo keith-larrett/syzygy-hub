@@ -4,9 +4,9 @@ import { icon } from '../lib/icons.js';
 import * as store from '../data/store.js';
 import * as planner from '../data/planner.js';
 import * as deliveries from '../data/deliveries.js';
-import { CARRIERS, detectCarrier, trackLink, carrierText, upcoming } from '../lib/deliveries.js';
+import { CARRIERS, detectCarrier, trackLink, carrierText, upcoming, unloadStart } from '../lib/deliveries.js';
 import { localDate, addDays } from '../lib/time.js';
-import { blockSpan, clockLabelAmPm, firstFreeSlot, hhmm, toHHMM, span } from '../lib/plan.js';
+import { blockSpan, clockLabelAmPm, hhmm, toHHMM, span } from '../lib/plan.js';
 import { parseHours, HOURS_LIKE } from '../lib/format.js';
 import { navigate } from '../lib/router.js';
 import { openSheet } from './sheet.js';
@@ -130,15 +130,14 @@ export function openDeliverySheet({ id = null, draft = {} } = {}) {
   const clash = h('p.muted.pick-note', { 'aria-live': 'polite' });
   const busy = () => (date.value ? store.blocksOn(date.value) : []).filter((b) => !b.allDay && !b.readOnly && b.id !== blk?.id).map((b) => ({ title: b.title || 'a block', ...blockSpan(b) }));
   const readLength = () => { const m = parseHours(length.value); return m >= 5 && m <= 1440 ? m : null; };
-  // The first time to suggest: trucks don't come before 8, nor earlier today.
-  const earliest = () => {
+  const firstTime = (minutes) => {
     const t = new Date();
-    return Math.max(planner.dayStartMin(), 8 * 60, date.value === localDate() ? Math.ceil((t.getHours() * 60 + t.getMinutes()) / 15) * 15 : 0);
+    return unloadStart(busy(), date.value, minutes, { dayStart: planner.dayStartMin(), dayEnd: planner.dayEndMin(), today: localDate(t), minute: t.getHours() * 60 + t.getMinutes() });
   };
   const drawTime = () => {
     timeBox.hidden = !time.input.checked;
     const m = readLength();
-    if (!startSet && date.value) start.value = toHHMM(Math.min(1425, firstFreeSlot(busy(), earliest(), m || 30, planner.dayEndMin())));
+    if (!startSet && date.value) start.value = toHHMM(firstTime(m || 30));
     const a = hhmm(start.value);
     const over = a == null || !m ? [] : busy().filter((x) => x.a < a + m && a < x.b);
     clash.hidden = !over.length;

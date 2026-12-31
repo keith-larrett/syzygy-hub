@@ -107,9 +107,18 @@ export function quickAddTargets() {
 }
 
 // ---------- Tasks ----------
-export function createTask(data, label) {
+const newTask = (data) => {
   const t = { title: '', jobId: null, projectId: null, phase: null, estMinutes: null, due: null, priority: 4, repeat: '', notes: '', checklist: [], blockId: null, done: false, doneAt: null, carriedTo: null, carriedFrom: null, order: Date.now(), source: 'hub', ...data };
   if (!t.jobId) t.todo ??= true;
+  return t;
+};
+/** Add several tasks as one undo step, in the order given. */
+export function createTasks(list, label) {
+  const order = Date.now();
+  return store.batch(list.map((data, i) => ({ type: 'create', coll: 'tasks', data: newTask({ order: order + i, ...data }) })), label);
+}
+export function createTask(data, label) {
+  const t = newTask(data);
   const blk = t.blockId && store.block(t.blockId);
   if (blk && !blk.allDay && t.slot === undefined) {
     t.slot = placeSlot(blockSpan(blk), store.tasksInBlock(blk.id), { len: t.estMinutes || 60, step: s().snapMinutes || 15 });
@@ -299,17 +308,17 @@ export function nextLength(t) {
 }
 /**
  * Plan another sitting for a task. `t` can be a draft without an id (a task that's only listed on the
- * job so far); it becomes a real one in the same step. Returns the task's id.
+ * job so far); it becomes a real one in the same step. `extra`: more fields for its block. Returns the task's id.
  */
-export function addSitting(t, date, a, minutes) {
+export function addSitting(t, date, a, minutes, { extra = {}, label = null } = {}) {
   const id = t.id || newId();
   const ops = [];
   const blockId = newId();
-  if (!t.id) ops.push({ type: 'create', coll: 'tasks', id, data: { ...listedTask(t.title, t.jobId, t.phase ?? null, Date.now()), blockId, due: date } });
+  if (!t.id) ops.push({ type: 'create', coll: 'tasks', id, data: { ...listedTask(t.title, t.jobId, t.phase ?? null, Date.now()), blockId, due: t.jobId ? date : null } });
   else if (!(t.blockId && store.block(t.blockId))) ops.push({ type: 'merge', coll: 'tasks', id, data: { blockId, slot: null, ...planned(t, date) } });
   else if (!t.jobId) ops.push({ type: 'merge', coll: 'tasks', id, data: planned(t, date) });
-  ops.unshift({ type: 'create', coll: 'blocks', id: blockId, data: blockData({ title: t.title, jobId: t.jobId, phase: t.phase, ...ownerOf(t), date, a, b: Math.min(DAY, a + minutes), taskId: id }) });
-  store.batch(ops, `Scheduled "${t.title}" ${dayWord(date)} ${clockLabelAmPm(a)}`);
+  ops.unshift({ type: 'create', coll: 'blocks', id: blockId, data: blockData({ title: t.title, jobId: t.jobId, phase: t.phase, ...ownerOf(t), date, a, b: Math.min(DAY, a + minutes), taskId: id, ...extra }) });
+  store.batch(ops, label || `Scheduled "${t.title}" ${dayWord(date)} ${clockLabelAmPm(a)}`);
   return id;
 }
 /** Take one sitting off: its own block goes; from a shared block, only the task comes out. */
@@ -335,7 +344,7 @@ export function scheduleTask(taskId, date, startMin) {
   ], `Scheduled "${t.title}" ${dayWord(date)} ${clockLabelAmPm(startMin)}`);
   return blockId;
 }
-const listedTask = (title, jobId, phase, order, done = false) => ({ title, jobId, projectId: null, phase, estMinutes: null, due: null, priority: 4, repeat: '', notes: '', checklist: [], blockId: null, done, doneAt: done ? new Date().toISOString() : null, carriedTo: null, carriedFrom: null, order, source: 'template' });
+const listedTask = (title, jobId, phase, order, done = false) => ({ title, jobId, projectId: null, phase, estMinutes: null, due: null, priority: 4, repeat: '', notes: '', checklist: [], blockId: null, done, doneAt: done ? new Date().toISOString() : null, carriedTo: null, carriedFrom: null, order, source: 'template', ...(jobId ? {} : { todo: true }) });
 /** Ops that turn listed tasks into real ones. Each item is told its new task, so it can be scheduled at once. */
 function addTaskOps(jobId, add) {
   let order = Date.now();
@@ -545,7 +554,7 @@ export const activityTitle = (id, partId) => activityLabel(store.activity(id), p
  *   later: also change the days after this one the same way (repeating blocks).
  * A task that's already on the calendar somewhere else keeps that time, and this is another sitting.
  */
-export function saveBlock(id, fields, picks, was = [], { repeat = null, later: andLater = false } = {}) {
+export function saveBlock(id, fields, picks, was = [], { repeat = null, later: andLater = false, label = null } = {}) {
   const old = id && store.block(id);
   const blockId = id || newId();
   const { a, b, ...rest } = fields;
@@ -568,7 +577,7 @@ export function saveBlock(id, fields, picks, was = [], { repeat = null, later: a
     let also = (old?.also || []).filter((x) => !was.includes(x.taskId));
     picks.forEach((p, i) => {
       const t = p.id && store.task(p.id);
-      if (!t) { later.push({ type: 'create', coll: 'tasks', id: newId(), data: { ...listedTask(p.title, p.jobId || rest.jobId, p.jobId ? p.phase ?? null : rest.phase, Date.now() + i), blockId, slot: p.slot, due: date } }); return; }
+      if (!t) { later.push({ type: 'create', coll: 'tasks', id: newId(), data: { ...listedTask(p.title, p.jobId || rest.jobId, p.jobId ? p.phase ?? null : rest.phase, Date.now() + i), blockId, slot: p.slot, due: p.jobId || rest.jobId ? date : null } }); return; }
       if (t.blockId && t.blockId !== blockId && store.block(t.blockId)) {
         also = [...also, { taskId: t.id, slot: p.slot }];
         if (!t.jobId) later.push({ type: 'merge', coll: 'tasks', id: t.id, data: planned(t, date) });
@@ -609,7 +618,7 @@ export function saveBlock(id, fields, picks, was = [], { repeat = null, later: a
   }
   const name = data.title || categoryLabel(data.cat);
   const many = count > 1 ? ` on ${count} days` : '';
-  store.batch(ops, id ? `Saved ${name}${many}` : `Time block added: ${name}${many}`);
+  store.batch(ops, label || (id ? `Saved ${name}${many}` : `Time block added: ${name}${many}`));
   return blockId;
 }
 
