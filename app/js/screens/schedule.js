@@ -13,7 +13,7 @@ import * as store from '../data/store.js';
 import * as sched from '../data/scheduler.js';
 import * as planner from '../data/planner.js';
 import { localDate, addDays, weekStart } from '../lib/time.js';
-import { spreadPhases, jobSpan, scheduledDates, barPhases, phasesDated, barState, jobState, daysBetween, workdayDelta, onOrAfterWorkday, onOrBeforeWorkday, addWorkdays, workdaysBetween, timelineRange } from '../lib/schedule.js';
+import { spreadPhases, jobSpan, scheduledDates, barPhases, phasesDated, barState, jobState, daysBetween, workdayDelta, onOrAfterWorkday, onOrBeforeWorkday, addWorkdays, workdaysBetween, timelineRange, scheduleGroups, unplacedOrder } from '../lib/schedule.js';
 import { phaseActuals } from '../lib/profit.js';
 import { hours } from '../lib/format.js';
 import { openMenu } from '../ui/menu.js';
@@ -21,7 +21,7 @@ import { openSheet, confirmSheet } from '../ui/sheet.js';
 import { openBlockSheet } from '../ui/plan-editors.js';
 import { navigate, currentQuery } from '../lib/router.js';
 import { openGanttImport } from './gantt-import.js';
-import { isDone, statusRank } from '../lib/job-lists.js';
+import { isDone } from '../lib/job-lists.js';
 
 // px per day, days kept ready beyond the last job on each side, and days per press of the arrows.
 const MODES = { day: { px: 40, pad: 120, step: 14 }, week: { px: 15, pad: 365, step: 56 }, month: { px: 4, pad: 1095, step: 182 } };
@@ -113,13 +113,8 @@ export function renderSchedule(r) {
   view.reach = { from, to, pad };
   const nDays = daysBetween(from, to) + 1;
   const xOf = (d) => daysBetween(from, d) * px;
-  const groups = new Map();
-  for (const x of placed.sort((a, b) => a.sp.start.localeCompare(b.sp.start) || (a.j.plan?.order ?? 0) - (b.j.plan?.order ?? 0))) {
-    const c = store.client(x.j.clientId);
-    const key = c?.id || 'none';
-    if (!groups.has(key)) groups.set(key, { name: c?.name || 'No client', rows: [] });
-    groups.get(key).rows.push(x);
-  }
+  // The Jobs list uses the same order (scheduleOrder).
+  const groups = scheduleGroups(placed, (j) => store.client(j.clientId)?.id || 'none');
 
   // ---- Head ----
   const anyFromGantt = all.some((j) => j.plan?.ganttId != null);
@@ -197,13 +192,13 @@ export function renderSchedule(r) {
     view.mode === 'day' ? weekendShade(from, nDays, px) : null);
 
   const rows = [h('div.g-row.g-headrow', h('div.g-name.eyebrow', 'Client · Job'), h('div.g-lane.g-ticks', { style: { width: `${width}px` } }, ticks))];
-  for (const g of groups.values()) {
-    rows.push(h('div.g-row.g-client', h('div.g-name.eyebrow', g.name), lane('.thin')));
-    for (const x of g.rows) rows.push(jobRow(x, { from, to, px, xOf, lane, today }));
+  for (const [key, list] of groups) {
+    rows.push(h('div.g-row.g-client', h('div.g-name.eyebrow', store.client(key)?.name || 'No client'), lane('.thin')));
+    for (const x of list) rows.push(jobRow(x, { from, to, px, xOf, lane, today }));
   }
   if (unplaced.length) {
     rows.push(h('div.g-row.g-client', h('div.g-name.eyebrow', 'Not yet placed'), lane('.thin')));
-    for (const j of unplaced.sort((a, b) => statusRank(a.status) - statusRank(b.status) || (b.startDate || '').localeCompare(a.startDate || ''))) {
+    for (const j of unplacedOrder(unplaced)) {
       rows.push(unplacedRow(j, { from, nDays, px, lane }));
     }
   }

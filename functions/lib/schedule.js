@@ -10,7 +10,7 @@
 
 import { addDays, localDate, weekStart } from './time.js';
 import { phaseEstimate } from './profit.js';
-import { isDone, SCHEDULE_STATUSES } from './job-lists.js';
+import { isDone, statusRank, SCHEDULE_STATUSES } from './job-lists.js';
 
 const DEFAULT_DAYS = [1, 2, 3, 4, 5];
 const dow = (d) => new Date(`${d}T12:00:00`).getDay();
@@ -90,6 +90,31 @@ export function jobSpan(job) {
   }
   const p = job.plan;
   return p?.start && p?.end ? { start: p.start, end: p.end } : null;
+}
+
+// ---------- The order jobs are listed in, on the Schedule and on the Jobs list ----------
+
+/**
+ * Rows { j, sp } as the Schedule lists them: earliest start first, with a client's jobs kept together
+ * where the first of them falls. `clientKey(job)` says whose job it is. Returns a Map of key -> rows.
+ */
+export function scheduleGroups(placed, clientKey) {
+  const groups = new Map();
+  for (const x of [...placed].sort((a, b) => a.sp.start.localeCompare(b.sp.start) || (a.j.plan?.order ?? 0) - (b.j.plan?.order ?? 0))) {
+    const key = clientKey(x.j);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(x);
+  }
+  return groups;
+}
+/** Jobs under "Not yet placed": most active status first, then newest. */
+export const unplacedOrder = (jobs) => [...jobs].sort((a, b) => statusRank(a.status) - statusRank(b.status) || (b.startDate || '').localeCompare(a.startDate || ''));
+
+/** Ids of the unfinished jobs on the Schedule, top to bottom, those not yet placed last. */
+export function scheduleOrder(jobs, clientKey) {
+  const open = jobs.filter((j) => !isDone(j) && jobState(j)).map((j) => ({ j, sp: jobSpan(j) }));
+  return [...scheduleGroups(open.filter((x) => x.sp), clientKey).values()].flat().map((x) => x.j)
+    .concat(unplacedOrder(open.filter((x) => !x.sp).map((x) => x.j))).map((j) => j.id);
 }
 
 /** Working days a job needs from its estimate, at so many shop hours a day. */

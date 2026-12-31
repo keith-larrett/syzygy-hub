@@ -184,9 +184,9 @@ textarea.input { padding: 10px 12px; min-height: 88px; resize: vertical; line-he
 .table .dup { width: 44px; padding: 0 6px 0 0; }
 .table .dup .icon-btn { width: 44px; height: 44px; }
 @media (max-width: 1023px) { .jobs-scroll { overflow-x: auto; } }
-.jobs-sort { display: flex; align-items: center; font-size: 13.5px; color: var(--secondary); margin-bottom: 4px; }
+.jobs-sort { display: flex; flex-wrap: wrap; align-items: center; font-size: 13.5px; color: var(--secondary); margin-bottom: 4px; }
 .jobs-sort .sort { padding: 0 9px; }
-.inv-sort { overflow-x: auto; }
+.inv-sort { flex-wrap: nowrap; overflow-x: auto; }
 .inv-sort > * { flex: none; }
 .inv-table thead .sort { white-space: nowrap; }
 

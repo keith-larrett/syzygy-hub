@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   workdaysBetween, addWorkdays, workdayDelta, endFor, onOrAfterWorkday, jobSpan, spreadPhases, shiftJob, setJobDates,
-  setPhaseDates, cascade, makesLoop, barState, jobState, scheduledDates, resolveOldGantt, daysFromEstimate, followerStart, joinPhases, timelineRange,
+  setPhaseDates, cascade, makesLoop, barState, jobState, scheduledDates, resolveOldGantt, daysFromEstimate, followerStart, joinPhases, timelineRange, scheduleOrder,
 } from '../app/js/lib/schedule.js';
 import { addDays, weekStart } from '../app/js/lib/time.js';
 
@@ -157,4 +157,14 @@ test('the timeline keeps what it has grown to, and a mistyped year does not stre
   assert.equal(grown.from, addDays(base.from, -70));
   assert.equal(grown.to, addDays(base.to, 30));
   assert.deepEqual(timelineRange([{ start: '2206-01-01', end: '2206-02-01' }], { today: '2026-12-24', pad: 30 }), base);
+});
+
+test('Jobs list order matches the Schedule: by start, a client\'s jobs together, not yet placed last', () => {
+  const j = (id, clientId, status, start, order) => ({ id, clientId, status, plan: start ? { start, end: '2027-12-31', order } : null });
+  const jobs = [
+    j('late', 'ann', 'production', '2027-03-01'), j('unplaced', 'cy', 'design'), j('tie2', 'bob', 'design', '2027-02-01', 2),
+    j('first', 'ann', 'in-progress', '2027-01-04'), j('tie1', 'cy', 'production', '2027-02-01', 1),
+    j('bid', 'bob', 'quoted', '2026-12-01'), j('done', 'bob', 'closed', '2020-01-01'),
+  ];
+  assert.deepEqual(scheduleOrder(jobs, (x) => x.clientId), ['first', 'late', 'tie1', 'tie2', 'unplaced']);
 });

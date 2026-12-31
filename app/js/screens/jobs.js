@@ -4,19 +4,23 @@ import { icon } from '../lib/icons.js';
 import { money } from '../lib/format.js';
 import * as store from '../data/store.js';
 import { JOB_STATUSES, OPEN_STATUSES, JOB_SORTS, OLD_WORK_TYPES, filterJobRows, sortJobRows, nextSort, workTypeLabel } from '../lib/job-lists.js';
+import { scheduleOrder } from '../lib/schedule.js';
 import { rateChip, jobStatusChip, jobTypeText, profitText, hoursBar } from '../ui/bits.js';
 import { navigate } from '../lib/router.js';
 import { jobMenu } from '../ui/job-menu.js';
 
 // Tabs and sorting are remembered on this device. The first visit starts with the open statuses picked.
+// No sort means Schedule order. A sort saved before that was the default (no `v`) is dropped once.
 const saved = (() => { try { return JSON.parse(localStorage.getItem('hub-jobs')) || {}; } catch { return {}; } })();
 const view = {
   statuses: new Set(Array.isArray(saved.statuses) ? saved.statuses.filter((id) => JOB_STATUSES.some((s) => s.id === id)) : OPEN_STATUSES),
   types: new Set(Array.isArray(saved.types) ? saved.types : []),
-  sort: JOB_SORTS.some((s) => s.id === saved.sort) ? saved.sort : null,
+  sort: saved.v === 2 && JOB_SORTS.some((s) => s.id === saved.sort) ? saved.sort : null,
   desc: !!saved.desc, q: '', limit: 100,
 };
-const remember = () => localStorage.setItem('hub-jobs', JSON.stringify({ statuses: [...view.statuses], types: [...view.types], sort: view.sort, desc: view.desc }));
+const remember = () => localStorage.setItem('hub-jobs', JSON.stringify({ v: 2, statuses: [...view.statuses], types: [...view.types], sort: view.sort, desc: view.desc }));
+
+const phone = () => matchMedia('(max-width: 819px)').matches;
 
 export function renderJobs(root) {
   const all = store.jobs().map((job) => ({ job, client: store.client(job.clientId) }));
@@ -27,7 +31,8 @@ export function renderJobs(root) {
   for (const id of view.types) if (!tabTypes.some((t) => t.id === id)) view.types.delete(id);
 
   const { statuses, types, q } = view;
-  const rows = sortJobRows(filterJobRows(all, view, workTypes), view.sort, view.desc, workTypes);
+  const rows = sortJobRows(filterJobRows(all, view, workTypes), view.sort, view.desc, workTypes,
+    view.sort ? [] : scheduleOrder(store.jobs(), (j) => store.client(j.clientId)?.id || 'none'));
   const shown = rows.slice(0, view.limit).map((r) => ({ ...r, p: store.profitFor(r.job) }));
 
   // A tab counts the jobs it would show given the other row and the search box.
@@ -46,13 +51,14 @@ export function renderJobs(root) {
   const change = (fn) => () => { fn(); view.limit = 100; remember(); rerender(); };
   const toggle = (set, id) => change(() => { if (!set.delete(id)) set.add(id); });
   const clearFilters = change(() => { statuses.clear(); types.clear(); view.q = ''; });
+  const bySchedule = change(() => Object.assign(view, { sort: null, desc: false }));
   const sortBy = (id) => change(() => Object.assign(view, nextSort(view, id)));
 
   const tab = (set, id, label, count) => h('button.filter', {
     type: 'button', 'data-key': `tab-${id}`, 'aria-pressed': String(set.has(id)), onclick: toggle(set, id),
   }, set.has(id) ? icon('check', { size: 16 }) : null, `${label} ${count}`);
 
-  const table = rows.length ? jobsTable(shown, sortBy) : emptyState(all.length === 0, clearFilters);
+  const table = rows.length ? jobsTable(shown, sortBy, scheduleButton(bySchedule)) : emptyState(all.length === 0, clearFilters);
   const more = rows.length > view.limit
     ? h('div', { style: { textAlign: 'center', marginTop: '16px' } },
         h('button.btn', { type: 'button', onclick: () => { view.limit += 200; rerender(); } }, `Show more (${rows.length - view.limit} left)`))
@@ -74,6 +80,7 @@ export function renderJobs(root) {
           h('input', { type: 'search', placeholder: 'Filter jobs', 'aria-label': 'Filter jobs', value: q,
             oninput: (e) => { view.q = e.target.value; const pos = e.target.selectionStart; rerender(); const i = root.querySelector('input[aria-label="Filter jobs"]'); i.focus(); i.setSelectionRange(pos, pos); } })),
         h('span.muted', { role: 'status' }, `Showing ${rows.length} of ${all.length}`),
+        phone() ? null : scheduleButton(bySchedule),
         statuses.size || types.size || q ? h('button.btn', { type: 'button', onclick: clearFilters }, 'Show all jobs') : null)),
     table, more]);
 }
@@ -85,12 +92,18 @@ function sortButton({ id, label }, sortBy) {
     label, icon(!on ? 'sort' : view.desc ? 'down' : 'up', { size: 14 }));
 }
 
-function jobsTable(rows, sortBy) {
-  const phone = matchMedia('(max-width: 819px)').matches;
-  if (phone) {
+/** The list's usual order: the same as the Schedule screen, top to bottom. */
+function scheduleButton(onclick) {
+  const on = !view.sort;
+  return h('button.filter', { type: 'button', 'data-key': 'sort-schedule', 'aria-pressed': String(on), onclick, title: 'List jobs in the same order as the Schedule' },
+    icon(on ? 'check' : 'schedule', { size: 16 }), 'Schedule order');
+}
+
+function jobsTable(rows, sortBy, scheduleBtn) {
+  if (phone()) {
     const now = JOB_SORTS.find((s) => s.id === view.sort);
-    return [h('div.jobs-sort', { role: 'group', 'aria-label': 'Sort jobs' }, h('span.muted', 'Sort'), JOB_SORTS.map((s) => sortButton(s, sortBy)),
-      h('span.sr-only', { role: 'status' }, now ? `Sorted by ${now.label}, ${view.desc ? 'descending' : 'ascending'}` : 'Newest first')),
+    return [h('div.jobs-sort', { role: 'group', 'aria-label': 'Sort jobs' }, scheduleBtn, JOB_SORTS.map((s) => sortButton(s, sortBy)),
+      h('span.sr-only', { role: 'status' }, now ? `Sorted by ${now.label}, ${view.desc ? 'descending' : 'ascending'}` : 'In Schedule order')),
     h('div.card', rows.map((r, i) => h('a', {
       href: `#/jobs/${r.job.id}`, oncontextmenu: jobMenu(r.job),
       style: { display: 'flex', gap: '12px', alignItems: 'center', padding: '12px 16px', minHeight: '64px', textDecoration: 'none', color: 'inherit', borderTop: i ? '1px solid var(--line)' : '0' },
