@@ -4,7 +4,8 @@
 //   local_date, local_start_time, local_end_time, tz, hours, jobcode_1, jobcode_2, jobcode_3, notes, approved_status
 // jobcode_1 is the customer (or "Workshop Service" for overhead), jobcode_2 the job ("Job 01 Built In Bookcase")
 // or the overhead category ("Shallow Work"). Phases didn't exist in TSheets, so they are guessed from the note.
-import { guessPhase, aboutLabel } from './time.js';
+import { guessPhase, aboutLabel, entryMinutes } from './time.js';
+import { jobMatcher } from './history.js';
 
 export const OVERHEAD_PARENT = 'Workshop Service';
 const OVERHEAD_RENAME = { Improvement: 'Workshop Improvement', Maintenance: 'Workshop Maintenance' };
@@ -143,4 +144,78 @@ export function convert(rows) {
     overhead: [...overhead.values()].sort((a, b) => b.minutes - a.minutes),
     from, to,
   };
+}
+
+// ---------- Matching TSheets jobs and hours to what's already in the hub ----------
+
+/**
+ * The hub job a TSheets job most likely means, or null. `tj` is a job from convert(). Looks for the same
+ * number, then the number in the job's name ("Order 101"), then the name. A job made by an earlier
+ * TSheets import has its own number, so it never matches on the name alone.
+ */
+export function guessJob(tj, jobs, clients) {
+  const exact = jobMatcher(jobs, clients)(tj.label, tj.last);
+  if (exact) return exact;
+  const mine = jobs.filter((j) => j.source !== 'tsheets');
+  if (tj.number >= 10) {
+    const inName = new RegExp(`\\b0*${tj.number}\\b`);
+    const hit = mine.find((j) => inName.test(j.name || '') && jobMatcher([{ ...j, number: tj.number }], clients)(tj.label));
+    if (hit) return hit.id;
+  }
+  return jobMatcher(mine, clients)(`${tj.client} - ${tj.name}`, tj.last);
+}
+
+/**
+ * Which TSheets entries may already be in the hub, typed or clocked there.
+ *   entries   [{ id, date, start, end, minutes, target }], target = hub job id, 'overhead', or null for a new job
+ *   hub       the hub's own entries (not from TSheets, not running)
+ * Returns Map(entry id -> { hub: [entries], why: 'overlap' | 'same-job', skip }). `skip` is the suggestion:
+ *   overlap   the times are shared, whatever the job. Skipped when half or more of the entry is covered.
+ *   same-job  same job and day. Hours without a start and end are used up entry by entry, so one 3 h
+ *             entry covers six of 30 m, but one of 30 m covers only one. With times that differ, only an
+ *             equal length is skipped. Overhead is matched only on an equal length without times.
+ */
+export function hubMatches(entries, hub) {
+  const out = new Map();
+  const left = new Map(hub.map((t) => [t.id, entryMinutes(t)]));
+  const byDate = new Map();
+  for (const t of hub) byDate.set(t.date, [...(byDate.get(t.date) || []), t]);
+  const targetOf = (t) => t.jobId || 'overhead';
+
+  for (const e of entries) {
+    if (!e.start || !e.end) continue;
+    const a = Date.parse(e.start); const b = Date.parse(e.end);
+    let covered = 0; const hits = [];
+    for (const t of byDate.get(e.date) || []) {
+      if (!t.start || !t.end) continue;
+      const m = Math.round((Math.min(b, Date.parse(t.end)) - Math.max(a, Date.parse(t.start))) / 60000);
+      if (m < 1) continue;
+      covered += m; hits.push(t);
+      left.set(t.id, left.get(t.id) - m);
+    }
+    if (hits.length) out.set(e.id, { hub: hits, why: 'overlap', skip: covered * 2 >= e.minutes });
+  }
+
+  // Equal lengths first, so an exact twin isn't used up by a neighbour.
+  for (const equal of [true, false]) {
+    for (const e of entries) {
+      if (!e.target || out.get(e.id)?.skip) continue;
+      const t = (byDate.get(e.date) || []).find((x) => {
+        if (targetOf(x) !== e.target || out.get(e.id)?.hub.includes(x)) return false;
+        const timed = !!(x.start && x.end && e.start && e.end);
+        if (e.target === 'overhead' && (timed || !equal)) return false;
+        return equal ? entryMinutes(x) === e.minutes && left.get(x.id) >= e.minutes : !timed && left.get(x.id) * 2 >= e.minutes;
+      });
+      if (!t) continue;
+      left.set(t.id, left.get(t.id) - e.minutes);
+      out.set(e.id, { hub: [t], why: 'same-job', skip: true });
+    }
+  }
+  // Same job, same day, but nothing says it's the same work: point it out and bring it in.
+  for (const e of entries) {
+    if (!e.target || e.target === 'overhead' || out.has(e.id)) continue;
+    const near = (byDate.get(e.date) || []).filter((t) => t.jobId === e.target);
+    if (near.length) out.set(e.id, { hub: near, why: 'same-job', skip: false });
+  }
+  return out;
 }
