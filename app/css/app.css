@@ -592,7 +592,8 @@ div.group-row:first-child { border-top: 0; }
 .cal-colhead { display: flex; align-items: baseline; gap: 8px; padding: 10px 10px 8px; background: none; border: 0; border-left: 1px solid var(--line); text-align: left; cursor: pointer; min-height: 52px; color: var(--ink); }
 .cal-colhead.cal-gutter { border-left: 0; cursor: default; }
 .cal-colhead:hover:not(.cal-gutter) { background: var(--surface-2); }
-.cal-colhead.today .eyebrow, .cal-colhead.today .cal-daynum { color: var(--cherry); }
+.cal-colhead.today, .cal-colhead.today:hover { background: var(--cherry); }
+.cal-colhead.today, .cal-colhead.today * { color: var(--on-cherry); }
 .cal-daynum { font-size: 24px; line-height: 1; }
 .cal-allday-label { padding: 6px 8px; font-size: 10px; border-top: 1px solid var(--line); }
 .cal-allday { border-left: 1px solid var(--line); border-top: 1px solid var(--line); padding: 4px; display: grid; gap: 3px; align-content: start; }
@@ -602,7 +603,7 @@ div.group-row:first-child { border-top: 0; }
 .cal-body .cal-gutter { position: relative; }
 .cal-hour { position: absolute; right: 8px; transform: translateY(-50%); font-size: 11px; color: var(--muted); }
 .cal-day { position: relative; border-left: 1px solid var(--line); touch-action: pan-y; }
-.cal-day.today { background: linear-gradient(180deg, rgba(139,105,20,.035), rgba(139,105,20,.035)); }
+.cal-day.today { background: linear-gradient(180deg, rgba(139,105,20,.09), rgba(139,105,20,.09)); }
 .cal-line { position: absolute; left: 0; right: 0; height: 1px; background: var(--line); pointer-events: none; }
 .cal-off { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(110,95,73,.05) 6px 7px); }
 .cal-now { position: absolute; left: -4px; right: 0; height: 2px; background: var(--cherry); z-index: 4; pointer-events: none; }
@@ -679,7 +680,9 @@ div.group-row:first-child { border-top: 0; }
 .day-strip button b { font: 500 17px var(--font-data); color: var(--heading); }
 .day-strip button.on { background: var(--heading); }
 .day-strip button.on, .day-strip button.on b { color: var(--paper); }
-.day-strip button.today:not(.on) b { color: var(--cherry); }
+.day-strip button.today { border-color: var(--cherry); }
+.day-strip button.today.on { background: var(--cherry); }
+.day-strip button.today:not(.on), .day-strip button.today:not(.on) b { color: var(--cherry); }
 .day-strip button i { width: 4px; height: 4px; border-radius: 50%; background: var(--brass); position: absolute; bottom: 6px; }
 @media (max-width: 1279px) { .cal-layout.with-panel { grid-template-columns: minmax(0, 1fr); } .cal-layout.with-tray.with-panel { grid-template-columns: 240px minmax(0, 1fr); } }
 @media (max-width: 999px) { .cal-layout.with-tray { grid-template-columns: minmax(0, 1fr); } }

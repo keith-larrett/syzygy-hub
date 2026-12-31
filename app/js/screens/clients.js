@@ -9,6 +9,7 @@ import { navigate } from '../lib/router.js';
 import { confirmSheet } from '../ui/sheet.js';
 import { jobMenu, duplicateHref } from '../ui/job-menu.js';
 import { classify } from '../lib/profit.js';
+import { scheduleOrder } from '../lib/schedule.js';
 import { clientsMissingInfo, clientsLeftOut, leaveOut } from './contacts-fill.js';
 
 const listState = { q: '', showAll: false };
@@ -29,8 +30,11 @@ export function renderClients(root, { id } = {}) {
   const all = store.clients().map(clientSummary);
   const q = listState.q.trim().toLowerCase();
   let list = all.filter((s) => !q || [s.c.name, s.c.contactName, s.c.email, s.c.phone, s.c.address].some((v) => v?.toLowerCase().includes(q)));
-  // Most recent work first; leads and clients with open jobs float to the top.
-  list.sort((a, b) => (b.open > 0) - (a.open > 0) || b.lastStart.localeCompare(a.lastStart) || displayName(a.c).localeCompare(displayName(b.c)));
+  // In the order the Schedule lists their first job, like the Jobs list. Then clients with only open
+  // estimates, then everyone else, most recent work first.
+  const at = new Map(scheduleOrder(store.jobs(), (j) => store.client(j.clientId)?.id || 'none').map((jobId, i) => [jobId, i]));
+  const place = new Map(all.map((s) => [s, Math.min(...s.js.map((j) => at.get(j.id) ?? Infinity), at.size + (s.open ? 0 : 1))]));
+  list.sort((a, b) => place.get(a) - place.get(b) || b.lastStart.localeCompare(a.lastStart) || displayName(a.c).localeCompare(displayName(b.c)));
   const total = list.length;
   if (!listState.showAll && !q) list = list.slice(0, 60);
 
