@@ -137,6 +137,28 @@ export function overlapping(entries, start, end, exceptId = null, now = Date.now
 }
 
 /**
+ * How the entries sharing time with start..end (ISO times) could give way to it, so no minute counts twice.
+ * One that began before ends at `start`; one that finishes after begins at `end`. Returns
+ * { changes: [{ entry, patch }], left: [entries] }. `left` can't simply be trimmed: it lies wholly inside
+ * start..end or wholly around it, or it's the running clock and this time isn't over yet.
+ */
+export function makeRoom(entries, start, end, now = Date.now()) {
+  const a = Date.parse(start); const b = Date.parse(end);
+  const out = { changes: [], left: [] };
+  for (const t of overlapping(entries, start, end, null, now)) {
+    const running = isRunning(t);
+    const ta = Date.parse(t.start); const tb = t.end ? Date.parse(t.end) : now;
+    const before = a - ta >= 60000; const after = tb - b >= 60000;
+    if (before && !after && !running) out.changes.push({ entry: t, patch: { end: start, minutes: Math.round((a - ta) / 60000) } });
+    else if (after && !before) {
+      const date = localDate(new Date(b));
+      out.changes.push({ entry: t, patch: { start: end, ...(date !== t.date ? { date } : {}), ...(running ? {} : { minutes: Math.round((tb - b) / 60000) }) } });
+    } else out.left.push(t);
+  }
+  return out;
+}
+
+/**
  * Check a start time typed for a clock that runs until now. `after` is the start of the clock it takes
  * over from, if any. Returns 'future', 'before' or null when it's fine.
  */
