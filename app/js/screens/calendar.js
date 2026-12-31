@@ -91,7 +91,7 @@ export function renderCalendar(root) {
 
   // Phone: a strip of the week's days; swipe the grid to change day.
   const strip = view.mode === 'day' ? h('div.day-strip', { role: 'tablist', 'aria-label': 'Days' }, Array.from({ length: 7 }, (_, i) => addDays(weekStart(view.date), i)).map((d) =>
-    h(`button${d === view.date ? '.on' : ''}${d === today ? '.today' : ''}`, { type: 'button', role: 'tab', 'aria-selected': String(d === view.date), onclick: () => { view.date = d; view.selected = null; redraw(); } },
+    h(`button${d === view.date ? '.on' : ''}${d === today ? '.today' : ''}`, { type: 'button', role: 'tab', 'aria-selected': String(d === view.date), 'aria-current': d === today ? 'date' : null, onclick: () => { view.date = d; view.selected = null; redraw(); } },
       h('span', dayWord(d, 'narrow')), h('b.num', dayNum(d)), store.blocksOn(d).some((b) => !b.readOnly) ? h('i', { 'aria-hidden': 'true' }) : null))) : null;
 
   // ---- Grid ----
@@ -101,7 +101,7 @@ export function renderCalendar(root) {
     h('div.cal-colhead.cal-gutter'),
     days.map((d) => {
       const planned = store.blocksOn(d).filter((b) => !b.allDay && !b.readOnly && !b.carriedTo).reduce((a, b) => a + (blockSpan(b).b - blockSpan(b).a), 0);
-      return h(`button.cal-colhead${d === today ? '.today' : ''}`, { type: 'button', title: 'Open this day', onclick: () => { view.mode = 'day'; view.date = d; redraw(); } },
+      return h(`button.cal-colhead${d === today ? '.today' : ''}`, { type: 'button', title: 'Open this day', 'aria-current': d === today ? 'date' : null, onclick: () => { view.mode = 'day'; view.date = d; redraw(); } },
         h('span.eyebrow', dayWord(d)), h('span.cal-daynum.disp', dayNum(d)), planned ? h('span.num.muted', { style: { marginLeft: 'auto', fontSize: '12px' } }, `${Math.round(planned / 6) / 10} h`) : null);
     }),
     allDay ? [h('div.cal-allday-label.eyebrow', 'All day'), days.map((d) => h('div.cal-allday', store.blocksOn(d).filter((b) => b.allDay).map((b) => allDayChip(b))))] : null);
