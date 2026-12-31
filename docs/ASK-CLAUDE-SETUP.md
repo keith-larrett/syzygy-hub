@@ -56,7 +56,10 @@ If you see *"Claude's helper isn't deployed yet"*, step 4 didn't finish. If you 
 
 - The panel and Claude's tools run in the browser, against the hub data already on your device. The Cloud Function `claudeAsk` adds the API key and forwards each turn to Anthropic. It only answers your Google account, and it fixes the model (the `MODEL` line), effort and length so the cost can't drift.
 - Claude can only **read** hub data and **propose** changes. Every change comes as a card with Approve and Reject; Approve saves it like any other edit (with Undo), Reject does nothing.
-- What Claude can propose: recording a receipt (it fills a purchase order and opens the receive screen, where you press Mark received), an outside job cost, a job template for a job type (Settings → Job type templates), an estimate (a new Lead job, or new figures on an unstarted job), and a new shop rate.
+- What Claude can propose: recording a receipt (it fills a purchase order and opens the receive screen, where you press Mark received), an outside job cost, a job template for a job type (Settings → Job type templates), an estimate (a new Lead job, or new figures on an unstarted job), a new shop rate, and (from version 0.26.0) deliveries, tasks and time blocks.
+- For deliveries you can paste tracking links. Claude takes the numbers from them but can't open them, so say which day to expect the packages.
+- Claude adds deliveries, tasks and time blocks but doesn't change, finish or delete ones that exist. It can look all of them up.
+- The tools and instructions are part of the app, not the Cloud Function: a change to them needs an upload, not a deploy.
 - Receipt photos you send are kept with the purchase order in Firebase Storage (under `receipts/`).
 - The conversation lasts until you press New chat or reload the page. By default Anthropic doesn't train its models on API data.
 - To switch it off: delete the key in the Console. To rotate the key: create a new one, run step 4 again, delete the old one.

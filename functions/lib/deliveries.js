@@ -5,6 +5,7 @@
 // blockId is the time set aside to unload it. While it has one, that block's day is the expected day,
 // so moving the block (here or in Google) moves the delivery: read the day with `store.deliveryDay`.
 import { addDays } from './time.js';
+import { firstFreeSlot } from './plan.js';
 
 export const CARRIERS = [
   { id: 'ups', name: 'UPS' },
@@ -62,6 +63,14 @@ export function upcoming(list, today, { days = 7, dayOf = (d) => d.date } = {}) 
     soon: open.filter((d) => dayOf(d) >= today && dayOf(d) <= end),
     later: open.filter((d) => dayOf(d) > end),
   };
+}
+/**
+ * The first time to suggest for unloading: trucks don't come before 8, nor earlier today.
+ * busy: [{ a, b }] that day. today and minute: now.
+ */
+export function unloadStart(busy, date, minutes, { dayStart, dayEnd, today, minute }) {
+  const from = Math.max(dayStart, 8 * 60, date === today ? Math.ceil(minute / 15) * 15 : 0);
+  return Math.min(1425, firstFreeSlot(busy, from, minutes, dayEnd));
 }
 /** Delivered ones, latest first. */
 export const delivered = (list) => list.filter((d) => d.done).sort((a, b) => (b.deliveredOn || '').localeCompare(a.deliveredOn || '') || (b.updatedAt || '').localeCompare(a.updatedAt || ''));

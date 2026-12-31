@@ -12,7 +12,8 @@
 // The conversation lives in memory for this session. Assistant turns are sent back exactly as Claude
 // returned them (the API needs its thinking blocks unchanged).
 import * as store from './store.js';
-import * as stock from './stock.js';
+import * as planner from './planner.js';
+import * as deliveries from './deliveries.js';
 import { SYSTEM_PROMPT, TOOLS, isProposal, runReadTool, buildProposal } from '../lib/claude-tools.js';
 import { newId } from '../lib/ids.js';
 import { nextPoNumber } from '../lib/inventory.js';
@@ -26,7 +27,14 @@ const TOOL_WORDS = {
   hub_overview: 'Reading the hub settings', find_jobs: 'Looking through jobs', job_detail: 'Opening a job',
   shop_rate_report: 'Running the shop rate report', time_summary: 'Adding up hours', find_items: 'Searching inventory',
   item_history: 'Reading an item\'s history', find_clients: 'Looking up clients', purchase_orders: 'Checking open orders',
+  find_deliveries: 'Checking deliveries', find_tasks: 'Looking through tasks', calendar: 'Reading the calendar',
 };
+
+/** What the tools read: the store, and the planner's view of tasks and time blocks. */
+const {
+  sittings, nextLength, openTasks, jobsWithTasks, jobName, phaseName, ownerLabel, blockKind, blockDone, lists, dayStartMin, dayEndMin,
+} = planner;
+const planDb = { ...store, sittings, nextLength, openTasks, jobsWithTasks, jobName, phaseName, ownerLabel, blockKind, blockDone, lists, dayStartMin, dayEndMin };
 
 const state = {
   messages: [],   // the API conversation
@@ -104,6 +112,10 @@ export async function prepareFile(file) {
 }
 
 // ---------- the conversation ----------
+/** Claude has no clock of its own. */
+function nowText(d = new Date()) {
+  return `Now: ${d.toLocaleDateString('en-US', { weekday: 'long' })} ${todayIso()}, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`;
+}
 function screenContext() {
   const hash = location.hash;
   let m = hash.match(/^#\/jobs\/([^/?]+)/);
@@ -128,7 +140,7 @@ export async function ask(text, file = null) {
   const content = [];
   if (file) content.push(file.block);
   const words = text || (file ? 'Here is a receipt. Please read it and propose how to record it.' : '');
-  content.push({ type: 'text', text: [...intro, ctx ? `(${ctx})` : '', words].filter(Boolean).join('\n\n') });
+  content.push({ type: 'text', text: [...intro, `(${[nowText(), ctx].filter(Boolean).join(' ')})`, words].filter(Boolean).join('\n\n') });
   state.messages.push({ role: 'user', content });
   state.view.push({ kind: 'user', text: words, preview: file?.preview || null, fileName: file && !file.preview ? file.name : null });
   if (file) state.lastFile = { blob: file.blob, type: file.type, name: file.name };
@@ -160,17 +172,17 @@ export async function ask(text, file = null) {
       for (const call of calls) {
         if (isProposal(call.name)) {
           try {
-            const p = buildProposal(call.name, call.input, store);
+            const p = buildProposal(call.name, call.input, planDb);
             const id = state.view.filter((v) => v.kind === 'proposal').length + 1;
-            state.view.push({ kind: 'proposal', id, p, status: 'pending', file: call.name === 'propose_purchase' ? state.lastFile : null });
-            results.push({ type: 'tool_result', tool_use_id: call.id, content: `Shown to Keith as proposal card ${id} with Approve and Reject. Nothing is saved unless he approves; you'll hear which he chose.` });
+            state.view.push({ kind: 'proposal', id, p, call, status: 'pending', file: call.name === 'propose_purchase' ? state.lastFile : null });
+            results.push({ type: 'tool_result', tool_use_id: call.id, content: `Shown to Keith as proposal card ${id} with Approve and Reject. Nothing is saved unless he approves; you'll hear which he chose.${p.tell ? ` The card also says: ${p.tell}` : ''}` });
           } catch (e) {
             results.push({ type: 'tool_result', tool_use_id: call.id, is_error: true, content: `Not shown to Keith: ${e.message}` });
           }
         } else {
           state.activity = TOOL_WORDS[call.name] || 'Looking things up';
           changed();
-          let out = JSON.stringify(runReadTool(call.name, call.input, store));
+          let out = JSON.stringify(runReadTool(call.name, call.input, planDb));
           if (out.length > MAX_RESULT_CHARS) out = out.slice(0, MAX_RESULT_CHARS) + ' ... [cut: ask for fewer rows with a narrower filter or a limit]';
           results.push({ type: 'tool_result', tool_use_id: call.id, content: out });
         }
@@ -204,6 +216,8 @@ export function reject(v) {
 /** Approve: write it through the store (one undo step). Returns a hash route to open, if any. */
 export function approve(v) {
   if (v.status !== 'pending') return null;
+  // The calendar and the lists change while a card waits: check that it still holds.
+  if (RECHECK.has(v.p.kind)) buildProposal(v.call.name, v.call.input, planDb);
   const go = APPLY[v.p.kind](v.p.data, v.p.title, v);
   v.status = 'approved';
   state.notes.push(`(Keith approved proposal ${v.id}: ${v.p.title}.)`);
@@ -211,9 +225,34 @@ export function approve(v) {
   return go;
 }
 
+const RECHECK = new Set(['deliveries', 'tasks', 'block']);
 const label = (title) => `Claude: ${title}`;
 
 const APPLY = {
+  // These stay on the screen he's on: there are often several cards to go through.
+  deliveries(d, title) {
+    const activityId = deliveries.activityChoices().start;
+    deliveries.addMany(d.map(({ fields, time }) => ({ fields, time: time && { ...time, activityId } })), label(title));
+    return null;
+  },
+  tasks(d, title) {
+    planner.createTasks(d, label(title));
+    return null;
+  },
+  block(d, title) {
+    const { picks, repeat, fixed, notes, jobId, phase, activityId, partId, date, a, b } = d;
+    if (!jobId && !activityId) { // for one task
+      const [p] = picks;
+      planner.addSitting((p.id && store.task(p.id)) || p, date, a, b - a, { extra: { fixed, notes }, label: label(title) });
+      return null;
+    }
+    const act = store.activity(activityId);
+    planner.saveBlock(null, {
+      title: act ? planner.activityTitle(activityId, partId) : planner.blockTitle(jobId), cat: act ? act.cat : 'job',
+      jobId, projectId: null, phase, activityId, partId, address: fixed && jobId ? planner.jobAddress(jobId) : '', notes, fixed, startClock: false, date, a, b,
+    }, picks.length ? picks : null, [], { repeat, label: label(title) });
+    return null;
+  },
   purchase(d, title, v) {
     const ops = [];
     const lines = d.lines.map((l) => {

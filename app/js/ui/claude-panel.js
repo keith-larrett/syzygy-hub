@@ -13,6 +13,8 @@ const SUGGESTIONS = [
   'Build a job template for built-ins from my past jobs',
   'Draft an estimate for a new mudroom built-in',
   'Which stock prices are stale or running low?',
+  'What\'s on my calendar this week, and where is there room?',
+  'What deliveries am I expecting?',
 ];
 
 let panel = null;
@@ -44,7 +46,7 @@ export function closeClaude() {
 function build() {
   els.cost = h('span.claude-cost.num');
   els.log = h('div.claude-log', { role: 'log', 'aria-live': 'polite' });
-  els.input = h('textarea.input.claude-input', { rows: 1, placeholder: 'Ask about jobs, time, stock...', 'aria-label': 'Ask Claude' });
+  els.input = h('textarea.input.claude-input', { rows: 1, placeholder: 'Ask, or add a delivery or task', 'aria-label': 'Ask Claude' });
   els.file = h('input', { type: 'file', accept: 'image/*,application/pdf', hidden: true });
   els.attachPreview = h('div.claude-attach', { hidden: true });
   els.send = h('button.btn.primary.claude-send', { type: 'button', 'aria-label': 'Send', onclick: send }, icon('chevronRight', { size: 20 }));
@@ -112,7 +114,7 @@ function draw() {
   clear(els.log);
   if (!st.view.length) {
     els.log.append(h('div.claude-empty',
-      h('p', 'Ask about your jobs, hours, stock and shop rate. Attach a receipt photo or PDF and Claude will propose how to record it.'),
+      h('p', 'Ask about your jobs, hours, stock, deliveries, tasks and calendar. Claude can also add deliveries (paste tracking links and say which day), tasks and time blocks. Attach a receipt photo or PDF and Claude will propose how to record it.'),
       h('p.muted', 'Claude only reads. Anything it suggests changing comes as a card for you to approve or reject.'),
       h('div.claude-suggest', SUGGESTIONS.map((q) => h('button.btn', { type: 'button', onclick: () => { els.input.value = q; send(); } }, q)))));
   }

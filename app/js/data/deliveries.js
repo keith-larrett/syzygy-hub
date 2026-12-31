@@ -36,6 +36,16 @@ function withOwn() {
  */
 export function save(id, fields, time) {
   const old = id && store.delivery(id);
+  const { ops, deliveryId } = saveOps(id, fields, time);
+  store.batch(ops, old ? `Saved delivery: ${fields.what}` : `Delivery added: ${fields.what}`);
+  return deliveryId;
+}
+/** Add several deliveries as one undo step: [{ fields, time }], as for save. */
+export function addMany(list, label) {
+  store.batch(list.flatMap(({ fields, time }) => saveOps(null, fields, time).ops), label);
+}
+function saveOps(id, fields, time) {
+  const old = id && store.delivery(id);
   const blk = old && store.block(old.blockId);
   const deliveryId = id || newId();
   const ops = [];
@@ -67,8 +77,7 @@ export function save(id, fields, time) {
   } else if (blk) { ops.push(...planner.deleteOps([blk])); blockId = null; }
   const data = { ...fields, blockId };
   ops.push(old ? { type: 'merge', coll: 'deliveries', id, data } : { type: 'create', coll: 'deliveries', id: deliveryId, data: { done: false, deliveredOn: null, ...data } });
-  store.batch(ops, old ? `Saved delivery: ${fields.what}` : `Delivery added: ${fields.what}`);
-  return deliveryId;
+  return { ops, deliveryId };
 }
 
 /** Check a delivery off, or back on. Time set aside to unload it is done too, unless that's on a later day. */

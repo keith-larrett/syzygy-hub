@@ -15,6 +15,7 @@ import { entryMinutes, weekStart, isBilled, overheadOf } from './time.js';
 import { markUnbilled } from './phases.js';
 import { scheduledDates } from './schedule.js';
 import { isLow, isStale } from './inventory.js';
+import { PLAN_PROMPT, PLAN_READ_TOOLS, PLAN_PROPOSE_TOOLS, PLAN_READERS, PLAN_BUILDERS } from './claude-plan-tools.js';
 
 export const SYSTEM_PROMPT = `You are Claude, working inside the Syzygy Hub, the private web app that Keith uses to run Syzygy Woodworks, his one-person custom cabinetry and built-ins shop. You are talking with Keith himself.
 
@@ -24,6 +25,7 @@ What the hub holds:
 - Time entries from the hub's clock and Keith's TSheets history (Jan to Nov 2026). Only hours on a job bill to it. Overhead time (admin, design, estimates, shop upkeep) is about 30 to 40 percent of his hours and is meant to be covered by the shop rate.
 - Inventory (wood, finishes, hardware) costed at a weighted average of landed cost (invoice price plus a share of tax and freight). Stock pulled to a job charges it at the average at that time.
 - Outside job costs (for example a refinisher), purchase orders and receipts.
+- Deliveries on their way, tasks, and the calendar of time blocks (more below).
 - Jobs from 2016 to 2021 came from Airtable with totals only (hours and materials, no phases). Many 2026 jobs from TSheets have hours but no quote yet, so they can't show a rate.
 
 Profit maths (the hub's own, use the numbers the tools return rather than recomputing):
@@ -34,19 +36,21 @@ Profit maths (the hub's own, use the numbers the tools return rather than recomp
 
 How to work:
 - Use the tools to look things up before answering. Don't guess at numbers. Say which jobs or dates a figure covers, and say plainly when data is missing (no quote, no phases, legacy totals).
-- Tool results are in dollars and hours. Ids (like "j_abc123") are for tool calls only; never show them to Keith, use names.
+- Tool results are in dollars and hours (minutes for tasks and the calendar). Ids (like "j_abc123") are for tool calls only; never show them to Keith, use names.
 - You cannot change anything yourself. To suggest a change, call the matching propose_* tool. Keith sees it as a card with Approve and Reject; nothing is saved unless he approves. After proposing, say in a sentence or two what the card does. Don't claim anything was saved.
 - Receipts and invoices: read every line. Match each line to an existing inventory item with find_items (search by name, code or supplier code) before proposing a new item. If an open purchase order from that supplier matches, use its poId. Supplies used up on one job (not kept in stock) are a job cost instead (propose_job_cost).
 - Job templates: base estimated hours on how long past jobs of that type actually took by phase (job_detail gives actual hours per phase), and say how many jobs it rests on.
 - Estimates: find similar past jobs (type, size, materials), show what they quoted, cost and earned per hour, then propose phases with hours (they add up to the job's one time estimate; the breakdown is only shown on the card) and a quote that earns at least the shop rate with materials marked up as Keith asks.
-- Keith is practical and busy. Answer in plain, short paragraphs or a short list. Use US dollars, round sensibly, no tables wider than four columns. Don't use headings for short answers.`;
+- Keith is practical and busy. Answer in plain, short paragraphs or a short list. Use US dollars, round sensibly, no tables wider than four columns. Don't use headings for short answers.
+
+${PLAN_PROMPT}`;
 
 const str = { type: 'string' };
 const num = { type: 'number' };
 const dateStr = { type: 'string', description: 'YYYY-MM-DD' };
 
 export const READ_TOOLS = [
-  { name: 'hub_overview', description: "Today's date, the shop rate and settings, counts of jobs by status and type, overhead categories, the date range of time records, and the job starter template. Call this first in a new conversation.", input_schema: { type: 'object', properties: {} } },
+  { name: 'hub_overview', description: "Today's date, the shop rate and settings, counts of jobs by status and type, overhead categories (the activities) and their parts, idea lists, working hours, the date range of time records, and the job starter template. Call this first in a new conversation.", input_schema: { type: 'object', properties: {} } },
   { name: 'find_jobs', description: 'Search and list jobs with their quote, materials, hours, rate and profit. Filters combine. Returns up to `limit` jobs (default 25, max 80).', input_schema: { type: 'object', properties: {
     text: { type: 'string', description: 'Words in the job name, client name, type or notes' },
     status: { type: 'array', items: { type: 'string', enum: JOB_STATUSES.map((x) => x.id) }, description: JOB_STATUSES.map((x) => `${x.id} = ${x.label}`).join(', ') },
@@ -73,6 +77,7 @@ export const READ_TOOLS = [
   { name: 'item_history', description: 'Purchases (with invoice and landed prices), pulls to jobs, returns and counts for one inventory item, newest first.', input_schema: { type: 'object', properties: { itemId: str, limit: num }, required: ['itemId'] } },
   { name: 'find_clients', description: 'Search clients by name. Returns id, name, town and how many jobs.', input_schema: { type: 'object', properties: { text: str }, required: ['text'] } },
   { name: 'purchase_orders', description: 'Shopping lists and purchase orders that are not fully received, with their lines. Use to match a receipt to an order.', input_schema: { type: 'object', properties: { supplier: str } } },
+  ...PLAN_READ_TOOLS,
 ];
 
 const phaseSchema = { type: 'object', properties: {
@@ -120,6 +125,7 @@ export const PROPOSE_TOOLS = [
     basis: { type: 'string', description: 'Which past jobs it rests on and the rate it earns at the estimate' },
   }, required: ['quote', 'phases', 'basis'] } },
   { name: 'propose_shop_rate', description: 'Propose a new shop rate.', input_schema: { type: 'object', properties: { rate: { type: 'number', description: 'Dollars per hour' }, why: str }, required: ['rate', 'why'] } },
+  ...PLAN_PROPOSE_TOOLS,
 ];
 
 export const TOOLS = [...READ_TOOLS, ...PROPOSE_TOOLS];
@@ -158,6 +164,8 @@ const ofType = (j, type, s) => lc(workTypeLabel(j.jobType, s.workTypes)) === lc(
 
 // ---------- read tools ----------
 const READERS = {
+  ...PLAN_READERS,
+
   hub_overview(db, _in, now) {
     const s = db.settings();
     const jobs = db.jobs();
@@ -173,6 +181,8 @@ const READERS = {
       clients: db.clients().length,
       timeRecords: { count: dates.length, first: dates[0] || null, last: dates[dates.length - 1] || null },
       overheadCategories: s.overheadCategories.map((c) => ({ id: c.id, name: c.name, notShopWork: !!c.notShop, ...(c.tracked === false ? { personal: true } : {}), ...(c.retired ? { pastTimeOnly: true } : {}), ...(c.parts?.length ? { parts: c.parts.filter((p) => !p.retired).map((p) => p.name) } : {}) })),
+      ideaLists: db.lists?.().map((l) => ({ id: l.id, name: l.name, group: l.group })),
+      workingHours: s.workingDay, workDays: s.workDays?.map((d) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d]),
       inventory: { items: items.length, low: items.filter((i) => isLow(i)).length, stalePrices: items.filter((i) => isStale(i, s.stalePriceDays, now)).length },
       starterTemplate: s.phaseTemplate.map((p) => ({ n: p.n, name: p.name, optional: !!p.optional, billable: p.billable !== false, estHours: hrs(p.estMinutes || 0) })),
       typeTemplates: (s.typeTemplates || []).map((t) => t.type),
@@ -354,6 +364,8 @@ function phasesFrom(list, base) {
 const hoursText = (phases) => phases.filter((p) => p.on !== false && p.estMinutes).map((p) => `${p.name} ${hrs(p.estMinutes)} h`).join(' · ');
 
 const BUILDERS = {
+  ...PLAN_BUILDERS,
+
   propose_purchase(db, q) {
     if (!Array.isArray(q.lines) || !q.lines.length) throw new Error('lines must list at least one line');
     const po = q.poId ? db.purchaseOrder(q.poId) : null;
@@ -458,8 +470,8 @@ const BUILDERS = {
 };
 
 /** Turn a propose_* call into a proposal card. Throws Error(message) if the input can't be used. */
-export function buildProposal(name, input, db) {
+export function buildProposal(name, input, db, now = Date.now()) {
   const fn = BUILDERS[name];
   if (!fn) throw new Error(`Unknown proposal ${name}`);
-  return fn(db, input || {});
+  return fn(db, input || {}, now);
 }
