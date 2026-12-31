@@ -131,15 +131,22 @@ const position = (list, id) => { const i = list.findIndex((x) => x.id === id); r
 
 /**
  * Sorted copy. Type and Status follow the order of their lists. Jobs with no type or quote go last
- * in both directions. Ties, and the list before a heading is picked (sort null), are newest first.
+ * in both directions. Ties are newest first.
+ * Before a heading is picked (sort null) jobs follow `order`, the ids as the Schedule lists them
+ * (scheduleOrder). Jobs not in it come after: open estimates, then finished jobs, newest first.
  */
-export function sortJobRows(rows, sort, desc = false, workTypes = DEFAULT_WORK_TYPES) {
+export function sortJobRows(rows, sort, desc = false, workTypes = DEFAULT_WORK_TYPES, order = []) {
+  if (!sort) {
+    const at = new Map(order.map((id, i) => [id, i]));
+    const place = (j) => at.get(j.id) ?? order.length + (isDone(j) ? 1 : 0);
+    return [...rows].sort(({ job: a }, { job: b }) => place(a) - place(b) || started(b).localeCompare(started(a)));
+  }
   const value = {
     name: (j) => j.name || null,
     type: (j) => position([...workTypes, ...OLD_WORK_TYPES], j.jobType),
     status: (j) => position(JOB_STATUSES, j.status),
     quote: (j) => j.quoteCents ?? null,
-  }[sort] || (() => null);
+  }[sort];
   return [...rows].sort(({ job: a }, { job: b }) => {
     const x = value(a), y = value(b);
     if ((x === null) !== (y === null)) return x === null ? 1 : -1;
@@ -148,7 +155,7 @@ export function sortJobRows(rows, sort, desc = false, workTypes = DEFAULT_WORK_T
   });
 }
 
-/** What a click on a heading does: ascending, then descending, then back to newest first. */
+/** What a click on a heading does: ascending, then descending, then back to the list's usual order. */
 export function nextSort({ sort, desc }, id) {
   if (sort !== id) return { sort: id, desc: false };
   return desc ? { sort: null, desc: false } : { sort: id, desc: true };

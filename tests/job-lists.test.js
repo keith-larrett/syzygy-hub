@@ -75,7 +75,14 @@ test('Jobs list sorting: list order for Type and Status, blanks last both ways, 
   assert.deepEqual(by('quote', true), ['vanity', 'Bench', 'Shelf 10', 'Shelf 2']);
 });
 
-test('a heading goes ascending, descending, then back to newest first', () => {
+test('Schedule order: jobs on the Schedule first, then estimates, then finished ones newest first', () => {
+  const j = (id, status, startDate) => ({ job: { id, name: id, status, startDate } });
+  const rows = [j('old', 'closed', '2020-01-01'), j('done', 'closed', '2027-06-01'), j('bid', 'quoted', '2026-01-01'), j('b', 'design', '2027-02-01'), j('a', 'production', '2027-01-01')];
+  assert.deepEqual(names(sortJobRows(rows, null, false, undefined, ['a', 'hidden', 'b'])), ['a', 'b', 'bid', 'done', 'old']);
+  assert.deepEqual(names(rows), ['old', 'done', 'bid', 'b', 'a']); // a sorted copy
+});
+
+test('a heading goes ascending, descending, then back to Schedule order', () => {
   const a = nextSort({ sort: null, desc: false }, 'quote');
   const b = nextSort(a, 'quote');
   assert.deepEqual([a, b, nextSort(b, 'quote'), nextSort(b, 'name')], [{ sort: 'quote', desc: false }, { sort: 'quote', desc: true }, { sort: null, desc: false }, { sort: 'name', desc: false }]);
