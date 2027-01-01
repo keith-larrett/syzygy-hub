@@ -11,7 +11,7 @@ import {
   localDate, addDays, weekStart, summarise, entryMinutes, isRunning, minuteOfDay, duration, hm, stopwatch,
   snap, retime, atMinute,
 } from '../lib/time.js';
-import { openClockSheet, openRunningSheet, quarterRow, openEntrySheet, askRoom } from '../ui/time-sheets.js';
+import { openClockSheet, openRunningSheet, startRow, openEntrySheet, askRoom } from '../ui/time-sheets.js';
 import { openMenu, menuFrom } from '../ui/menu.js';
 import { confirmSheet } from '../ui/sheet.js';
 
@@ -84,8 +84,7 @@ export function renderTime(root) {
         h('div.val.big.num', { 'data-start': r.start, style: { color: 'var(--cherry)' } }, stopwatch(Date.now() - Date.parse(r.start))),
         h('button.btn.primary.clock-stop', { type: 'button', onclick: () => clock.stop() }, icon('stop', { size: 16 }), 'Stop')),
       h('button.linkish', { type: 'button', onclick: openRunningSheet }, `${clock.targetLabel(r)}${r.phase != null ? ` · Ph ${r.phase}` : ''}`),
-      h('button.linkish', { type: 'button', onclick: openRunningSheet }, `Started ${clockText(r.start)} · change`),
-      quarterRow(r, { label: false }))
+      startRow(r))
       : h('div.card.pad.stat', h('p.eyebrow', 'Clock'),
         h('button.btn.primary.lg.clock-go', { type: 'button', style: { width: '100%' }, onclick: () => openClockSheet() }, icon('play', { size: 20 }), 'Start clock'),
         h('div.note', 'Job and phase, or an activity')),
