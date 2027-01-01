@@ -17,7 +17,7 @@ import { STATUS_WORD } from '../lib/profit.js';
 import { ACTIVE_STATUSES } from '../data/template.js';
 import { openBlockSheet, openTaskSheet, blockMenu, taskMenu } from '../ui/plan-editors.js';
 import { todoRow } from '../ui/todo-list.js';
-import { openClockSheet, openRunningSheet, quarterRow } from '../ui/time-sheets.js';
+import { openClockSheet, openRunningSheet, startRow } from '../ui/time-sheets.js';
 import { dueChip } from './equipment.js';
 import { deliveriesCard } from '../ui/deliveries.js';
 import { sendBriefButton } from '../ui/brief.js';
@@ -34,7 +34,7 @@ export function renderToday(root) {
   const s = store.settings();
   // Redraw every minute so "now" and "left" stay true while the screen sits open in the shop.
   clearInterval(timer);
-  timer = setInterval(() => { if (!root.isConnected || currentPath() !== '/today') { clearInterval(timer); return; } if (!document.querySelector('dialog[open], .ctx-menu') && !document.body.classList.contains('dragging')) { clear(root); renderToday(root); } }, 60000);
+  timer = setInterval(() => { if (!root.isConnected || currentPath() !== '/today') { clearInterval(timer); return; } if (!document.querySelector('dialog[open], .ctx-menu') && !document.body.classList.contains('dragging') && !root.querySelector('.start-row :focus')) { clear(root); renderToday(root); } }, 60000);
 
   // ---- Figures ----
   const sum = summarise(store.entriesOn(today), Date.now(), store.billedTime);
@@ -108,7 +108,7 @@ function currentCard(x, { now, isNow }) {
 
 function clockButtons(r, { onThis = true } = {}) {
   return [
-    quarterRow(r),
+    startRow(r),
     h('button.btn.lg.stop-clock', { type: 'button', onclick: () => clock.stop(), title: `Stop: ${clock.targetLabel(r)}` },
       icon('stop', { size: 18 }), onThis ? 'Stop clock ' : `Stop ${clock.targetLabel(r)} `, h('span.num', { 'data-start': r.start }, stopwatch(Date.now() - Date.parse(r.start)))),
     h('button.btn.lg', { type: 'button', onclick: () => openClockSheet() }, icon('switch', { size: 18 }), 'Switch'),

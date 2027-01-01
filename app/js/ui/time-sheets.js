@@ -242,24 +242,60 @@ export function openRunningSheet() {
   });
 }
 
+// A time typed but not saved yet, kept here because the screen behind it redraws every minute.
+let startDraft = null;
+
 /**
- * One tap to put the running clock's start on a quarter hour (2:17 to 2:15), since that's how time is logged.
- * Null when it's already on one.
+ * The running clock's start, changed without opening Edit clock. The box opens on the quarter hour he'd log
+ * (2:17 as 2:15), so that takes one tap, and any other time can be typed over it.
  */
-export function quarterRow(r, { label = true } = {}) {
-  const moveTo = (at) => moveStart(entriesNear(at, new Date().toISOString(), [r.id]), r, at);
-  const times = startQuarters(r.start).filter(moveTo);
-  if (!times.length) return null;
-  const go = (at) => async () => {
-    const move = moveTo(at);
-    if (!move || store.running()?.id !== r.id) return;
-    // Only an earlier start can run into another time, and only the minutes added to this one matter.
-    const more = at < r.start ? await askRoom(at, r.start, [r.id, move.prevId]) : [];
-    if (!more || store.running()?.id !== r.id) return;
-    clock.retarget(r.id, { start: at }, [...move.room, ...more]);
+export function startRow(r) {
+  const was = minuteOfDay(r.start);
+  if (startDraft && (startDraft.id !== r.id || startDraft.start !== r.start)) startDraft = null;
+  const near = startQuarters(r.start).at(-1);
+  const box = timeInput(startDraft ? startDraft.min : near ? minuteOfDay(near) : was);
+  box.setAttribute('aria-label', 'Change the start to');
+  const err = h('p.err', { role: 'alert' });
+  const btn = h('button.btn', { type: 'submit' }, icon('time', { size: 18 }), 'Change');
+  const check = () => { const m = readTime(box); btn.disabled = m == null || m === was; };
+  box.addEventListener('input', () => { startDraft = { id: r.id, start: r.start, min: readTime(box) }; err.textContent = ''; check(); });
+  check();
+  const save = async (e) => {
+    e.preventDefault();
+    const m = readTime(box);
+    if (m == null || m === was) return;
+    const at = atMinute(r.date, m);
+    if (clockStartProblem(at)) { err.textContent = 'That time is later than now'; return; }
+    const room = await startRoom(r, at);
+    if (!room) return;
+    if (room.covers) { err.textContent = `That covers all of ${clock.targetLabel(room.covers)}, ${atText(room.covers.start)} to ${room.covers.end ? atText(room.covers.end) : 'now'}. Change that time first.`; return; }
+    if (store.running()?.id !== r.id) { err.textContent = 'This clock was stopped somewhere else.'; return; }
+    startDraft = null;
+    box.blur(); // the screen isn't redrawn while a box has the focus
+    clock.retarget(r.id, { start: at }, room);
   };
-  return h('div.quarter-row', label ? h('span.muted', `Started ${atText(r.start)}`) : null,
-    times.map((at) => h('button.btn', { type: 'button', title: `Move the start of this clock to ${atText(at)}`, onclick: go(at) }, icon('time', { size: 18 }), `Change to ${atText(at)}`)));
+  return h('form.start-row', { onsubmit: save, novalidate: true }, h('span.muted', `Started ${atText(r.start)}, change to`), h('span.start-set', box, btn), err);
+}
+
+/**
+ * Changes to other times that go with a new start for clock `r`. A nudge of under 15 minutes moves the switch
+ * before it along without asking; any other overlap asks. Null means don't save; { covers } is an entry it
+ * would swallow whole.
+ */
+async function startRoom(r, at) {
+  const now = new Date().toISOString();
+  const entries = entriesNear(at, now, [r.id]);
+  const earlier = Date.parse(at) < Date.parse(r.start);
+  const nudge = Math.abs(Date.parse(at) - Date.parse(r.start)) < 15 * 60000 ? moveStart(entries, r, at) : null;
+  const others = entries.filter((t) => t.id !== nudge?.prevId);
+  // Only the minutes added to this clock matter: an overlap he kept before isn't asked about again.
+  const hit = earlier ? overlapping(others, at, r.start) : [];
+  const room = nudge?.room || [];
+  if (!hit.length) return room;
+  const covers = makeRoom(hit, at, now).left[0];
+  if (covers) return { covers };
+  const more = await askRoom(at, now, [r.id, ...others.filter((t) => !hit.includes(t)).map((t) => t.id), nudge?.prevId]);
+  return more && [...room, ...more];
 }
 
 /** Add or edit a time entry. */
