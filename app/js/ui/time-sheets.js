@@ -4,7 +4,7 @@ import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 import * as store from '../data/store.js';
 import * as clock from '../data/clock.js';
-import { localDate, minuteOfDay, atMinute, isRunning, entryMinutes, duration, overlapping, makeRoom, clockStartProblem } from '../lib/time.js';
+import { localDate, minuteOfDay, atMinute, isRunning, entryMinutes, duration, overlapping, makeRoom, clockStartProblem, startQuarters, moveStart } from '../lib/time.js';
 import { hours, clientShort, parseHours, HOURS_LIKE } from '../lib/format.js';
 import { pickableJobs } from './stock-sheets.js';
 import { openSheet, confirmSheet } from './sheet.js';
@@ -240,6 +240,26 @@ export function openRunningSheet() {
       h('button.btn.primary.clock-stop', { type: 'button', onclick: act((room) => { clock.stop(patch(), room); close(); }) }, icon('stop', { size: 18 }), 'Stop'),
     ],
   });
+}
+
+/**
+ * One tap to put the running clock's start on a quarter hour (2:17 to 2:15), since that's how time is logged.
+ * Null when it's already on one.
+ */
+export function quarterRow(r, { label = true } = {}) {
+  const moveTo = (at) => moveStart(entriesNear(at, new Date().toISOString(), [r.id]), r, at);
+  const times = startQuarters(r.start).filter(moveTo);
+  if (!times.length) return null;
+  const go = (at) => async () => {
+    const move = moveTo(at);
+    if (!move || store.running()?.id !== r.id) return;
+    // Only an earlier start can run into another time, and only the minutes added to this one matter.
+    const more = at < r.start ? await askRoom(at, r.start, [r.id, move.prevId]) : [];
+    if (!more || store.running()?.id !== r.id) return;
+    clock.retarget(r.id, { start: at }, [...move.room, ...more]);
+  };
+  return h('div.quarter-row', label ? h('span.muted', `Started ${atText(r.start)}`) : null,
+    times.map((at) => h('button.btn', { type: 'button', title: `Move the start of this clock to ${atText(at)}`, onclick: go(at) }, icon('time', { size: 18 }), `Change to ${atText(at)}`)));
 }
 
 /** Add or edit a time entry. */

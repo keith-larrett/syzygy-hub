@@ -170,6 +170,41 @@ export function clockStartProblem(start, { now = Date.now(), after = null } = {}
 }
 
 /**
+ * The quarter hours a running clock's start can be moved to with one tap, as ISO times: the one before it,
+ * and the one after once that's nearer and has passed. None when it already started on a quarter hour.
+ */
+export function startQuarters(start, now = Date.now()) {
+  const m = minuteOfDay(start); const past = m % 15;
+  if (!past) return [];
+  const day = localDate(new Date(start));
+  const out = [atMinute(day, m - past)];
+  if (past >= 8 && m - past + 15 < 24 * 60) {
+    const later = atMinute(day, m - past + 15);
+    if (now - Date.parse(later) >= 60000) out.push(later);
+  }
+  return out;
+}
+
+/**
+ * Move the running clock `r` to start at `start`. When the clock was switched, the entry before ended as this
+ * one began, so its end moves too and no time is counted twice or lost. Returns { room, prevId }: `room` as
+ * makeRoom's changes, or null when an entry would be swallowed whole and a person has to look.
+ */
+export function moveStart(entries, r, start, now = Date.now()) {
+  const was = Date.parse(r.start); const at = Date.parse(start);
+  const others = entries.filter((t) => t.id !== r.id);
+  const prev = others.find((t) => t.start && t.end && Math.abs(Date.parse(t.end) - was) < 60000);
+  const room = [];
+  if (prev) {
+    const minutes = Math.round((at - Date.parse(prev.start)) / 60000);
+    if (minutes < 1) return null;
+    room.push({ entry: prev, patch: { end: start, minutes } });
+  }
+  if (at < was && makeRoom(others.filter((t) => t !== prev), start, r.start, now).left.length) return null;
+  return { room, prevId: prev?.id || null };
+}
+
+/**
  * Change a stopped entry's day or length. Its start time of day stays; a new length moves the end.
  * Returns only the fields that change.
  */

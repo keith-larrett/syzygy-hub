@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   entryMinutes, isRunning, weekStart, addDays, summarise, splitEntry, retime, duration, stopwatch,
-  guessPhase, aboutLabel, snap, minuteOfDay, atMinute, editEntry, overlapping, makeRoom, clockStartProblem } from '../app/js/lib/time.js';
+  guessPhase, aboutLabel, snap, minuteOfDay, atMinute, editEntry, overlapping, makeRoom, clockStartProblem, startQuarters, moveStart } from '../app/js/lib/time.js';
 
 test('entry minutes: stored, from times, running, manual', () => {
   assert.equal(entryMinutes({ minutes: 75 }), 75);
@@ -133,4 +133,30 @@ test('an entry you were already clocked on gives way to the new time', () => {
   assert.deepEqual(room([e('r', 600, null)], 610, 660), { changes: [], left: ['r'] });
   assert.deepEqual(room([e('in', 600, 610)], 590, 620), { changes: [], left: ['in'] });
   assert.deepEqual(room([e('around', 500, 640)], 540, 600), { changes: [], left: ['around'] });
+});
+
+test('quarter hours to move a start to', () => {
+  const at = (m) => atMinute('2027-01-01', m);
+  const late = Date.parse(at(18 * 60));
+  const from = (m, now = late) => startQuarters(at(m), now).map(minuteOfDay);
+  assert.deepEqual(from(14 * 60 + 17), [14 * 60 + 15]);
+  assert.deepEqual(from(14 * 60 + 15), []);
+  assert.deepEqual(from(14 * 60 + 25), [14 * 60 + 15, 14 * 60 + 30]);
+  assert.deepEqual(from(14 * 60 + 25, Date.parse(at(14 * 60 + 29))), [14 * 60 + 15]); // 2:30 hasn't come yet
+  assert.deepEqual(startQuarters(at(23 * 60 + 55), Date.parse(at(24 * 60 + 30))).map(minuteOfDay), [23 * 60 + 45]); // stays on its day
+});
+
+test('moving a start moves the switch with it', () => {
+  const at = (m) => atMinute('2027-01-01', 14 * 60 + m);
+  const now = Date.parse(at(60));
+  const r = { id: 'r', start: at(17), end: null, minutes: null };
+  const prev = { id: 'p', start: at(0), end: at(17), minutes: 17 };
+  assert.deepEqual(moveStart([r, prev], r, at(15), now), { room: [{ entry: prev, patch: { end: at(15), minutes: 15 } }], prevId: 'p' });
+  assert.equal(moveStart([r, prev], r, at(30), now).room[0].patch.minutes, 30);
+  assert.deepEqual(moveStart([r], r, at(15), now), { room: [], prevId: null });
+  // A minute's entry inside the move would vanish: leave that to Edit clock.
+  assert.equal(moveStart([r, { ...prev, start: at(16), minutes: 1 }], r, at(15), now), null);
+  // One that ended a little before isn't the switch: the usual question covers it.
+  assert.deepEqual(moveStart([r, { ...prev, end: at(15.5) }], r, at(0), now), null);
+  assert.deepEqual(moveStart([r, { ...prev, start: at(-30), end: at(10) }], r, at(0), now), { room: [], prevId: null });
 });
