@@ -17,7 +17,7 @@ import { STATUS_WORD } from '../lib/profit.js';
 import { ACTIVE_STATUSES } from '../data/template.js';
 import { openBlockSheet, openTaskSheet, blockMenu, taskMenu } from '../ui/plan-editors.js';
 import { todoRow } from '../ui/todo-list.js';
-import { openClockSheet, openRunningSheet } from '../ui/time-sheets.js';
+import { openClockSheet, openRunningSheet, quarterRow } from '../ui/time-sheets.js';
 import { dueChip } from './equipment.js';
 import { deliveriesCard } from '../ui/deliveries.js';
 import { sendBriefButton } from '../ui/brief.js';
@@ -108,6 +108,7 @@ function currentCard(x, { now, isNow }) {
 
 function clockButtons(r, { onThis = true } = {}) {
   return [
+    quarterRow(r),
     h('button.btn.lg.stop-clock', { type: 'button', onclick: () => clock.stop(), title: `Stop: ${clock.targetLabel(r)}` },
       icon('stop', { size: 18 }), onThis ? 'Stop clock ' : `Stop ${clock.targetLabel(r)} `, h('span.num', { 'data-start': r.start }, stopwatch(Date.now() - Date.parse(r.start)))),
     h('button.btn.lg', { type: 'button', onclick: () => openClockSheet() }, icon('switch', { size: 18 }), 'Switch'),
