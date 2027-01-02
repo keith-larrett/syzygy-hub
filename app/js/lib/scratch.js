@@ -151,6 +151,16 @@ export function partOffset(d) {
   return { ...out, first, second: Math.max(0, extra - first), start: startsFirst ? first : Math.max(0, extra - first) };
 }
 
+/**
+ * From each end of part 1 or 2 to its nearest fixture, as [first, last], from what `spacing` returns.
+ * Null when the other part's position isn't known or no fixture lands on it.
+ */
+export function partGaps(r, n) {
+  const own = n === r.from;
+  const on = r.fixtures.filter((f) => own || (f.other != null && !f.misses)).map((f) => (own ? f.at : f.other));
+  return on.length ? [on[0], (own ? r.length : r.otherLength) - on.at(-1)] : null;
+}
+
 /** Evenly spaced positions, or null until there are two fixtures and both gaps. */
 export function spacing(d) {
   const n = parseInt(d.numFixtures, 10) || 0;

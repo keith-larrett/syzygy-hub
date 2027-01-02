@@ -1,6 +1,6 @@
 // FixtureSpacingCalculator: even spacing for connectors along a part, which takes which, and a drawing.
 import { h } from '../lib/h.js';
-import { CONNECTORS, DIRECTIONS, PARTS, CONNECTOR_SETTINGS, CONNECTOR_KEYS, connectorsInUse, spacing, measurement, partOffset, partEnds } from '../lib/scratch.js';
+import { CONNECTORS, DIRECTIONS, PARTS, CONNECTOR_SETTINGS, CONNECTOR_KEYS, connectorsInUse, spacing, measurement, partOffset, partEnds, partGaps } from '../lib/scratch.js';
 import { region } from './scratch-parts.js';
 
 export function spacingApp(ctx) {
@@ -89,13 +89,19 @@ export function spacingApp(ctx) {
     const o = r.offset;
     const { start, finish } = partEnds(d().direction);
     const pct = (v, of) => `${(v / of) * 100}%`;
-    const bar = (n, length) => h('div.fix-part',
-      h('div.fix-name', h('strong', partName(n)), h('span.num', m(length))),
-      h('div.fix-bar', { style: { width: pct(length, max), marginLeft: o && !o.problem && o.longer !== n ? pct(o.start, max) : 0 } },
-        r.from === n ? [h('i.fix-gap', { style: { left: 0, width: pct(r.first, length) } }), h('i.fix-gap', { style: { right: 0, width: pct(r.last, length) } })] : null,
-        r.fixtures.filter((f) => r.from === n || (f.other != null && !f.misses)).map((f) => h(`i.fix-mark.c${f.type}`, { style: { left: pct(r.from === n ? f.at : f.other, length) } }, h('span.num', f.n)))));
+    const bar = (n, length) => {
+      const gaps = partGaps(r, n);
+      const place = { width: pct(length, max), marginLeft: o && !o.problem && o.longer !== n ? pct(o.start, max) : 0 };
+      return h('div.fix-part',
+        h('div.fix-name', h('strong', partName(n)), h('span.num', m(length))),
+        h('div.fix-bar', { style: place },
+          gaps && [h('i.fix-gap', { style: { left: 0, width: pct(gaps[0], length) } }), h('i.fix-gap', { style: { right: 0, width: pct(gaps[1], length) } })],
+          r.fixtures.filter((f) => r.from === n || (f.other != null && !f.misses)).map((f) => h(`i.fix-mark.c${f.type}`, { style: { left: pct(r.from === n ? f.at : f.other, length) } }, h('span.num', f.n)))),
+        gaps && h('div.fix-gaps.num', { style: place }, gaps.map((g) => h('span', m(g)))));
+    };
     const shows = (n) => n === r.from || !o?.problem;
-    return h('div.fix-drawing', { role: 'img', 'aria-label': `${r.fixtures.length} fixtures, ${m(r.gap)} apart` },
+    const said = [1, two && 2].filter((n) => n && shows(n) && partGaps(r, n)).map((n) => `${partName(n)}: first gap ${partGaps(r, n).map(m).join(', last gap ')}`);
+    return h('div.fix-drawing', { role: 'img', 'aria-label': [`${r.fixtures.length} fixtures, ${m(r.gap)} apart`, ...said].join('. ') },
       h('div.fix-ends', h('span', start.id), h('span', finish.id)),
       shows(1) ? bar(1, one) : null, two && shows(2) ? bar(2, two) : null);
   }
