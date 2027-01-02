@@ -1361,6 +1361,7 @@ dialog.merge-sheet { width: min(680px, 96vw); }
 .scratch-place { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; }
 .scratch-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; }
 .scratch-fields.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.scratch-head h1 { overflow-wrap: anywhere; }
 .scratch-about { margin: 2px 0 0; font-size: 13.5px; }
 .scratch-note { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; margin-bottom: 16px; background: var(--warn-soft); color: var(--warn); }
 .scratch-note span:nth-child(2) { flex: 1; min-width: 180px; }
@@ -1436,5 +1437,6 @@ dialog.merge-sheet { width: min(680px, 96vw); }
   .cut-counts { grid-template-columns: minmax(0, 1fr); }
   .cut-top { flex-wrap: wrap; } .cut-top .grow { flex: 1 0 100%; } .cut-btns { margin: -10px -10px -10px auto; }
   .scratch-groups .card-head { flex-wrap: wrap; }
+  .scratch-head h1 { font: var(--type-display-m); }
   .scratch-table th, .scratch-table td { padding: 2px 7px; font-size: 13px; } .scratch-table th { white-space: normal; }
 }

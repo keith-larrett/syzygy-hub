@@ -182,7 +182,7 @@ export function renderScratchFile(root, { app, id = null, jobId = null, clientId
   const view = SCREENS[app](ctx);
   const from = S.at.jobId ? '' : writtenFor(app, S.data);
   root.append(tabs(app),
-    h('div.page-head.job-head', h('div.grow', h('p.eyebrow', a.label), title, about), saveBtn, id ? more : ''),
+    h('div.page-head.job-head.scratch-head', h('div.grow', h('p.eyebrow', a.label), title, about), saveBtn, id ? more : ''),
     S.restored ? h('div.card.scratch-note', { role: 'status' }, icon('warn', { size: 20 }), h('span', 'These are changes you hadn\'t saved last time.'),
       h('button.btn', { type: 'button', onclick: () => { keepDraft(key, null); S = null; redraw(); } }, 'Discard them')) : '',
     h('section.card.pad.scratch-info',
