@@ -1,7 +1,7 @@
 // Merging one job into another. Pure functions, tested in tests/merge-jobs.test.js.
 //
 // The job that stays (`keep`) takes over everything recorded on the other one (`from`): time, stock
-// pulls, costs, tasks, time blocks, deliveries, phases and change orders. Quotes and estimates add up.
+// pulls, costs, tasks, time blocks, deliveries, ScratchPad files, phases and change orders. Quotes and estimates add up.
 // `from` is then deleted, and keep.mergedFrom remembers what it was:
 //   [{ id, name, number, startDate, quoteCents, materialsEstimateCents, estMinutes, at }]
 
@@ -60,7 +60,7 @@ export function mergePhases(keep = [], from = [], { used = [], recorded = [], da
  * Work out a merge without writing anything.
  *   keep, from: jobs as the screens see them;  name: what the merged job is called
  *   jobs: all jobs (for what follows what on the Schedule)
- *   mine: { tasks, used } of keep;  theirs: from's { timeEntries, leadEntries, stockMoves, jobCosts, tasks, blocks, deliveries }
+ *   mine: { tasks, used } of keep;  theirs: from's { timeEntries, leadEntries, stockMoves, jobCosts, tasks, blocks, deliveries, scratchFiles }
  *   myBlocks: keep's blocks, renamed along with it;  jobMap: settings.tsheetsJobMap
  * Returns { ops (for store.batch), job (merged), records (from's, moved), added, renamed, schedule, unlinked }.
  *   schedule: 'keep' | 'from' | null, whose dates the job has;  unlinked: jobs that no longer follow `from`
@@ -101,6 +101,7 @@ export function planMerge({ keep, from, name = keep.name, jobs = [], mine = {}, 
   for (const b of get('blocks')) ops.push(merge('blocks', b.id, { ...place(b), ...(b.title === from.name && name !== b.title ? { title: name } : {}) }));
   if (name !== keep.name) for (const b of myBlocks) if (b.title === keep.name) ops.push(merge('blocks', b.id, { title: name }));
   for (const d of get('deliveries')) ops.push(merge('deliveries', d.id, { jobId: keep.id }));
+  for (const f of get('scratchFiles')) ops.push(merge('scratchFiles', f.id, { jobId: keep.id, clientId: keep.clientId ?? null }));
 
   // The Schedule: keep's own dates, or from's when it had none. Nobody else's dates move.
   const patch = {

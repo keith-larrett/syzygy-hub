@@ -8,7 +8,7 @@ export function previewMerge(keepId, fromId, name) {
   if (!keep || !from || keepId === fromId) return null;
   const of = (id) => ({
     timeEntries: store.entriesForJob(id), leadEntries: store.leadEntriesFor(id), stockMoves: store.movesForJob(id), jobCosts: store.costsForJob(id),
-    tasks: store.tasksForJob(id), blocks: store.allBlocks().filter((b) => b.jobId === id), deliveries: store.deliveries().filter((d) => d.jobId === id),
+    tasks: store.tasksForJob(id), blocks: store.allBlocks().filter((b) => b.jobId === id), deliveries: store.deliveries().filter((d) => d.jobId === id), scratchFiles: store.scratchForJob(id),
   });
   const mine = of(keepId); const theirs = of(fromId);
   const used = [mine.timeEntries, mine.stockMoves, mine.jobCosts, mine.tasks, mine.blocks].flat().map((x) => x.phase).concat(mine.leadEntries.length ? 0 : []);

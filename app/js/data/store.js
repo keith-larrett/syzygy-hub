@@ -8,7 +8,7 @@ import { normaliseJob, currentWorkTypes } from '../lib/job-lists.js';
 import { markUnbilled } from '../lib/phases.js';
 import { fromCategories } from '../lib/activities.js';
 
-const COLLECTIONS = ['clients', 'jobs', 'settings', 'items', 'stockMoves', 'purchaseOrders', 'jobCosts', 'timeEntries', 'tasks', 'blocks', 'equipment', 'deliveries'];
+const COLLECTIONS = ['clients', 'jobs', 'settings', 'items', 'stockMoves', 'purchaseOrders', 'jobCosts', 'timeEntries', 'tasks', 'blocks', 'equipment', 'deliveries', 'scratchFiles'];
 
 const state = {
   backend: null,
@@ -24,6 +24,7 @@ const state = {
   blocks: new Map(),
   equipment: new Map(),
   deliveries: new Map(),
+  scratchFiles: new Map(),
   settingsDoc: {},
   activities: null,
   loaded: new Set(),
@@ -259,6 +260,11 @@ export function deliveries() { return [...state.deliveries.values()]; }
 export function delivery(id) { return state.deliveries.get(id) || null; }
 /** The day a delivery came, or is expected: the day of its unloading time while it has some. */
 export function deliveryDay(d) { return (d.done && d.deliveredOn) || block(d.blockId)?.date || d.date; }
+
+// Files saved in ScratchPad (lib/scratch.js).
+export function scratchFiles() { return [...state.scratchFiles.values()]; }
+export function scratchFile(id) { return state.scratchFiles.get(id) || null; }
+export function scratchForJob(jobId) { return scratchFiles().filter((f) => f.jobId === jobId); }
 
 // Moves and costs grouped by job, rebuilt only when those collections change.
 const byJob = new Map();

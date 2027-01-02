@@ -32,6 +32,7 @@ import { deliveryRow } from '../ui/deliveries.js';
 import { openScheduleSheet } from '../ui/plan-editors.js';
 import { openMergeSheet, mergeChoices } from '../ui/merge-sheet.js';
 import { duplicatePath } from '../ui/job-menu.js';
+import { jobFiles } from '../ui/scratch-files.js';
 import { newId } from '../lib/ids.js';
 
 // ---------- The edit session ----------
@@ -76,7 +77,7 @@ function setEdit(bag, id, key, value, was) {
 }
 const edited = (bag, doc, key) => (S[bag][doc.id] && key in S[bag][doc.id] ? S[bag][doc.id][key] : doc[key]);
 
-const TABS = [['overview', 'Overview'], ['tasks', 'Phases and tasks'], ['time', 'Time'], ['materials', 'Materials'], ['changes', 'Change orders'], ['notes', 'Notes']];
+const TABS = [['overview', 'Overview'], ['tasks', 'Phases and tasks'], ['time', 'Time'], ['materials', 'Materials'], ['changes', 'Change orders'], ['scratch', 'ScratchPad'], ['notes', 'Notes']];
 
 export function renderJobDetail(root, { id }) {
   const job = store.job(id);
@@ -218,6 +219,7 @@ export function renderJobDetail(root, { id }) {
   const changeCount = h('span.num');
   ctx.countChanges = () => { const n = realChanges(S.job.changeOrders).length; changeCount.textContent = n ? ` (${n})` : ''; };
   ctx.countChanges();
+  const fileCount = store.scratchForJob(id).length;
   const host = h('div', { id: 'job-tab' });
   root.append(
     h('nav.crumbs', { 'aria-label': 'Breadcrumb' },
@@ -232,13 +234,13 @@ export function renderJobDetail(root, { id }) {
       icon('pin', { size: 18 }), address.split('\n')[0])) : '',
     h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '16px' } }, fields.el, statsHost),
     h('div.tabs', { role: 'tablist' }, TABS.map(([tid, label]) =>
-      h('button', { type: 'button', role: 'tab', 'aria-selected': String(S.tab === tid), onclick: () => goTab(tid) }, label, tid === 'changes' ? changeCount : null))),
+      h('button', { type: 'button', role: 'tab', 'aria-selected': String(S.tab === tid), onclick: () => goTab(tid) }, label, tid === 'changes' ? changeCount : tid === 'scratch' && fileCount ? h('span.num', ` (${fileCount})`) : null))),
     host);
   root.onkeydown = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && currentPath() === `/jobs/${id}`) { e.preventDefault(); save(); } };
 
   recount();
   changed();
-  const tab = ({ overview: overviewTab, tasks: tasksTab, time: timeTab, materials: materialsTab, changes: changesTab, notes: notesTab })[S.tab](host, ctx);
+  const tab = ({ overview: overviewTab, tasks: tasksTab, time: timeTab, materials: materialsTab, changes: changesTab, scratch: (el) => { el.append(jobFiles(job)); }, notes: notesTab })[S.tab](host, ctx);
 }
 
 /** What the numbers come to. Worked out from the fields as you type, never typed in. */

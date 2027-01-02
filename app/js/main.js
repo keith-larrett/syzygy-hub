@@ -27,6 +27,7 @@ import { renderToday } from './screens/today.js';
 import { renderDeliveries } from './screens/deliveries.js';
 import { renderSchedule } from './screens/schedule.js';
 import { renderEquipment } from './screens/equipment.js';
+import { renderScratchpad, renderScratchFile } from './screens/scratchpad.js';
 import { renderInsurance } from './screens/insurance.js';
 import * as gcal from './data/gcal.js';
 import { startBlockWatch } from './ui/block-watch.js';
@@ -123,9 +124,13 @@ function defineRoutes() {
   route('/equipment', () => view('equipment', 'Equipment', (r) => renderEquipment(r, {})));
   route('/equipment/insurance', () => view('equipment', 'Insurance list', renderInsurance));
   route('/equipment/:id', ({ id }) => view('equipment', store.equipmentItem(id)?.name || 'Equipment', (r) => renderEquipment(r, { id })));
+  route('/scratchpad', () => view('scratchpad', 'ScratchPad', (r) => renderScratchpad(r, {})));
+  route('/scratchpad/:app', ({ app }) => view('scratchpad', 'ScratchPad', (r) => renderScratchpad(r, { app })));
+  route('/scratchpad/:app/new', ({ app }, q) => view('scratchpad', 'ScratchPad', (r) => renderScratchFile(r, { app, jobId: q.job, clientId: q.client })));
+  route('/scratchpad/:app/:id', ({ app, id }) => view('scratchpad', store.scratchFile(id)?.name || 'ScratchPad', (r) => renderScratchFile(r, { app, id })));
   route('/more', () => view('more', 'More', renderMore));
   for (const s of SECTIONS) {
-    if (s.sep || ['jobs', 'activities', 'clients', 'settings', 'inventory', 'time', 'profit', 'reports', 'calendar', 'tasks', 'lists', 'today', 'schedule', 'equipment'].includes(s.id)) continue;
+    if (s.sep || ['jobs', 'activities', 'clients', 'settings', 'inventory', 'time', 'profit', 'reports', 'calendar', 'tasks', 'lists', 'today', 'schedule', 'equipment', 'scratchpad'].includes(s.id)) continue;
     route(`/${s.id}`, () => view(s.id, s.label, (r) => renderPlaceholder(r, s.id)));
   }
   fallback(() => navigate('/today', { replace: true }));
