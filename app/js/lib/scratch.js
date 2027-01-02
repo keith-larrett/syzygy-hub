@@ -96,7 +96,7 @@ export const PARTS = ['Back', 'Bottom', 'Deck', 'End panel', 'Fixed Shelf', 'Fro
 export const CONNECTOR_SETTINGS = ['N/A', 'plus 0.5mm', 'plus shim', 'Standard'];
 const SPACING_KEYS = ['projectName', 'partCombination', 'firstGap', 'lastGap', 'numFixtures', 'unit', 'referencePart', 'part', 'partLength',
   'connector', 'connectorSetting', 'connector2', 'connector2Setting', 'connector3', 'connector3Setting',
-  'part2', 'part2Length', 'part2ConnectorSetting', 'part2Connector2Setting', 'part2Connector3Setting', 'direction'];
+  'part2', 'part2Length', 'part2ConnectorSetting', 'part2Connector2Setting', 'part2Connector3Setting', 'direction', 'offsetSide', 'offsetAmount'];
 /** The fields of connector 1, 2 and 3: [type, its setting on part 1, its setting on part 2]. */
 export const CONNECTOR_KEYS = [['connector', 'connectorSetting', 'part2ConnectorSetting'], ['connector2', 'connector2Setting', 'part2Connector2Setting'], ['connector3', 'connector3Setting', 'part2Connector3Setting']];
 
@@ -114,6 +114,43 @@ export function connectorsInUse(d) {
   return d.connector3 ? [1, 2, 3] : [1, 2];
 }
 
+const ENDS = { top: ['bottom', 'above', 'Above'], bottom: ['top', 'below', 'Below'], left: ['right', 'on the left', 'Left'], right: ['left', 'on the right', 'Right'], back: ['front', 'at the back', 'Back'], front: ['back', 'at the front', 'Front'] };
+const FIRST = new Set(['top', 'left', 'back']);
+/** The ends of a part, named for the direction it's measured in: "Bottom to Top" starts at the bottom. */
+export function partEnds(direction) {
+  const start = Object.keys(ENDS).find((e) => text(direction).toLowerCase().startsWith(e)) || 'top';
+  const end = (id) => ({ id, where: ENDS[id][1], label: ENDS[id][2] });
+  const pair = [end(start), end(ENDS[start][0])];
+  const [first, second] = FIRST.has(start) ? pair : [pair[1], pair[0]];
+  return { start: pair[0], finish: pair[1], first, second };
+}
+
+/**
+ * Where the longer part runs past the shorter one, or null while a length is missing or they're equal.
+ *   offsetSide: 'first' (above, left or back), 'second' (below, right or front) or 'both'. It names the
+ *   real end, so turning the direction round doesn't move the parts. Blank, as in files from before
+ *   this was asked: past the end that's measured to.
+ *   offsetAmount: for 'both', how much is at the first end. The rest is at the second.
+ * Gives { longer: 1|2, extra, side, first, second, start } (start: the part of it before the shorter part
+ * begins), or with `problem` 'missing' or 'over' and no amounts while that can't be worked out.
+ */
+export function partOffset(d) {
+  const one = parseFloat(d.partLength) || 0; const two = parseFloat(d.part2Length) || 0;
+  const extra = Math.abs(one - two);
+  if (one <= 0 || two <= 0 || extra < 1e-9) return null;
+  const ends = partEnds(d.direction);
+  const startsFirst = ends.start === ends.first;
+  const side = d.offsetSide || (startsFirst ? 'second' : 'first');
+  const out = { longer: one > two ? 1 : 2, extra, side };
+  let first = side === 'first' ? extra : 0;
+  if (side === 'both') {
+    first = parseFloat(d.offsetAmount);
+    if (!(first >= 0)) return { ...out, problem: 'missing' };
+    if (first > extra + 1e-9) return { ...out, problem: 'over' };
+  }
+  return { ...out, first, second: Math.max(0, extra - first), start: startsFirst ? first : Math.max(0, extra - first) };
+}
+
 /** Evenly spaced positions, or null until there are two fixtures and both gaps. */
 export function spacing(d) {
   const n = parseInt(d.numFixtures, 10) || 0;
@@ -126,12 +163,21 @@ export function spacing(d) {
   const available = length - first - last;
   const gap = available / (n - 1);
   const used = connectorsInUse(d);
+  const offset = partOffset(d);
+  const from = from2 ? 2 : 1;
+  const otherLength = parseFloat(from2 ? d.partLength : d.part2Length) || 0;
+  // From the start of one part to the same spot measured from the start of the other.
+  const shift = !offset || offset.problem ? 0 : offset.longer === from ? -offset.start : offset.start;
   const fixtures = Array.from({ length: n }, (_, i) => {
     const type = used.length ? used[i % used.length] : 0;
     const [name, one, two] = CONNECTOR_KEYS[type - 1] || [];
-    return { n: i + 1, at: first + gap * i, type, connector: type ? d[name] : '', setting1: type ? d[one] : '', setting2: type ? d[two] : '' };
+    const at = first + gap * i;
+    // On the other part: null when it isn't known, `misses` when the other part doesn't reach that far.
+    const other = otherLength > 0 && !offset?.problem ? at + shift : null;
+    const misses = other != null && (other < -1e-9 || other > otherLength + 1e-9);
+    return { n: i + 1, at, other, misses, type, connector: type ? d[name] : '', setting1: type ? d[one] : '', setting2: type ? d[two] : '' };
   });
-  return { gap, available, length, from: from2 ? 2 : 1, standIn: !from2 && !parseFloat(d.partLength), first, last, fixtures };
+  return { gap, available, length, from, offset, shift, otherLength, standIn: !from2 && !parseFloat(d.partLength), first, last, fixtures };
 }
 
 // ---------- Files ----------
@@ -163,7 +209,7 @@ export function readData(app, raw) {
       }),
     };
   }
-  return { ...Object.fromEntries(SPACING_KEYS.map((k) => [k, text(r[k])])), unit: r.unit === 'mm' ? 'mm' : 'in', referencePart: text(r.referencePart) === '2' ? '2' : '1' };
+  return { ...Object.fromEntries(SPACING_KEYS.map((k) => [k, text(r[k])])), unit: r.unit === 'mm' ? 'mm' : 'in', referencePart: text(r.referencePart) === '2' ? '2' : '1', offsetSide: ['first', 'second', 'both'].includes(r.offsetSide) ? r.offsetSide : '' };
 }
 
 /** Which app a .json file came from, or null. */
