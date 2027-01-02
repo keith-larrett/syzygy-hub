@@ -39,6 +39,27 @@ test('fixture spacing, and connectors taking turns', () => {
   assert.equal(s.measurement(25.4, 'mm'), '25.40 mm');
 });
 
+test('parts of different lengths: extra above, below or both', () => {
+  // Sides 32 1/4, stiles 36 1/2: 4 1/4 extra on the stiles.
+  const d = { ...s.blankData('spacing'), numFixtures: '7', firstGap: '2.375', lastGap: '2.375', partLength: '32.25', part2Length: '36.5', direction: 'Top to bottom' };
+  const at = (x, i = 0) => { const f = s.spacing({ ...d, ...x }).fixtures.at(i); return [s.measurement(f.at, 'in'), f.other == null ? null : s.measurement(f.other, 'in'), f.misses]; };
+  assert.deepEqual(at({}), ['2 3/8"', '2 3/8"', false]); // as before: all of it below
+  assert.deepEqual(at({ offsetSide: 'first' }), ['2 3/8"', '6 5/8"', false]);
+  const both = { offsetSide: 'both', offsetAmount: '1.5' };
+  assert.deepEqual(at(both), ['2 3/8"', '3 7/8"', false]);
+  assert.equal(s.partOffset({ ...d, ...both }).second, 2.75);
+  // Measured from the other part, and from the bottom: the parts themselves don't move.
+  assert.deepEqual(at({ ...both, referencePart: '2' }), ['2 3/8"', '7/8"', false]);
+  assert.deepEqual(at({ ...both, direction: 'Bottom to Top' }), ['2 3/8"', '5 1/8"', false]);
+  assert.equal(s.partOffset({ ...d, direction: 'Bottom to Top' }).side, 'first');
+  // A fixture the shorter part doesn't reach.
+  assert.equal(at({ offsetSide: 'first', referencePart: '2' })[2], true);
+  assert.deepEqual([{ offsetAmount: '' }, { offsetAmount: '5' }].map((x) => s.partOffset({ ...d, offsetSide: 'both', ...x }).problem), ['missing', 'over']);
+  assert.equal(at({ offsetSide: 'both' })[1], null);
+  assert.equal(s.partOffset({ ...d, part2Length: '32.25' }), null);
+  assert.deepEqual(s.partEnds('Front to back').start.id, 'front');
+});
+
 test('default names', () => {
   const named = (app, key, species) => { const d = s.blankData(app); d[key].woodSpecies = species; return s.defaultName(app, d); };
   assert.equal(named('lumber', 'project', 'Alder '), 'lumber tracker_Alder');
