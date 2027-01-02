@@ -16,6 +16,7 @@ const P = {
   reports: '<path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4M10 12h5M10 16h5"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
   estimates: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+  scratchpad: '<path d="M4 20V6l14 14z"/><path d="M7.5 16.5v-3l3 3z"/><path d="M13 8l5-5 3 3-5 5-3.5.5z"/>',
   play: '<path d="M8 5.5v13l10.5-6.5z"/>',
   stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>',
   merge: '<path d="M6 4v4c0 3 6 3.5 6 7v5M18 4v4c0 3-6 3.5-6 7"/><path d="M9 17.5l3 3 3-3"/>',

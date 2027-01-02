@@ -1,4 +1,5 @@
 // Clients (screens/21-ClientsLaptop.png): list on the left, detail on the right.
+import { clientFiles } from '../ui/scratch-files.js';
 import { h, clear } from '../lib/h.js';
 import { icon } from '../lib/icons.js';
 import { money, rate, initials, monthYear, mapsUrl, plural } from '../lib/format.js';
@@ -148,6 +149,7 @@ function detail(s) {
             h('td.r', rateChip(p)),
             h('td.dup.hide-phone', h('a.icon-btn', { href: duplicateHref(j), title: 'Duplicate this job', 'aria-label': `Duplicate ${j.name}`, onclick: (e) => e.stopPropagation() }, icon('duplicate', { size: 18 }))))))))
       : h('div.card.empty', h('h2', 'No jobs yet'), h('a.btn.primary', { href: `#/jobs/new?client=${c.id}` }, icon('plus', { size: 18 }), 'Start a job')),
+    clientFiles(c),
     c.notes ? h('div.card.pad', { style: { marginTop: '20px', whiteSpace: 'pre-line' } }, h('p.eyebrow', { style: { marginBottom: '8px' } }, 'Notes'), c.notes) : null,
     h('div', { style: { marginTop: '28px' } }, h('button.btn.ghost.danger', { type: 'button', onclick: del }, icon('trash', { size: 18 }), 'Delete client')));
 }

@@ -87,6 +87,7 @@ function previewParts(p) {
     theirs.tasks.length ? plural(theirs.tasks.length, 'task') : null,
     theirs.blocks.filter((b) => !b.deleted).length ? plural(theirs.blocks.filter((b) => !b.deleted).length, 'calendar block') : null,
     theirs.deliveries.length ? plural(theirs.deliveries.length, 'delivery', 'deliveries') : null,
+    theirs.scratchFiles.length ? plural(theirs.scratchFiles.length, 'ScratchPad file') : null,
     from.changeOrders?.length ? plural(from.changeOrders.length, 'change order') : null,
     from.notes?.trim() ? 'its notes' : null,
   ].filter(Boolean);

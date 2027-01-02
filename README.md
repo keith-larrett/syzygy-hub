@@ -84,3 +84,9 @@ Google Calendar sync runs in the browser (`app/js/data/gcal.js`); the Cloud Func
 Open Todoist tasks import from **Settings → Import** with a `kind: "todoist"` file (never committed). Each Todoist project is mapped to a hub job or an idea list before import. Importing again adds new tasks and moves ones without a job to their list; it never undoes work done in the hub.
 
 **Tasks without a job** (`app/js/lib/todo.js`, tests in `tests/todo.test.js`) are either on To-Do (`todo: true`) or an idea in a list (`todo: false`). To-Do has no dates of its own: tasks stay, by priority and then `rank` (the order dragged into), until ticked or put in a time block, and one left unfinished in a past block comes back. `due` on these is a real deadline, and scheduling never changes it. Lists are `settings.projects` (`projectId` on the task), shown at `#/lists`; a list can point at an activity so its time counts there. Each list names its `group`; `settings.listGroups` keeps the groups' order and the empty ones.
+
+## ScratchPad
+
+`#/scratchpad` holds FixtureSpacingCalculator, CutListTracker and LumberTracker, rebuilt from Keith's three standalone apps. Maths and file formats are in `app/js/lib/scratch.js` (tests in `tests/scratch.test.js`), the screen in `app/js/screens/scratchpad.js`, and each app in `app/js/ui/scratch-*.js`.
+
+A saved file is a `scratchFiles` doc: `app` (`spacing`, `cutlist` or `lumber`), `name`, `clientId`, `jobId` (either can be null) and `data`, which has the shape of the old apps' `.json` files. Those import as they are, and a downloaded copy opens in the old apps. Nothing in ScratchPad counts toward inventory or job costs. Unsaved edits are kept in the browser (`scratch-drafts-*`) until saved or discarded.

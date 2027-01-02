@@ -32,6 +32,7 @@ export const SECTIONS = [
   { id: 'activities', label: 'Activities', icon: 'activities' },
   { id: 'clients', label: 'Clients', icon: 'clients' },
   { id: 'inventory', label: 'Inventory', icon: 'inventory' },
+  { id: 'scratchpad', label: 'ScratchPad', icon: 'scratchpad' },
   { id: 'schedule', label: 'Schedule', icon: 'schedule' },
   { id: 'profit', label: 'Profit', icon: 'profit' },
   { sep: true },

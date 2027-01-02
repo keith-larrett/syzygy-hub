@@ -222,7 +222,24 @@ export function demoSeed() {
     d5: dl(-4, 'Oil brush', { carrier: 'usps', tracking: '9400111206206406260787', done: true, deliveredOn: dayOf(-4) }),
   };
 
+  const scratchFiles = {
+    sf1: { app: 'lumber', name: 'lumber tracker_White Oak', clientId: 'vandenbord', jobId: 'bedroom', createdAt: now, updatedAt: ago(1), data: {
+      project: { client: '', projectName: '', woodSpecies: 'White Oak', wastePercentage: 10 },
+      boards: [{ id: 1, thickness: '4/4', width: 8, length: 96, quantity: 3 }, { id: 2, thickness: '8/4', width: 6.5, length: 72, quantity: 1 }],
+      stockReturns: [{ id: 3, thickness: '4/4', width: 4, length: 36 }] } },
+    sf2: { app: 'cutlist', name: 'cutlist tracker_White Oak', clientId: 'vandenbord', jobId: 'bedroom', createdAt: now, updatedAt: ago(1), data: {
+      projectInfo: { projectName: '', client: '', woodSpecies: 'White Oak', notes: '', oversizeWidth: '0.125', oversizeLength: '1' },
+      cutList: [
+        { id: 1, thickness: '3/4', width: '1 1/2', length: '36', quantity: 4, cut: 4, finalized: 4, description: 'Drawer stack stiles' },
+        { id: 2, thickness: '3/4', width: '2 1/4', length: '67 1/4', quantity: 4, cut: 3, finalized: 1, description: 'Upper stiles' },
+        { id: 3, thickness: '3/4', width: '3 5/8', length: '60', quantity: 2, cut: 3, finalized: 0, description: 'Crown' }] } },
+    sf3: { app: 'spacing', name: 'Sides - Stiles', clientId: 'araujo', jobId: 'mudroom', createdAt: now, updatedAt: ago(2), data: {
+      partCombination: 'Sides - Stiles', firstGap: '2.5', lastGap: '2.5', numFixtures: '7', unit: 'in', referencePart: '1', part: 'Sides', partLength: '34.5',
+      connector: 'Tenso', connectorSetting: 'plus shim', connector2: 'Biscuit #twenty', connector2Setting: 'plus 0.5mm', part2: 'Stiles', part2Length: '36', part2ConnectorSetting: 'Standard', part2Connector2Setting: 'Standard', direction: 'Top to bottom' } },
+  };
+
   return {
+    scratchFiles,
     deliveries,
     equipment,
     tasks,
