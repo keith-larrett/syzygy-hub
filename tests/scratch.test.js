@@ -60,6 +60,18 @@ test('parts of different lengths: extra above, below or both', () => {
   assert.deepEqual(s.partEnds('Front to back').start.id, 'front');
 });
 
+test('first and last gaps on each part', () => {
+  // Keith's example: 30" sides, 40" stiles, 2" of the extra at the top.
+  const d = { ...s.blankData('spacing'), numFixtures: '7', firstGap: '2.375', lastGap: '2.375', partLength: '30', part2Length: '40', direction: 'Top to bottom', offsetSide: 'both', offsetAmount: '2' };
+  const gaps = (x, n) => s.partGaps(s.spacing({ ...d, ...x }), n)?.map((g) => s.measurement(g, 'in')) ?? null;
+  assert.deepEqual(gaps({}, 1), ['2 3/8"', '2 3/8"']);
+  assert.deepEqual(gaps({}, 2), ['4 3/8"', '10 3/8"']);
+  assert.deepEqual(gaps({ direction: 'Bottom to Top' }, 2), ['10 3/8"', '4 3/8"']);
+  assert.equal(gaps({ offsetAmount: '' }, 2), null);
+  // Worked out from the stiles, the sides miss fixture 7: the gap is to the last one they do have.
+  assert.deepEqual(gaps({ referencePart: '2' }, 1), ['3/8"', '1/4"']);
+});
+
 test('default names', () => {
   const named = (app, key, species) => { const d = s.blankData(app); d[key].woodSpecies = species; return s.defaultName(app, d); };
   assert.equal(named('lumber', 'project', 'Alder '), 'lumber tracker_Alder');
